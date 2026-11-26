@@ -1,0 +1,27 @@
+# The speech-to-text machine. Run on a server with an NVIDIA card, the NVIDIA driver and the NVIDIA container toolkit:
+#   XOCLIP_ASR_TOKEN=<the shared secret> docker compose -f deploy/gpu/docker-compose.yml up -d --build
+# Then, on the main XOclip server, set XOCLIP_ASR_URL=http://<this machine's private address>:9000 and the same
+# XOCLIP_ASR_TOKEN. Keep port 9000 closed to the internet: only the private network should reach it.
+services:
+  asr:
+    build:
+      context: ../..
+      dockerfile: deploy/gpu/Dockerfile
+    restart: unless-stopped
+    environment:
+      XOCLIP_ASR_TOKEN: ${XOCLIP_ASR_TOKEN:?set XOCLIP_ASR_TOKEN}
+      XOCLIP_ASR_BATCH: ${XOCLIP_ASR_BATCH:-16}
+      XOCLIP_ASR_COPIES: ${XOCLIP_ASR_COPIES:-1}
+    ports: ["9000:9000"]
+    volumes:
+      - asrdata:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  asrdata:

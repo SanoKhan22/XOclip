@@ -1,0 +1,16 @@
+name: xoclip-local
+services:
+  app:
+    env_file: .env
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - xoclip_data:/data
+    environment:
+      XOCLIP_PUBLIC_URL: ${XOCLIP_PUBLIC_URL:-http://127.0.0.1:8765}
+      XOCLIP_ACCOUNTS: "1"
+
+volumes:
+  xoclip_data:
