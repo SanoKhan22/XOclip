@@ -77,4 +77,20 @@ if __name__ == "__main__":
     release.set()
     time.sleep(1.5)
     check("line is empty and nothing is held", q.running == 0 and not q.turn)
+
+    # ---- clip-level fair queue: round-robin interleaving across users + quick lane counts cleanly
+    rq = jobs._FairQueue(max_running=1, stagger=0.0, check_load=False, count_quick=True)
+    rq.put(("clip", "a1"), user="uA")
+    rq.put(("clip", "a2"), user="uA")
+    rq.put(("clip", "a3"), user="uA")
+    rq.put(("clip", "b1"), user="uB")
+    rq.put(("clip", "b2"), user="uB")
+    rq.put(("clip", "remake"), user=None)
+    order = []
+    for _ in range(6):
+        item = rq.get()
+        order.append(item[1])
+        rq.done()
+    check("clip queue gives quick priority and round-robins across users", order == ["remake", "a1", "b1", "a2", "b2", "a3"], str(order))
+    check("clip queue running count returns to zero", rq.running == 0 and rq.depth() == 0)
     print("\n%d failed" % len(fails) if fails else "\nALL PASSED")

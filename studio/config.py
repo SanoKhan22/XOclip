@@ -181,7 +181,11 @@ MAX_UPLOAD_MB = int(_limit("XOCLIP_MAX_UPLOAD_MB"))              # the largest v
 # refuse very large single requests (Cloudflare stops at 100 MB).
 UPLOAD_PART_MB = max(5, int(env("XOCLIP_UPLOAD_PART_MB", "40")))
 # The most videos that may ever run at once. How many actually run is decided by how busy the machine is (load.py).
-JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(2, os.cpu_count() or 4))
+JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(4, os.cpu_count() or 4))
+# Bounded global clip render pool and per-ffmpeg thread cap so concurrent users do not thrash CPU cores.
+_CPUS = os.cpu_count() or 4
+RENDER_WORKERS = int(env("XOCLIP_RENDER_WORKERS") or (2 if _CPUS < 8 else min(6, max(2, _CPUS // 3))))
+FFMPEG_THREADS = int(env("XOCLIP_FFMPEG_THREADS") or max(2, _CPUS // max(1, RENDER_WORKERS)))
 MAX_ACTIVE_JOBS_PER_USER = int(_limit("XOCLIP_MAX_JOBS_PER_USER", "5"))    # videos sent and worked on at once
 MAX_LIVE_TOTAL = int(env("XOCLIP_MAX_LIVE") or max(4, 2 * (os.cpu_count() or 4)))   # ceiling; real load decides below it
 MAX_LIVE_PER_USER = int(_limit("XOCLIP_MAX_LIVE_PER_USER"))     # streams one person records at once

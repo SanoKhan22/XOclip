@@ -1,4 +1,4 @@
-"""Schedule video jobs fairly across users and give short tasks priority."""
+"""Schedule video jobs and individual clip renders fairly across users, giving short tasks priority."""
 import collections
 import threading
 import time
@@ -7,26 +7,44 @@ from . import config, load
 
 
 class _FairQueue:
-    """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
-    videos does not make everyone else wait behind all ten. Small tasks (re-making one clip) go first."""
+    """Round-robin queue by user so one user's batch never starves everyone else.
 
-    def __init__(self):
+    Items queued with ``user=None`` go into the high-priority ``quick`` lane (single-clip remakes).
+    """
+
+    def __init__(self, max_running=None, stagger: float = 6.0, check_load: bool = True, count_quick: bool = False):
         self.cv = threading.Condition()
         self.quick = collections.deque()
-        self.lines = {}                       # user -> their waiting videos, oldest first
-        self.turn = collections.deque()       # users with something waiting, in the order they will be served
+        self.lines = {}                       # user -> their waiting items, oldest first
+        self.turn = collections.deque()       # users with something waiting, in turn order
         self.epoch = 0                        # goes up whenever the line moves
         self._pos = (0.0, {})
-        self.running = 0                      # videos being worked on right now
+        self.running = 0                      # items currently executing
         self.last_start = 0.0
-        self.held = False                     # videos are waiting only because the machine is near full
+        self.held = False                     # waiting only because the machine is near full
+        self._max_running = max_running
+        self._stagger = stagger
+        self._check_load = check_load
+        self._count_quick = count_quick
+
+    def _cap(self) -> int:
+        if callable(self._max_running):
+            return max(1, int(self._max_running()))
+        if self._max_running is not None:
+            return max(1, int(self._max_running))
+        return max(1, int(config.JOB_WORKERS))
 
     def _room(self) -> bool:
-        """May one more video start? One always may. More only while the machine has room, and a few seconds
-        after the last one started, so its weight is already showing in the measurements."""
+        """May one more item start?"""
         if self.running == 0:
             return True
-        return self.running < config.JOB_WORKERS and time.time() - self.last_start > 6 and not load.busy()
+        if self.running >= self._cap():
+            return False
+        if self._stagger > 0 and time.time() - self.last_start <= self._stagger:
+            return False
+        if self._check_load and load.busy():
+            return False
+        return True
 
     def done(self):
         with self.cv:
@@ -48,8 +66,10 @@ class _FairQueue:
     def get(self, quick_only=False):
         with self.cv:
             while True:
-                if self.quick:
+                if self.quick and (not self._check_load or quick_only or self.running < self._cap()):
                     self.epoch += 1
+                    if self._count_quick:
+                        self.running += 1
                     return self.quick.popleft()
                 if not quick_only and self.turn:
                     if self._room():
@@ -60,7 +80,7 @@ class _FairQueue:
                 elif self.held:
                     self.held = False
                     self.epoch += 1
-                self.cv.wait(1.0)             # looked at again every second: the line moves the moment there is room
+                self.cv.wait(1.0)
             self.epoch += 1
             self.held = False
             self.running += 1
@@ -73,8 +93,12 @@ class _FairQueue:
                 del self.lines[user]
             return item
 
+    def depth(self) -> int:
+        with self.cv:
+            return len(self.quick) + sum(len(q) for q in self.lines.values())
+
     def ahead(self) -> dict:
-        """job id -> how many videos will start before it. Worked out at most once a second."""
+        """job id -> how many items will start before it. Worked out at most once a second."""
         with self.cv:
             if time.time() - self._pos[0] < 1:
                 return self._pos[1]
@@ -84,7 +108,9 @@ class _FairQueue:
                 nxt = []
                 for u in order:
                     if depth < len(lines[u]):
-                        out[lines[u][depth][1]] = n
+                        item = lines[u][depth]
+                        key = item[1] if isinstance(item, tuple) and len(item) > 1 else id(item)
+                        out[key] = n
                         n += 1
                         if depth + 1 < len(lines[u]):
                             nxt.append(u)

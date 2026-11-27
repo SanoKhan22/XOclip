@@ -96,3 +96,44 @@ def static_overlap(start: float, end: float, ranges: list[tuple[float, float]]) 
         if hi > lo:
             total += hi - lo
     return total
+
+
+def is_static_clip(path: str | Path, start: float, end: float,
+                   threshold: float | None = None, min_fraction: float = 0.85) -> bool:
+    """Fast per-clip static/BRB-slate check on [start, end] at 2 fps, 32x18 greyscale."""
+    import numpy as np
+
+    dur = max(0.0, end - start)
+    if dur < 4.0 or not path:
+        return False
+    threshold = config.STATIC_THRESHOLD if threshold is None else threshold
+    try:
+        proc = subprocess.run(
+            [_FFMPEG, "-hide_banner", "-loglevel", "error",
+             "-ss", f"{max(0.0, start):.2f}", "-t", f"{dur:.2f}",
+             "-i", str(path), "-vf", "fps=2,scale=32:18,format=gray",
+             "-f", "rawvideo", "-"],
+            capture_output=True, timeout=60,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    raw = proc.stdout or b""
+    size = 32 * 18
+    n = len(raw) // size
+    if n < 6:
+        return False
+    frames = np.frombuffer(raw[:n * size], dtype=np.uint8).reshape(n, 18, 32).astype(np.int16)
+    deltas = np.abs(frames[1:] - frames[:-1]).mean(axis=(1, 2))
+    return float((deltas < threshold).mean()) >= min_fraction
+
+
+def filter_static_clips(clips: list[dict], path: str | Path) -> tuple[list[dict], list[dict]]:
+    """Drop ad-break / static-slate clips when at least one moving clip exists (keeps static-cover podcasts)."""
+    if not clips or not path or not Path(path).is_file():
+        return clips, []
+    static_flags = [is_static_clip(path, c["start"], c["end"]) for c in clips]
+    if all(static_flags):
+        return clips, []
+    kept = [c for c, s in zip(clips, static_flags) if not s]
+    dropped = [c for c, s in zip(clips, static_flags) if s]
+    return kept, dropped
