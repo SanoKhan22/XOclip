@@ -137,6 +137,7 @@ STATIC_THRESHOLD = float(env("XOCLIP_STATIC_THRESHOLD", "0.4"))
 STATIC_MIN_SECONDS = float(env("XOCLIP_STATIC_MIN_SECONDS", "6"))
 # How long one AI answer may take on a live stream. It is short on purpose: while the AI thinks, the
 # recording carries on, so a slow answer costs a check, not the stream.
+LIVE_REVIEW = env("XOCLIP_LIVE_REVIEW", "0") == "1"
 LIVE_AI_TIMEOUT = float(env("XOCLIP_LIVE_AI_TIMEOUT", "45"))
 
 for d in (USERS_DIR, MODELS_DIR, TMP_DIR, FONTS_DIR):

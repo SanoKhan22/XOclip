@@ -451,6 +451,34 @@ def judge_transcript(words, start, now, title="", uploader="", min_len=15, max_l
     return clips, spent
 
 
+def review_live(words, start, end, left, right, title, min_len, max_len, signals):
+    """Look back at a finished stretch, with later speech available as context."""
+    lines = make_lines(words)
+    if not lines:
+        return []
+    prompt = f"""Review a finished stretch of a live stream called {_safe(title)}.
+Find up to two standalone stream highlights with a clear payoff in seconds {start} through {end}.
+The transcript includes context from seconds {left} through {right}. Use it to recover the setup
+and finish the thought. Include only the context a new viewer needs. Score the opening, clarity
+and payoff together, and write a hook supported by what was said. Do not invent gameplay details.
+Use these chat counts and audio levels only as hints about where to look. They do not prove what happened.
+Highest chat seconds (time, messages): {signals["chat"]}
+Loudest seconds (time, dB): {signals["audio"]}
+Return [] when there is no good clip.
+"""
+    prompt += RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines))
+    out, _, _ = ask_ai(prompt, purpose="Live: delayed review", timeout=config.LIVE_AI_TIMEOUT)
+    clips = []
+    for candidate in sorted((c for c in out if isinstance(c, dict)), key=lambda c: -_num(c.get("score"))):
+        s, e = _snap(candidate, lines, words, min_len, max_len, right)
+        if s < left or e - s < min_len - 1 or e <= start or s >= end or _overlaps(s, e, clips):
+            continue
+        clips.append(_tidy(candidate, s, e))
+        if len(clips) == 2:
+            break
+    return clips
+
+
 def judge_signals(z, chat, start, now, unit="messages", timeout=None):
     """Judge 2: loudness and chat activity only, no words. z and chat are per second from `start`.
     `unit` says whether the chat numbers are messages or people. Returns (moments, tokens)."""
