@@ -34,7 +34,7 @@ check("Urdu punctuation and digits become plain ones", roman.to_roman("ہاں، 
 
 # ---- with the AI: its Hinglish is used, a translation is not, Urdu and other languages are handled
 answers = {}
-def fake_ai(prompt, schema=None, purpose=""):
+def fake_ai(prompt, schema=None, purpose="", **_k):
     return answers["now"], "m", 10
 brain.ask_ai = fake_ai
 answers["now"] = ["Arre", "choona", "jo", "usko", "laga."]
@@ -60,7 +60,7 @@ check("hook, title and highlighted words are in Roman letters", (c["hook"], c["t
 # ---- the language rule: English stays, Hindi/Urdu in Roman letters, everything else translated into English
 check("which languages are translated", [brain.needs_translation(x) for x in ("en", "en-US", "hi", "ur", "es", "ar", "")]
       == [False, False, False, False, True, True, False])
-def by_purpose(prompt, schema=None, purpose=""):
+def by_purpose(prompt, schema=None, purpose="", **_k):
     if purpose == "Caption translation":
         n = int(prompt.split("Lines (")[1].split(")")[0])
         return [f"English line {i + 1}" for i in range(n)], "m", 10

@@ -113,6 +113,38 @@ with ctx.as_user(u1.id):
 with ctx.as_user(u2.id):
     check("another user sees none of it", usage.summary({})["calls_total"] == 0)
 
+# ---- the output limit: a model is told how much it may write back, and a half-written answer is refused
+def budget_post(url, json=None, headers=None, timeout=None, **_k):  # noqa: A002
+    seen.append((url, json, headers or {}))
+    if json.get("max_tokens") == 50:                    # a server that does not know the setting at all
+        return Reply(400, {"error": {"message": "max_tokens is not supported"}})
+    if json.get("max_tokens") == 60:                    # the answer ran into the limit
+        return Reply(200, {"choices": [{"message": {"content": '{"items": [{"start": 1'},
+                           "finish_reason": "length"}],
+                           "usage": {"prompt_tokens": 5, "completion_tokens": 60}})
+    return Reply(200, {"choices": [{"message": {"content": json_text({"items": [CLIP]})}, "finish_reason": "stop"}],
+                       "usage": {"prompt_tokens": 5, "completion_tokens": 9}})
+
+use("openai")
+ai.httpx.post = budget_post
+out, _s, _w = ai.call("model-a", "hello", brain.SCHEMA, None, 300)
+check("the output limit is sent with the question", seen[-1][1].get("max_tokens") == 300, str(seen[-1][1]))
+check("...and the short answer still comes back", out == [CLIP])
+try:
+    ai.call("model-a", "hello", brain.SCHEMA, None, 60)
+except ai.AIError as e:
+    check("a cut-off answer is refused, not half-read", "cut off" in str(e), str(e))
+else:
+    check("a cut-off answer is refused, not half-read", False)
+out, _s, _w = ai.call("model-a", "hello", brain.SCHEMA, None, 50)
+check("a server that refuses the limit is asked again without it",
+      out == [CLIP] and seen[-1][1].get("max_tokens") is None, str(seen[-1][1]))
+use("gemini")
+ai.httpx.post = fake_post
+ai.call("model-a", "hello", brain.SCHEMA, None, 512)
+check("gemini is given the same limit", seen[0][1]["generationConfig"].get("maxOutputTokens") == 512,
+      str(seen[0][1]["generationConfig"]))
+
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil  # noqa: E402
 db.engine.dispose()

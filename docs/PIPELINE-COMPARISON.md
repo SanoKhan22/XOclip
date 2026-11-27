@@ -74,53 +74,54 @@ Everything below assumes that input unless stated otherwise.
 
 ## 3. XOclip — `studio/jobs.py`
 
-Entry point: `_run_job(job)` at `studio/jobs.py:618`. Queue: `_FairQueue` (`:16-103`), worker
-`_worker` (`:872`), started by `start()` (`:922`) with `config.JOB_WORKERS` threads
-(`:926`), where `JOB_WORKERS = max(2, os.cpu_count() or 4)` (`studio/config.py:183`).
+Entry point: `_run_job(job)` at `studio/jobs.py:535`. Queue: `_FairQueue` in `studio/job_queue.py`
+(`:9-93`), worker `jobs._worker` (`:789`), started by `jobs.start()` (`:839`) with `config.JOB_WORKERS`
+threads (`:843`), where `JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(2, os.cpu_count() or 4))`
+(`studio/config.py:184`).
 
 | # | Stage | File:line | What happens |
 |---|---|---|---|
-| 1 | Accept | `jobs.py:644` | `stage="Getting the audio"`, `progress=0.03` |
-| 2 | Probe | `jobs.py:653` | `media.info(url)` (`media.py:118`) → rejects channel/playlist (`:654`), `> MAX_VIDEO_HOURS` (`:656`, setting at `config.py:187`), live streams (`:658`) |
-| 3 | **Audio first** | `jobs.py:669` | `media.download_audio` (`media.py:245`) — `format: "ba[ext=m4a]/ba/worst"`, ~15–25 MB. The full video downloads on a background `ThreadPoolExecutor(1)` created at `jobs.py:650` |
-| 4 | Block plan | `jobs.py:666`, `:735-738` | `1200 > LONG_VIDEO (2400)`? no → `pieces = False`. `1200 > PROGRESSIVE_FROM (1200)`? **also no** — 20:00 sits exactly on the boundary, so **one block** |
+| 1 | Accept | `jobs.py:561` | `stage="Getting the audio"`, `progress=0.03` |
+| 2 | Probe | `jobs.py:570` | `media.info(url)` (`media.py:118`) → rejects channel/playlist (`:571`), `> MAX_VIDEO_HOURS` (`:573`, setting at `config.py:188`), live streams (`:575`) |
+| 3 | **Audio first** | `jobs.py:586` | `media.download_audio` (`media.py:245`) — `format: "ba[ext=m4a]/ba/worst"`, ~15–25 MB. The full video downloads on a background `ThreadPoolExecutor(1)` created at `jobs.py:567` |
+| 4 | Block plan | `jobs.py:583`, `:654-655` | `1200 > LONG_VIDEO (2400)`? no → `pieces = False`. `1200 > PROGRESSIVE_FROM (1200)`? **also no** — 20:00 sits exactly on the boundary, so **one block** |
 | 5 | WAV | `media.extract_audio` (`media.py:310`) | `ffmpeg … -vn -ac 1 -ar 16000 -af aresample=async=1:first_pts=0 -c:a pcm_s16le` |
 | 6 | Loudness | `media.loudness_per_second` (`media.py:323`) | numpy RMS per second — 0.2 s, feeds the `(LOUD)` flags in the prompt |
 | 7 | **ASR** | `transcribe.transcribe` (`transcribe.py:276`) | Parakeet 0.6b int8 via sherpa-onnx. `_chunks` (`:194`) cuts speech at the quietest point in each 12–24 s slot; silent chunks skipped at RMS < 0.003 |
 | 8 | Word clean-up | `transcribe.py:339-345` | each word ends at the next word's start, capped 0.08–0.6 s |
-| 9 | Static pre-pass | `jobs.py:784` | `quality.static_ranges` — **only if `XOCLIP_SKIP_STATIC=1`**; here it is skipped |
+| 9 | Static pre-pass | `jobs.py:701` | `quality.static_ranges` — **only if `XOCLIP_SKIP_STATIC=1`**; here it is skipped |
 | 10 | Prompt lines | `brain.make_lines` (`brain.py:153`) | flush on gap > 0.7 s, span > 10 s, or punctuation with ≥4 words |
-| 11 | **Selection** | `brain.find_clips` (`brain.py:273`) called at `jobs.py:810` | `WINDOW_SEC, OVERLAP_SEC = 15*60, 60` (`brain.py:12`) → **2 windows** (0–900, 840–1200). `per_window = max(2, min(8, ceil(6*1.5/2)+1)) = 6`. **One `ask_ai` per window, no schema, no rerank** (`brain.py:294`) |
+| 11 | **Selection** | `brain.find_clips` (`brain.py:273`) called at `jobs.py:727` | `WINDOW_SEC, OVERLAP_SEC = 15*60, 60` (`brain.py:12`) → **2 windows** (0–900, 840–1200). `per_window = max(2, min(8, ceil(6*1.5/2)+1)) = 6`. **One `ask_ai` per window, no schema, no rerank** (`brain.py:294`) |
 | 12 | Pick | `brain.py:303-312` | sort by `-score` → `_snap` to sentence edges (`:218`) → drop `< min_len` → skip if `> 0.3 * (e-s)` overlaps a better one (`_overlaps`, `:149`) → `_tidy` (`:121`) → truncate to `max_clips` |
-| 13 | Clip records | `jobs.py:828-831`, submitted to the render pool at `:841` | `clip01…`, `status="queued"`, then `job["done_blocks"] = bi + 1` (`:843-844`) |
-| 14 | Re-transcribe window | `jobs.py:720-733` | YouTube English only: re-runs ASR on `[start-1.5, end+1.5]` for exact words |
-| 15 | Caption words | `jobs._caption_words` (`jobs.py:477`) | `brain.english_captions` → `roman.words`, cached under `fixed_for` |
+| 13 | Clip records | `jobs.py:745-748`, submitted to the render pool at `:758` | `clip01…`, `status="queued"`, then `job["done_blocks"] = bi + 1` (`:760`) |
+| 14 | Re-transcribe window | `jobs.py:640-646` | YouTube English only: re-runs ASR on `[start-1.5, end+1.5]` for exact words |
+| 15 | Caption words | `jobs._caption_words` (`jobs.py:391`) | `brain.english_captions` → `roman.words`, cached under `fixed_for` |
 | 16 | **Render** | `render.render_clip` (`render.py:293`) → `_render_in` (`:322`) | see §3.2 |
-| 17 | Finish | `jobs.py:845-869` | `_wait_for_clips` (`:498`), merge exact words into `words.json`, `status="done"` |
+| 17 | Finish | `jobs.py:762-786` | `_wait_for_clips` (`:415`), merge exact words into `words.json` (`:765-769`), `status="done"` (`:778`) |
 
 ### 3.1 Concurrency and limits inside XOclip
 
 | Knob | Value | Where |
 |---|---|---|
-| Job workers | `max(2, cpu_count)` | `config.py:183`, `jobs.py:926` |
-| Concurrent renders | `2 if cpus < 8 else min(6, cpus // 6)` | `jobs.py:735` |
+| Job workers | `max(2, cpu_count)` | `config.py:184`, `jobs.py:843` |
+| Concurrent renders | `2 if cpus < 8 else min(6, cpus // 6)` | `jobs.py:652` |
 | ASR threads per model copy | `4` when ≥8 cores, else `max(2, cpus-2)` | `transcribe.py:22` |
 | ASR model copies | `cpus // THREADS` when ≥8 cores, else 1 | `transcribe.py:23` |
 | ASR pieces decoded together | `1` (env `XOCLIP_ASR_BATCH`) — measured no faster on CPU | `transcribe.py:214` |
-| One clip's max render time | `CLIP_MINUTES = 15` (env `XOCLIP_CLIP_MINUTES`) | `jobs.py:495`, enforced `:511` |
+| One clip's max render time | `CLIP_MINUTES = 15` (env `XOCLIP_CLIP_MINUTES`) | `jobs.py:412`, enforced `:428` |
 | One ffmpeg encode's timeout | `RENDER_SECONDS = 600` | `render.py:290` |
-| Block size for long videos | `BLOCK = 10 * 60` | `jobs.py:586` |
-| Progressive-output threshold | `PROGRESSIVE_FROM = 20 * 60` | `jobs.py:587` |
-| Above this, fetch only clip pieces | `LONG_VIDEO = 40 * 60` | `jobs.py:539` |
-| Overlap rejection | `> 0.3 * (e - s)` | `brain.py:149` |
+| Block size for long videos | `BLOCK = 10 * 60` | `jobs.py:503` |
+| Progressive-output threshold | `PROGRESSIVE_FROM = 20 * 60` | `jobs.py:504` |
+| Above this, fetch only clip pieces | `LONG_VIDEO = 40 * 60` | `jobs.py:456` |
+| Selector overlap handling | Same payoff lines are deduplicated; distinct overlapping payoffs may remain | `studio/selection/recorded.py:204-205`, `:300-304` |
 
 **On exactly 8 cores the render pool is 1** — `2 if cpus < 8` is false and `min(6, 8 // 6)` is
 1. You get 2 concurrent renders at 12 cores and 4 at 24.
 
 **The 20:00 edge.** `step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo`
-(`jobs.py:737`). A 20:00 video is exactly 1200 s and `1200 > 1200` is false, so it produces one
+(`jobs.py:654`). A 20:00 video is exactly 1200 s and `1200 > 1200` is false, so it produces one
 block and never pipelines. At 20:01 it produces two 10-minute blocks and clip 1 renders while
-block 2 is still being transcribed — the `ahead` prefetcher (`jobs.py:768`) exists precisely
+block 2 is still being transcribed — the `ahead` prefetcher (`jobs.py:685`) exists precisely
 for that ("the AI is a wait on the network, the transcript is work on this machine").
 
 ### 3.2 XOclip's render command, in full
@@ -156,18 +157,34 @@ ffmpeg -y -v error -ss {start} -t {end-start} -i {src}
   `render.py`).
 - Cover frame at `cover_t = min(1.2, (end - start) / 2)`, `-frames:v 1 -q:v 3`.
 
-### 3.3 What XOclip explicitly does *not* do
+### 3.3 Current recorded-video selector
 
-- No cross-window comparison: each 15-minute window is scored in isolation and the two result
-  lists are concatenated, then globally sorted by the scalar `score` field. A 62 from window 1
-  and a 61 from window 2 are treated as comparable, but they were never compared.
-- No second model. `brain.ask_ai` (`brain.py:183`) walks the configured model chain with 3
-  attempts and no schema validation.
-- No static/ad check unless enabled. The code is there (`jobs.py:816-827`, note "it sat in an
-  ad break or a static screen") but `config.SKIP_STATIC` defaults to `"0"` at
-  `config.py:135`, with the comment that "a video that is meant to be still must not lose its
-  clips".
-- No face-aware crop unless the layout is `gameplay`, and then only from 24 stills.
+New video jobs set `selection_version=1` (`jobs.py:278`) and use
+`studio/selection/recorded.py`; the older `brain.find_clips` branch remains for jobs without
+that marker. The current selector is transcript-led, with a bounded AI proposal pass followed
+by a review pass:
+
+- `windows()` partitions transcript lines into sections sized at `max(90, 1.5 × max_len)`;
+  discovery sees nearby context and proposes at most two moments per section
+  (`recorded.py:66-73`, `:158-176`). Two discovery requests can run at once (`:178-188`).
+- The review pass checks the opening, clarity, and payoff, and returns a 0–100 score. It can
+  revise transcript line boundaries and add the clip copy (`:207-226`). This is a model
+  judgment, not a score calculated from measured view counts.
+- XOclip validates returned line IDs and clip length, snaps to speech boundaries, can reject a
+  clip mostly inside a static range, and drops scores below 70 (`:228-257`).
+- Same-payoff cuts are deduplicated. Auto keeps the first `ceil(source_seconds / 120)` accepted
+  candidates and requires 85+ for additional candidates; the total is capped at 20
+  (`:274-309`). Auto does not guarantee a minimum count. When AI selection is unavailable,
+  already approved candidates are preserved; if there are none, selection falls back to
+  loudness (`:312-340`).
+- Requests have output-token budgets and record their duration, token count, and failures in
+  `selection.json` (`:100-139`). This supports explaining low clip counts and locating slow AI
+  calls after a job.
+
+The older `brain.find_clips` path still uses 15-minute overlapping windows, scalar scores, and
+overlap filtering (`brain.py:334-375`). It is not the path for newly created video jobs.
+
+No face-aware crop is used unless the layout is `gameplay`; that detection uses 24 stills.
 
 ---
 
@@ -182,14 +199,14 @@ ffmpeg -y -v error -ss {start} -t {end-start} -i {src}
 | 5 | **Pass 1 — score** | `get_viral_clips` (`:2699`), loop at `:2779` | `score_batches(windows, 8)` for Gemini (`score_batch_size`, `:2687`: 8 for Gemini, 3 for an OpenAI-compatible server) → **3 calls** |
 | 6 | **Shortlist** | `main.py:2786-2787` | `scored.sort(key=score, reverse=True)` then `scored[:target]` — a **global** top-N, not per batch. `target = shortlist_target(1200) = max(3, min(10, 1200//90 + 2))` = **10** (`clip_selection.py:116`). Falls back to `windows[:target]` if scoring returned nothing (`:2789-2790`); `twitch_signals.promote_hot_windows` then injects live-viewer hits (`:2792-2798`) |
 | 7 | **Pass 2 — detail** | `:2800+`, `detail_plan` (`clip_selection.py:155`) | 10 ≤ `DETAIL_GROUP` (10, `clip_selection.py:77`) → **1 call** for the whole shortlist |
-| 8 | Trim + snap | `trim_to_best` (`clip_selection.py:240`), `:2860` | word-boundary snap, p90 0.4–0.5 s |
+| 8 | Trim + snap | `trim_to_best` (`clip_selection.py:240`), called `:2856` after `dedupe_overlapping` at `:2868` | word-boundary snap, p90 0.4–0.5 s |
 | 9 | Layout choice | `main.py:3344` | one Gemini call per **source video**, not per clip: "Layout choice is per SOURCE video, not per clip: one upload and one call" |
 | 10 | Scenes | `prepare_scenes` (`:2475`, called `:3341`) | TransNetV2 per-frame probabilities over the whole source, GPU only. `SCENE_ENGINE` `transnetv2` \| `pyscenedetect`, `PREPARE_SCENES_MAX_MINUTES = 45` |
 | 11 | Per clip: cut | `cut_clip` (`ffmpeg_utils.py:495`) | re-encode, and it **raises with ffmpeg's own stderr** on failure — the docstring documents three prod clips lost to a swallowed stderr |
 | 12 | Reframe | `render_clip` (`:1990`) → `process_video_to_vertical` (`:2139`) → `reframe_v2.render` | v2 engine: analyse downscaled, decide the crop per scene, then drive a native-resolution encode with `sendcmd` keyframes (`reframe_v2.py:81`). MediaPipe at `DETECT_STRIDE = 4` (`main.py:432`). v1 frame-loop fallback if v2 throws |
 | 13 | Hook grounding | `hook_grounding.reground` (`hook_grounding.py:144`), called `:3549` after `wanted()` at `:3548` | 3 × 1024 px frames + clip transcript → Gemini, only if `wanted()` (`:61`) and the layout is in `SCREEN_LAYOUTS = {"screencast","wide","inset"}` (`:27`). Rewrites hook *and* title from what is on screen |
 | 14 | Hook burn | `add_hook_to_video` (`hooks.py:485`), `_auto_place` (`:432`) | separate pass; placement scored by `hook_placement.py` (`TOP_MARGIN=0.06`, `BOTTOM_UI=0.80`) and never on a face |
-| 15 | Captions | last layer, on top of whichever file is current; `pro_clip` (`:1921`) may replace the base at `:3555` |
+| 15 | Captions | last layer, on top of whichever file is current; `pro_clip` (`:1921`) may replace the base at `:3553` |
 
 ### 4.1 The layer order OpenShorts commits to
 
@@ -357,8 +374,8 @@ benchmark run. To measure for real:
 python -m studio.server            # then read `took` in the job JSON
 ```
 
-The job record stores `took=round(time.time() - t0)` at `jobs.py:861`, and `creators.log` writes
-"Video finished with N clips in Ns" at `jobs.py:869`. For the other two, `⏱️ Reframe v2 total` is
+The job record stores `took=round(time.time() - t0)` at `jobs.py:778`, and `creators.log` writes
+"Video finished with N clips in Ns" at `jobs.py:786`. For the other two, `⏱️ Reframe v2 total` is
 already printed by `main.py:2151-2159`, and SupoClip logs "AI analysis complete: N segments
 found" and per-segment timings in `create_clips_from_segments`.
 
@@ -392,16 +409,16 @@ If any of that is ported, take it from **OpenShorts (MIT)**, never from SupoClip
 
 | File | Lines | Role here |
 |---|---|---|
-| `studio/jobs.py` | 929 | Orchestrator: ingest, blocks, ASR calls, selection, render fan-out, fair queue |
+| `studio/jobs.py` | 846 | Orchestrator: ingest, blocks, ASR calls, selection, render fan-out, fair queue |
 | `studio/transcribe.py` | 346 | Parakeet int8 via sherpa-onnx; chunking, model pool, remote ASR |
-| `studio/brain.py` | 596 | Prompts and the clip-finding loop; windowing and snapping |
+| `studio/brain.py` | 624 | Prompts and the clip-finding loop; windowing and snapping |
 | `studio/render.py` | 355 | ffmpeg command, layouts, ASS captions, encoder ladder |
 | `studio/quality.py` | 98 | The full-decode luma pass (off by default) |
 | `studio/facecam.py` | 367 | 24-frame webcam locator for the `gameplay` layout |
 | `studio/media.py` | 330 | yt-dlp, probe, audio extraction, loudness |
-| `studio/config.py` | 261 | Every `XOCLIP_*` setting |
+| `studio/config.py` | 262 | Every `XOCLIP_*` setting |
 | `studio/ai.py` | 443 | The only code that talks to an AI service |
-| `studio/live.py` | 929 | Live clipping, two-judge agreement gating |
+| `studio/live/` | 1,035 | Live clipping, two-judge agreement gating (`session.py` 658, `__init__.py` 211, `review.py` 72, `source.py` 52, `clip_audio.py` 42) |
 
 ### OpenShorts
 

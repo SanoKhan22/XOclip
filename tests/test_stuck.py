@@ -51,12 +51,12 @@ check("a long translation stays inside its own line's time", out[0]["s"] == 10.0
 
 # ---- the Hindi and Urdu rule is only given to the AI for those videos
 seen = []
-def fake_ai(prompt, schema=None, purpose=""):
+def fake_ai(prompt, schema=None, purpose="", **_k):
     seen.append(prompt); return [w for w in prompt.split("Words (")[1].splitlines()[1:] and ["Hello", "there", "friend."]], "m", 5
 brain.ask_ai = fake_ai
 brain.fix_caption_words(ws("hello there friend"), "", "en")
 check("an English video's captions are tidied without the Hindi rule", "Hinglish" in seen[-1], False)
-brain.ask_ai = lambda prompt, schema=None, purpose="": (seen.append(prompt), (["jo", "usko", "laga"], "m", 5))[1]
+brain.ask_ai = lambda prompt, schema=None, purpose="", **_k: (seen.append(prompt), (["jo", "usko", "laga"], "m", 5))[1]
 brain.fix_caption_words(ws("जो उसको लगा"), "", "hi")
 check("a Hindi video's captions get it", "Hinglish" in seen[-1], True)
 

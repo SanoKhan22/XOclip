@@ -11,6 +11,8 @@ import uuid
 from pathlib import Path
 
 from . import brain, config, creators, ctx, facecam, games, load, media, quality, render, roman, safe, transcribe, usage
+from .selection.inputs import save_inputs
+from .selection.recorded import select_for_job
 from .job_queue import _FairQueue
 
 
@@ -21,12 +23,12 @@ _by_user: dict = {}                       # user -> {job id: job}: listing one p
 _lock = threading.RLock()
 on_clip_ready: list = []   # callbacks (job, clip), run once when a clip first finishes
 
-DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
+DEFAULTS = {"max_clips": 0, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
             "range_start": None, "range_end": None, "captions": True,
             "facecam_mode": "overlay", "facecam_corner": "top-right", "facecam_side": "top", "facecam_ratio": 30}
 
 
-LIMITS = {"max_clips": (1, 20), "min_len": (5, 120), "max_len": (10, 180), "quality": (360, 1080)}
+LIMITS = {"max_clips": (0, 20), "min_len": (5, 120), "max_len": (10, 180), "quality": (360, 1080)}
 
 
 def clean_options(options) -> dict:
@@ -272,6 +274,8 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
     job = {"id": jid, "user": ctx.uid(), "kind": kind, "creator": creator, "dir": str(d), "created": time.time(), "source": source,
            "options": opts, "status": "queued", "stage": "Waiting", "progress": 0.0,
            "title": source.get("name", ""), "uploader": "", "duration": 0, "clips": [], "error": None, "ai": {}}
+    if kind == "video":
+        job["selection_version"] = 1
     d.mkdir(parents=True)
     with _lock:
         _jobs[jid] = job
@@ -566,7 +570,20 @@ def _run_job(job):
         _set(job, stage="Getting the audio")
     fetch = ThreadPoolExecutor(1)
     video = None
-    if src["type"] == "url":
+    cached = None
+    if resuming and src["type"] == "url" and job.get("duration"):
+        path = d / "source.mp4"
+        if path.is_file():
+            try:
+                info = media.probe(path)
+                if abs(info["duration"] - job["duration"]) <= 2 and info["width"]:
+                    cached = path
+            except (RuntimeError, OSError, ValueError):
+                pass
+    if cached:
+        pieces, audio_file = False, cached
+        _set(job, source_path=str(cached), width=info["width"], height=info["height"])
+    elif src["type"] == "url":
         meta = media.info(src["url"])
         if meta["kind"] != "video":
             raise RuntimeError("That link is a channel or playlist, not a single video. Paste the link of one video.")
@@ -596,7 +613,7 @@ def _run_job(job):
     media.extract_audio(audio_file, wav)
     audio = media.load_audio(wav)
     wav.unlink(missing_ok=True)
-    if src["type"] == "url":
+    if src["type"] == "url" and not cached:
         audio_file.unlink(missing_ok=True)
     if not job["duration"]:
         job["duration"] = len(audio) / 16000
@@ -609,6 +626,8 @@ def _run_job(job):
 
     def whole_video():
         """Wait for the background download once; retry it, or give up and use pieces."""
+        if cached:
+            return cached
         with vlock:
             if "path" not in vstate:
                 path = None
@@ -655,8 +674,17 @@ def _run_job(job):
     blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
     words, tokens, model = [], 0, None
     done_blocks = 0
+    if resuming:
+        try:
+            words = json.loads((d / "words.json").read_text(encoding="utf-8"))
+        except ValueError:
+            words = []
+        done_blocks = min(int(job.get("done_blocks", 0)), len(blocks)) if words else 0
     yt = None
-    if src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"]):
+    if resuming and done_blocks == len(blocks):
+        if job.get("transcript_from") == "youtube":
+            yt = ([], job.get("lang") or "")
+    elif src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"]):
         try:
             yt = media.youtube_words(src["url"])
         except Exception:  # noqa: BLE001 - no transcript to borrow: ours is written as usual
@@ -666,11 +694,6 @@ def _run_job(job):
         job["transcript_from"] = "youtube" if yt else "own"
         job["lang"] = yt[1] if yt else ""          # the language spoken, when YouTube says (decides the captions)
     if resuming:
-        try:
-            words = json.loads((d / "words.json").read_text(encoding="utf-8"))
-        except ValueError:
-            words = []
-        done_blocks = min(int(job.get("done_blocks", 0)), len(blocks)) if words else 0
         tokens, model = int((job.get("ai") or {}).get("tokens", 0)), (job.get("ai") or {}).get("model")
         if done_blocks < len(blocks):     # words past the last finished part are transcribed again
             cut = blocks[done_blocks][0] / 16000
@@ -698,7 +721,33 @@ def _run_job(job):
 
     # The ad breaks and static screens of the whole video, found once. It reads the video end to end,
     # so it is done here rather than for each clip, and only when asked for.
+    if config.SKIP_STATIC and video is not None and job.get("selection_version"):
+        whole_video()
     statics = quality.static_ranges(job.get("source_path") or "") if config.SKIP_STATIC else []
+    def queue_clips(found, shift):
+        nonlocal face
+        queued = []
+        for index, item in enumerate(found, len(job["clips"]) + 1):
+            c = dict(item)
+            c.update(id=f"clip{index:02d}", start=round(c["start"] + shift, 2),
+                     end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
+                     captions=o.get("captions", True), status="queued", version=0)
+            for k in ("facecam_mode", "facecam_corner", "facecam_side", "facecam_ratio"):
+                c[k] = o.get(k, DEFAULTS[k])
+            # Only the gameplay layout uses a webcam, so it is only looked for then, and only once: a
+            # stream with no webcam is not looked for again on every clip of it.
+            if o["layout"] == "gameplay" and face is False:
+                face = _facecam(job)
+            if face:
+                c["facecam"] = face
+            queued.append(c)
+        job["clips"].extend(queued)
+        save(job)
+        snapshot = list(words)
+        for c in queued:
+            futures.append((renders.submit(ctx.bind(make), c, snapshot), c))
+
+    modern = bool(job.get("selection_version"))
     for bi, (a, b) in enumerate(blocks):
         if bi < done_blocks:
             continue                      # transcribed and checked by the AI before the restart
@@ -715,7 +764,13 @@ def _run_job(job):
             bw = heard.pop(bi).result()
         _set(job, progress=max(job["progress"], 0.14 + 0.78 * (b - lo) / max(1, hi - lo)))
         words += [dict(w, s=round(w["s"] + shift, 2), e=round(w["e"] + shift, 2)) for w in bw]
-        (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
+        tmp_words = d / "words.tmp"
+        tmp_words.write_text(json.dumps(words), encoding="utf-8")
+        tmp_words.replace(d / "words.json")
+        if modern:
+            job["done_blocks"] = bi + 1
+            save(job)
+            continue
         _set(job, stage="Finding the best moments" + where, word_count=len(words))
         left = int(o["max_clips"]) - len(job["clips"])
         if left <= 0 or len(bw) < 8:
@@ -742,23 +797,33 @@ def _run_job(job):
                 else:
                     keep.append(c)
             found = keep
-        for c in found:
-            c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
-                     end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
-                     captions=o.get("captions", True), status="queued", version=0)
-            for k in ("facecam_mode", "facecam_corner", "facecam_side", "facecam_ratio"):
-                c[k] = o.get(k, DEFAULTS[k])
-            # Only the gameplay layout uses a webcam, so it is only looked for then, and only once: a
-            # stream with no webcam is not looked for again on every clip of it.
-            if o["layout"] == "gameplay" and face is False:
-                face = _facecam(job)
-            if face:
-                c["facecam"] = face
-            job["clips"].append(c)
-            futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
+        queue_clips(found, shift)
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
         job["done_blocks"] = bi + 1       # a restart from here on carries on with the next part
         save(job)
+    if modern and not job["clips"]:
+        if not words:
+            notes.append("No speech found.")
+        else:
+            def progress(stage, fraction):
+                _set(job, stage=stage, word_count=len(words), progress=max(job["progress"], 0.92 + 0.06 * fraction))
+
+            try:
+                save_inputs(d, words, db, statics, lo / 16000, hi / 16000)
+                plan = select_for_job(words, db, lo / 16000, hi / 16000, o, job["title"], game, d, progress, statics)
+            except Exception:
+                renders.shutdown(wait=True)
+                ahead.shutdown(wait=True)
+                fetch.shutdown(wait=True)
+                raise
+            tokens, model = plan["tokens"], plan["model"]
+            job["selection_note"] = plan.get("note", "")
+            for call in plan.get("calls", [])[-6:]:     # where the time went, on the job's own card
+                notes.append(f"{call['purpose']}: {call['sec']}s, {call['tokens']} tokens"
+                             + (f" ({call['model']})" if call.get("model") else ""))
+            job["ai"] = {"tokens": tokens, "model": model, "note": job["selection_note"]}
+            progress(f"Rendering {len(plan['plan'])} clips", 1)
+            queue_clips(plan["plan"], 0)
     if futures:
         _set(job, stage="Finishing the clips", progress=max(job["progress"], 0.92))
     _wait_for_clips(job, futures, began, renders._max_workers)
@@ -772,9 +837,13 @@ def _run_job(job):
     fetch.shutdown(wait=False)
     del audio
     clips = job["clips"]
-    job["ai"] = {"model": model, "tokens": tokens, "log": notes[-5:],
-                 "note": "The AI was unavailable, so clips were picked by loudness only." if clips and not model else ""}
+    note = job.get("selection_note", "")
+    if clips and not model and not note:
+        note = "The AI was unavailable, so clips were picked by loudness only."
+    job["ai"] = {"model": model, "tokens": tokens, "log": notes[-5:], "note": note}
     stage = "Done" if clips else "Done, but nothing clip-worthy was found"
+    if modern and not words:
+        stage = "Done, no speech found"
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
     try:
         from . import notices
