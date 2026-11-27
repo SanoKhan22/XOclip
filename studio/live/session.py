@@ -1,9 +1,6 @@
-"""Live sessions: record a stream into a rolling buffer, transcribe as it goes, let the AI pick clips."""
-from bisect import bisect_left
+"""Record, transcribe and clip one live stream."""
 import collections
-from difflib import SequenceMatcher
 import json
-import math
 import re
 import socket
 import ssl
@@ -14,26 +11,18 @@ from pathlib import Path
 
 import numpy as np
 
-from . import alerts, auth, brain, config, creators, ctx, facecam, games, jobs, load, media, transcribe, usage
+from .. import alerts, brain, config, creators, ctx, facecam, games, jobs, media, transcribe, usage
+from .clip_audio import PAD, align
+from .review import review_recent
+from .source import NotLive, media_safe, resolve
 
 # ":username!user@host PRIVMSG #channel :the message"
 _NICK = re.compile(r"(?m)^:([A-Za-z0-9_]{2,25})!")
 
 SESSIONS: dict = {}
 SEG_SEC = 6           # length of each buffer piece
-PAD = 8               # seconds kept either side of a clip so it can be re-trimmed later
-CHECK_EVERY = 180     # look at the stream every 3 minutes...
-QUIET_MAX = 600       # ...but only ask the AI when something happened, or at most every 10 minutes when calm
-WINDOW = 240          # seconds of transcript shown to the AI per check
-CHAT_KEEP = 600       # seconds of chat names kept: only the last few minutes are ever read
+CHAT_KEEP = 600       # seconds of chat names kept
 SR = 16000
-REVIEW_SPAN = 300
-REVIEW_CONTEXT = 30
-_review_slot = threading.BoundedSemaphore(1)
-
-
-class NotLive(Exception):
-    pass
 
 
 def _trim_names(users: dict, second: int, kept: int) -> int:
@@ -46,69 +35,6 @@ def _trim_names(users: dict, second: int, kept: int) -> int:
     for t in [t for t in users if t < second - CHAT_KEEP]:
         del users[t]
     return second
-
-
-def media_safe(e) -> str:
-    from . import safe
-    return safe.friendly(e, 300)
-
-
-def normalize(url: str) -> str:
-    url = url.strip()
-    if not re.match(r"^https?://", url):
-        url = "https://" + url
-    m = re.match(r"^(https?://(?:www\.)?youtube\.com/(?:@[^/?#]+|channel/[^/?#]+|c/[^/?#]+))/?(?:[?#].*)?$", url)
-    return m.group(1) + "/live" if m else url
-
-
-class _Quiet:
-    def debug(self, m): pass
-    def info(self, m): pass
-    def warning(self, m): pass
-    def error(self, m): pass
-
-
-def resolve(url: str) -> dict:
-    """Ask yt-dlp for the stream's playable address. Raises NotLive if the channel is offline."""
-    import yt_dlp
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "logger": _Quiet(),
-            "format": "b[height<=720]/bv*[height<=720]+ba/b"}
-    if media.is_youtube(url) and media.youtube_paused():
-        raise NotLive(media.YT_BLOCKED)
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except Exception as e:  # noqa: BLE001
-        if media.note_refusal(url, e):
-            raise NotLive(media.YT_BLOCKED) from e
-        raise NotLive(str(e)[-200:]) from e
-    if not info or not info.get("is_live"):
-        raise NotLive("This channel is not live right now.")
-    fmts = info.get("requested_formats") or [info]
-    title = info.get("title") or ""
-    if "(live)" in title and info.get("description"):  # Twitch puts the real stream title here
-        title = str(info["description"]).splitlines()[0][:120]
-    return {"urls": [f["url"] for f in fmts], "title": title,
-            "uploader": info.get("uploader") or info.get("channel") or ""}
-
-
-def active():
-    return [s for s in SESSIONS.values() if not s.finished and not s.user_stopped]
-
-
-def active_mine():
-    u = ctx.uid()
-    return [s for s in active() if s.job["user"] == u]
-
-
-def active_for(cid):
-    return next((s for s in active_mine() if s.job["creator"] == cid), None)
-
-
-def mine(jid):
-    """The signed-in user's recording with this id, or None."""
-    s = SESSIONS.get(jid)
-    return s if s and s.job["user"] == ctx.uid() else None
 
 
 class Session:
@@ -185,64 +111,6 @@ class Session:
         self.ai_busy = now
         threading.Thread(target=ctx.bind(work), daemon=True, name="ai_check").start()
         return True
-
-    def _review_recent(self):
-        """Try one review when the worker is free. The cursor is the backlog."""
-        if not config.LIVE_REVIEW or self.reviewing or self.user_stopped:
-            return
-        state = self.job.setdefault("review", {})
-        if time.time() < state.get("retry_at", 0):
-            return
-        start = state.get("through", 0)
-        delay = min(600, self.settings["buffer_min"] * 60 - REVIEW_SPAN - REVIEW_CONTEXT - PAD)
-        if delay < REVIEW_CONTEXT:
-            return
-        with self.lock:
-            if not self.segments:
-                return
-            oldest = self.segments[0][1]
-            if start < oldest:
-                next_start = math.ceil(oldest / REVIEW_SPAN) * REVIEW_SPAN
-                state["expired"] = state.get("expired", 0) + (next_start - start) // REVIEW_SPAN
-                state["through"] = start = next_start
-                jobs.save(self.job)
-            end = start + REVIEW_SPAN
-            if self.t_done < end + delay or self.segments[-1][2] < end + REVIEW_CONTEXT:
-                return
-            if not config.ai_ready() or load.busy() or not _review_slot.acquire(blocking=False):
-                return
-            left, right = max(0, start - REVIEW_CONTEXT), end + REVIEW_CONTEXT
-            first = bisect_left(self.words, left, key=lambda word: word["s"])
-            last = bisect_left(self.words, right, key=lambda word: word["s"])
-            words = self.words[first:last]
-            existing = list(state.get("candidates", []))
-            chat_peaks = sorted(((self.chat.get(t, 0), t) for t in range(start, end)), reverse=True)[:3]
-            loud_peaks = sorted(((self.db[t], t) for t in range(start, min(end, len(self.db)))),
-                                reverse=True)[:3]
-            signals = {
-                "chat": [(t, count) for count, t in chat_peaks if count],
-                "audio": [(t, round(db)) for db, t in loud_peaks if db > -50],
-            }
-        self.reviewing = True
-
-        def review():
-            try:
-                usage.set_context(self.job["creator"], self.job["title"] or "Live stream")
-                candidates = brain.review_live(words, start, end, left, right, self.job["title"],
-                                               self.settings["min_len"], self.settings["max_len"], signals)
-                with self.lock:
-                    existing.extend(self.job["clips"])
-                    picked = [c for c in candidates if not brain._overlaps(c["start"], c["end"], existing)]
-                    state.update(through=end, error=None, candidates=(state.get("candidates", []) + picked)[-20:])
-                    jobs.save(self.job)
-            except Exception as e:  # noqa: BLE001 - a failed review can retry while the footage is still there
-                state.update(error=media_safe(e), retry_at=time.time() + 60)
-                jobs.save(self.job)
-            finally:
-                _review_slot.release()
-                self.reviewing = False
-
-        threading.Thread(target=ctx.bind(review), daemon=True, name="live_review").start()
 
     def _find_facecam(self, src):
         """Where the webcam is in the stream, once. Only a sure answer is used.
@@ -691,7 +559,7 @@ class Session:
             if self.facecam_box:
                 clip["facecam"] = self.facecam_box
         dur = segs[-1][2] - segs[0][1]
-        offset, heard = self._align(src, segs[0][1] + self.clock_fix, dur)
+        offset, heard = align(self, src, segs[0][1] + self.clock_fix, dur)
         self.clock_fix = offset - segs[0][1]  # the two clocks drift ~4 s an hour; start the next clip from here
         clip.update(src=str(src), src_offset=round(offset, 2), src_end=round(offset + dur, 2))
         clip["start"] = max(clip["start"], clip["src_offset"])
@@ -699,37 +567,6 @@ class Session:
         if heard:
             clip["source_words"] = heard
         jobs.render_one(self.job, clip, list(self.words))
-
-    def _align(self, src, guess, dur):
-        """Where `src` really starts on the transcript clock. The video pieces and the audio feed keep separate
-        clocks that drift apart, so transcribe the clip's own audio and line its words up with the live words.
-        Local speech model only: no AI calls."""
-        def key(word):
-            return re.sub(r"[^\w]", "", word["w"].casefold())
-
-        heard = []
-        wav = src.with_suffix(".wav")
-        try:
-            media.extract_audio(src, wav)
-            heard = transcribe.transcribe(media.load_audio(wav))
-            with self.lock:
-                first = bisect_left(self.words, guess - 15, key=lambda word: word["s"])
-                last = bisect_left(self.words, guess + dur + 15, key=lambda word: word["s"])
-                near = self.words[first:last]
-            matches = SequenceMatcher(None, list(map(key, heard)), list(map(key, near)), autojunk=False)
-            diffs = [near[b + i]["s"] - heard[a + i]["s"]
-                     for a, b, size in matches.get_matching_blocks() if size >= 3
-                     for i in range(size)]
-            close = [d for d in diffs if abs(d - guess) < 8]
-            if len(close) >= 4:
-                offset = float(np.median(close))
-                if sum(abs(d - offset) <= 0.5 for d in close) >= max(4, len(close) * 0.7):
-                    return offset, heard
-        except Exception:  # noqa: BLE001 - fall back to the piece clock
-            pass
-        finally:
-            wav.unlink(missing_ok=True)
-        return guess, heard
 
     def clip_last(self, seconds):
         end = self.samples / SR
@@ -786,7 +623,7 @@ class Session:
                 elif self.t_done - self.last_check >= every * 60 or (self.ended and not busy and self.t_done > self.last_check):
                     self._ask_ai()
                 if not self.ended:
-                    self._review_recent()
+                    review_recent(self)
                 self._publish()
             except Exception as e:  # noqa: BLE001
                 self.job["ai"]["last_error"] = str(e)[-200:]
@@ -819,186 +656,3 @@ class Session:
             SESSIONS.pop(self.job["id"], None)
 
         jobs.submit_live(cleanup)
-
-
-def recover(job):
-    """After a restart: finish the clips of an interrupted recording from the stream pieces still on disk."""
-    c = creators.get(job["creator"]) or dict(creators.DEFAULTS)
-    s = Session(job, c)
-    s.ended, s.end_note = True, "Recording stopped when the studio closed"
-    s.part = len(list(s.buf.glob("p*.csv")))
-    s.seg_clock = 0.0
-    s.csv_seen = {}
-    with s.lock:
-        for i in range(1, s.part + 1):
-            f = s.buf / f"p{i:02d}.csv"
-            rows = [r.split(",") for r in f.read_text(encoding="utf-8", errors="ignore").splitlines() if r.count(",") >= 2]
-            for name, a, b in (r[:3] for r in rows):
-                try:
-                    dur = max(0.0, float(b) - float(a))
-                except ValueError:
-                    continue
-                s.segments.append((s.buf / name, s.seg_clock, s.seg_clock + dur))
-                s.seg_clock += dur
-            s.csv_seen[i] = len(rows)
-    try:
-        s.words = json.loads((s.dir / "words.json").read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        s.words = []
-    s.n = len(job["clips"])
-    todo = [k for k in job["clips"] if k.get("status") == "queued"]
-    for k in todo:
-        jobs.submit_live(lambda k=k: s._render(k))
-
-    def cleanup():
-        for f in s.buf.glob("*"):
-            f.unlink(missing_ok=True)
-        job.pop("recover", None)
-        jobs.save(job)
-        creators.log(job["creator"], f"Finished {len(todo)} clip(s) from a recording interrupted by a restart")
-
-    jobs.submit_live(cleanup)
-
-
-def start_session(creator: dict, url=None) -> dict:
-    url = normalize(url or creator.get("channel") or "")
-    if not re.match(r"^https?://[^/]+\.[^/]+/", url + "/"):
-        raise ValueError("Add this creator's channel link first.")
-    if active_for(creator["id"]):
-        raise ValueError("This creator is already being recorded.")
-    if not media.site_allowed(url):
-        raise ValueError("Channel links must be from YouTube, Twitch or Kick.")
-    if media.is_youtube(url) and media.youtube_paused():
-        raise ValueError(media.YT_BLOCKED.replace("download videos", "record YouTube streams")
-                         .replace("Upload the video file instead, or use a Twitch or Kick link. YouTube links",
-                                  "Twitch and Kick streams still work. YouTube"))
-    if len(active_mine()) >= config.MAX_LIVE_PER_USER:
-        raise ValueError(f"You're already recording {len(active_mine())} streams, the most this server allows at once. Stop one first.")
-    if len(active()) >= config.MAX_LIVE_TOTAL or (active() and load.busy()):
-        raise ValueError("XOclip is recording as many streams as it can right now. Try again in a little while.")
-    from . import tools
-    if tools.missing():
-        raise ValueError(tools.HELP)
-    job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, {}, enqueue=False,
-                      creator=creator["id"], kind="live")
-    job.update(status="live", stage="Connecting to the stream")
-    jobs.save(job)
-    Session(job, creator).start()
-    return job
-
-
-def _watch_user(uid):
-    """Start recording any of this user's auto-record creators who have gone live."""
-    from . import profiles
-    with ctx.as_user(uid):
-        try:
-            todo = [c for c in creators.all_creators() if c["auto_watch"] and c["channel"]]
-            if not todo:
-                return
-        except Exception:  # noqa: BLE001
-            return
-        for c in todo:
-            _watch_one(c)
-
-
-def check_now(cid):
-    """Auto-record was just turned on: look now, on a thread, instead of waiting for the next round."""
-    uid = ctx.uid()
-
-    def run():
-        from . import profiles
-        with ctx.as_user(uid):
-            c = creators.get(cid)
-            if not c or not c["auto_watch"] or not c["channel"]:
-                return
-            for url in c.get("channels", {}).values():
-                profiles._live.pop(url.rstrip("/").lower(), None)     # a fresh answer, not one from two minutes ago
-            _watch_one(c)
-            profiles.refresh(cid, force=True)
-    threading.Thread(target=run, daemon=True).start()
-
-
-def _watch_one(c):
-    """Start recording this auto-record creator if they are live on any of their channels."""
-    from . import profiles
-    try:
-        if active_for(c["id"]) or len(active_mine()) >= config.MAX_LIVE_PER_USER or len(active()) >= config.MAX_LIVE_TOTAL or (active() and load.busy()):
-            return
-        # the chosen channel first, then their other platforms
-        urls = [c["channel"]] + [u for u in c.get("channels", {}).values() if u != c["channel"]]
-        for url in urls:
-            # one shared "are they live?" answer per channel, however many people follow it
-            if not profiles.live_shared(profiles.platform_of(url), url).get("live"):
-                continue
-            if media.is_youtube(url):
-                # check YouTube will hand over the stream before making a recording that could only fail
-                if media.youtube_paused():
-                    continue
-                try:
-                    resolve(normalize(url))
-                except NotLive:
-                    continue
-            start_session(c, url)
-            where = creators.platform_key(url).title()
-            creators.log(c["id"], f"Went live on {where}: recording started automatically")
-            alerts.notify(f"{c['name']} went live on {where}, recording started.")
-            break
-    except NotLive:
-        pass
-    except Exception as e:  # noqa: BLE001
-        creators.log(c["id"], f"Auto-record check failed: {str(e)[-150:]}")
-
-
-def watch_loop():
-    """Every two minutes, start recording any creator set to auto-record who has gone live. Covers every user,
-    several at a time, so the round stays short however many accounts there are."""
-    from concurrent.futures import ThreadPoolExecutor
-    time.sleep(20)
-    pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="watch")
-    while True:
-        t0 = time.time()
-        try:
-            list(pool.map(_watch_user, auth.user_ids()))
-        except Exception:  # noqa: BLE001
-            pass
-        time.sleep(max(15, 120 - (time.time() - t0)))
-
-
-def _resume_recordings(paused):
-    """Recordings that were running when the server stopped: start recording the same channel again, if the
-    stream is still on. Tried for a few minutes, since the server may come back a little before the network."""
-    time.sleep(10)
-    for _ in range(6):
-        left = []
-        for uid, cid, url in paused:
-            with ctx.as_user(uid):
-                try:
-                    c = creators.get(cid)
-                    if not c or active_for(cid):
-                        continue
-                    resolve(normalize(url))      # raises NotLive if the stream has ended: no empty recording is made
-                    start_session(c, url)
-                    creators.log(cid, "Recording picked up again after a server update")
-                except NotLive:
-                    continue                  # the stream ended while the server was away
-                except Exception:  # noqa: BLE001 - try again shortly
-                    left.append((uid, cid, url))
-        if not left:
-            return
-        paused = left
-        time.sleep(30)
-
-
-def start():
-    paused = []
-    for j in jobs.all_jobs():
-        if j.get("recover"):
-            with ctx.as_user(j["user"]):
-                recover(j)
-        if j.get("was_live") and j.get("creator"):
-            paused.append((j["user"], j["creator"], j["source"]["url"]))
-            j.pop("was_live", None)
-            jobs.save(j)
-    if paused:
-        threading.Thread(target=_resume_recordings, args=(paused,), daemon=True).start()
-    threading.Thread(target=watch_loop, daemon=True).start()

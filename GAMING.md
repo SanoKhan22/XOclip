@@ -52,7 +52,7 @@ emote is not a crowd getting excited, but it looked exactly like one to a
 counter.
 
 The chat reader now keeps the names as well as the count
-(`studio/live.py`, `_chat`), and the two places that ask "did the chat react?"
+(`studio/live/session.py`, `_chat`), and the two places that ask "did the chat react?"
 use people instead of messages:
 
 - the spike watcher (`_chat_spike`): a message jump now has to be backed by more

@@ -19,6 +19,7 @@ class ImmediateThread:
 def main(folder):
     os.environ["XOCLIP_DATA"] = folder
     from studio import brain, jobs, live
+    from studio.live import clip_audio, review
 
     job = {"dir": folder, "title": "Game", "creator": "game", "clips": [], "ai": {}}
     session = live.Session(job, {"buffer_min": 20, "min_len": 10, "max_len": 60})
@@ -29,25 +30,25 @@ def main(folder):
           patch.object(live.config, "ai_ready", return_value=True),
           patch.object(live.load, "busy", return_value=False),
           patch.object(live.jobs, "save"),
-          patch.object(live.usage, "set_context"),
+          patch.object(review.usage, "set_context"),
           patch.object(live.ctx, "bind", side_effect=lambda fn: fn),
-          patch.object(live.threading, "Thread", ImmediateThread),
-          patch.object(brain, "review_live", return_value=[proposal]) as review):
+          patch.object(review.threading, "Thread", ImmediateThread),
+          patch.object(brain, "review_live", return_value=[proposal]) as review_model):
         session.t_done = 899
-        session._review_recent()
-        review.assert_not_called()
+        review.review_recent(session)
+        review_model.assert_not_called()
         session.t_done = 900
-        session._review_recent()
-        review.assert_called_once()
+        review.review_recent(session)
+        review_model.assert_called_once()
         assert job["review"]["through"] == 300
         assert job["review"]["candidates"] == []
         assert not session.reviewing
         session.segments = [(Path(folder) / "piece.ts", 620, 1600)]
         session.t_done = 1600
-        session._review_recent()
+        review.review_recent(session)
         assert job["review"]["through"] == 900
         assert job["review"]["expired"] == 2
-        assert review.call_count == 1
+        assert review_model.call_count == 1
     print("PASS delayed review waits, excludes existing clips and skips expired footage")
 
     session.ai_busy = 1
@@ -58,8 +59,8 @@ def main(folder):
                      for i, w in enumerate(("one", "two", "three", "four", "five"))]
     heard = [dict(w, s=w["s"] - 100, e=w["e"] - 100) for w in session.words]
     with (patch.object(live.media, "extract_audio"), patch.object(live.media, "load_audio"),
-          patch.object(live.transcribe, "transcribe", return_value=heard)):
-        offset, words = session._align(Path(folder) / "clip.ts", 102, 20)
+          patch.object(clip_audio.transcribe, "transcribe", return_value=heard)):
+        offset, words = clip_audio.align(session, Path(folder) / "clip.ts", 102, 20)
     assert offset == 100 and words == heard
     clip = {"start": 109, "end": 116, "source_words": heard}
     with patch.object(brain, "english_captions", side_effect=lambda words, *a, **kw: words):
