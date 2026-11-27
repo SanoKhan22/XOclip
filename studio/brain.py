@@ -82,6 +82,8 @@ CATEGORIES = {"funny", "fail", "clutch", "rage", "shock", "take", "story", "othe
 HOOK_WORDS = 5          # the heading over a clip: five words fit one line of the big caption box
 _HOOK_STOP = {"the", "a", "an", "and", "but", "or", "of", "to", "in", "on", "at", "for", "with", "that",
               "than", "then", "so", "because", "while", "when", "as", "if", "his", "her", "their", "my"}
+_WEAK_OPENERS = {"so", "and", "but", "because", "then", "anyway", "actually", "yeah", "well", "like",
+                 "that", "it", "they", "he", "she", "this", "which", "also"}
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 
 GAME_RULES = """
@@ -142,7 +144,7 @@ def _tidy(c, s, e, game=None):
         if t and t.lower() not in {x.lower() for x in tags}:
             tags.append(t)
     words = c.get("highlight_words") if isinstance(c.get("highlight_words"), list) else []
-    return {
+    out = {
         "start": s, "end": e, "score": max(0, min(100, int(_num(c.get("score"))))),
         "category": cat if cat in CATEGORIES else "other",
         "hook": roman.to_roman(_short_hook(c.get("hook"))).upper(), "title": roman.to_roman(_text(c.get("title"), 100)),
@@ -151,6 +153,10 @@ def _tidy(c, s, e, game=None):
         "highlight_words": [roman.to_roman(_text(h, 30)) for h in words][:8],
         "reason": _text(c.get("reason"), 200),
     }
+    for sub in ("hook_score", "standalone_score", "payoff_score", "energy_score"):
+        if sub in c and c.get(sub) is not None:
+            out[sub] = max(0, min(25, int(_num(c.get(sub)))))
+    return out
 
 
 def _same_word(old, new):
@@ -245,6 +251,13 @@ def _snap(clip, lines, words, min_len, max_len, duration):
     starts = [l["s"] for l in lines if abs(l["s"] - s) <= 4]
     if starts:
         s = min(starts, key=lambda x: abs(x - s))
+    # Pull back weak lead-in openers ("so anyway...", "that's why...") onto the preceding setup line when it fits.
+    idx = next((i for i, l in enumerate(lines) if abs(l["s"] - s) < 0.05), None)
+    if idx is not None and idx > 0:
+        first_word = re.sub(r"[^a-z]", "", (lines[idx]["text"].split() or [""])[0].lower())
+        prev_l = lines[idx - 1]
+        if first_word in _WEAK_OPENERS and s - prev_l["e"] <= 2.5 and e - prev_l["s"] <= max_len:
+            s = prev_l["s"]
     lo, hi = s + min_len, min(s + max_len, duration)
     stops = [x for x in sentence_ends(words) if lo <= x <= hi]
     if stops:
