@@ -200,15 +200,58 @@ def run():
 
     find = [p for purpose, p in prompts if purpose.endswith("finding moments")][0]
     review = [p for purpose, p in prompts if purpose.endswith("reviewing moments")][0]
-    assert "at most 2 per section" in find
-    assert "at most 5 words" in review and "highlight_words" in review
+    assert "at most 3 per section" in find
+    assert "at most 5 words" in review and "highlight_words" in review and "THE 2-SECOND TEST" in review
     assert all(budget for _, budget in budgets), str(budgets)
     assert "Reviewed" in (out.get("note") or ""), str(out.get("note"))
-    print("PASS discovery is bounded, the reviewer is given the hook rule, every call has a budget, the count is explained")
+    print("PASS discovery is bounded, the reviewer is given the hook and 2s rules, every call has a budget, the count is explained")
 
     assert jobs.DEFAULTS["max_clips"] == creators.DEFAULTS["max_clips"] == 0
     assert jobs.clean_options({"max_clips": 10}) == {"max_clips": 10}
     print("PASS new jobs default to Auto and explicit limits survive")
+
+    # ---- subscores sum into score, soft tier & recovery lift yield on a 20-minute video, weak opener pulls back
+    many_words = [dict(w=f"word{i}.", s=float(i), e=i + 0.2) for i in range(1200)]
+    many_words[120]["w"] = "So"
+    many_words[119] = {"w": "Wait.", "s": 119.0, "e": 119.2}
+    snap_lines = [{"s": 119.0, "e": 119.2, "text": "Wait."}, {"s": 120.0, "e": 140.0, "text": "So anyway that happened."}]
+    snapped_s, _ = brain._snap({"start": 120.0, "end": 140.0}, snap_lines, many_words[118:142], 15, 60, 1200)
+    assert snapped_s < 120.0, f"expected weak opener pull-back, got {snapped_s}"
+
+    def multi_answer(prompt, schema, purpose, **_k):
+        if purpose.endswith("finding moments"):
+            low, high = map(int, re.search(r"starting on line IDs (\d+) through (\d+)", prompt).groups())
+            if low == 0:
+                return [{"first": 20, "payoff": 45, "last": 46}, {"first": 60, "payoff": 85, "last": 86}], "fixture", 10
+            return [], "fixture", 10
+        if purpose.endswith("recovering moments"):
+            low, high = map(int, re.search(r"lines (\d+) through (\d+)", prompt).groups())
+            return [{"first": low + 5, "payoff": low + 28, "last": low + 29}], "fixture", 10
+        if purpose.endswith("reviewing moments"):
+            cids = [int(x) for x in re.findall(r"Candidate (\d+): (\{[^}]+\})", prompt)] if False else []
+            out_rows = []
+            for m in re.finditer(r"Candidate (\d+): \{'first': (\d+), 'payoff': (\d+), 'last': (\d+)\}", prompt):
+                cid, f_i, p_i, l_i = map(int, m.groups())
+                if cid == 1:
+                    out_rows.append({"candidate": cid, "first": f_i, "payoff": p_i, "last": l_i,
+                                     "hook_score": 16, "standalone_score": 16, "payoff_score": 16, "energy_score": 16,
+                                     "score": 10, "hook": "GOOD BACKUP", "title": "t", "description": "d",
+                                     "hashtags": ["tag"], "highlight_words": ["word"], "category": "story"})
+                else:
+                    out_rows.append({"candidate": cid, "first": f_i, "payoff": p_i, "last": l_i,
+                                     "hook_score": 21, "standalone_score": 20, "payoff_score": 20, "energy_score": 19,
+                                     "score": 50, "hook": "BIG MOMENT", "title": "t", "description": "d",
+                                     "hashtags": ["tag"], "highlight_words": ["word"], "category": "clutch"})
+            return out_rows, "fixture", 10
+        cids = [int(x) for x in re.findall(r"^(\d+):", prompt, re.M)]
+        return [{"candidate": k} for k in cids], "fixture", 10
+
+    with tempfile.TemporaryDirectory() as folder, patch.object(brain, "ask_ai", side_effect=multi_answer):
+        res = select(many_words, np.zeros(1200), 0, 1200, {"min_len": 15, "max_len": 60, "max_clips": 0},
+                     "Long test", "", folder, lambda *_: None)
+    assert len(res["plan"]) >= 5, f"expected recovery + soft-tier yield >= 5, got {len(res['plan'])}"
+    assert any(c["score"] == 80 for c in res["plan"]) and any(c["score"] == 64 for c in res["plan"])
+    print("PASS subscore summation, weak-opener pullback, recovery pass, and soft-tier yield work together")
 
 
 if __name__ == "__main__":

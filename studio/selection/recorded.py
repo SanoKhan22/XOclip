@@ -1,4 +1,4 @@
-"""Discover moments in speech, review their boundaries, then rank a requested shortlist."""
+"""Discover moments in speech, review their hooks and boundaries, recover missed sections, and rank finalists."""
 from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -16,45 +16,73 @@ class InvalidReply(ValueError):
     """The provider replied, but its selections could not be validated."""
 
 
-def schema(fields):
-    return {"type": "ARRAY", "items": {"type": "OBJECT", "properties": fields, "required": list(fields)}}
+def schema(fields, required=None):
+    return {"type": "ARRAY", "items": {"type": "OBJECT", "properties": fields,
+                                       "required": list(fields if required is None else required)}}
 
 
 INTEGER = {"type": "INTEGER"}
 TEXT = {"type": "STRING"}
 SPAN = {"first": INTEGER, "payoff": INTEGER, "last": INTEGER}
 DISCOVER = schema(SPAN)
+SUBSCORES = ("hook_score", "standalone_score", "payoff_score", "energy_score")
 DETAIL = schema({
     **SPAN, "candidate": INTEGER,
-    "score": {"type": "INTEGER", "description": "0-100 for opening, clarity and payoff together. 70 = a clear standalone moment."},
+    "hook_score": {"type": "INTEGER", "description": "0-25: do the first 2 seconds force a cold viewer to keep watching?"},
+    "standalone_score": {"type": "INTEGER", "description": "0-25: does it make complete sense without seeing earlier video?"},
+    "payoff_score": {"type": "INTEGER", "description": "0-25: does it land a clear punchline, clutch, twist, or strong claim?"},
+    "energy_score": {"type": "INTEGER", "description": "0-25: vocal energy, specificity, humor, or shareability"},
+    "score": {"type": "INTEGER", "description": "0-100 total (sum of the four 0-25 subscores). 70+ = strong standalone clip; 55-69 = solid backup."},
     "title": {"type": "STRING", "description": "at most 70 characters, for the post"},
-    "hook": {"type": "STRING", "description": "at most 5 words, ALL CAPS, the big heading on the video; never the clip's opening words"},
+    "hook": {"type": "STRING", "description": "at most 5 words, ALL CAPS, the big heading on the video; concrete to this moment, never the clip's opening words"},
     "category": {"type": "STRING", "description": "funny, fail, clutch, rage, shock, take, story or other"},
     "description": {"type": "STRING", "description": "one short sentence for the post"},
     "hashtags": {"type": "ARRAY", "items": TEXT},
     "highlight_words": {"type": "ARRAY", "items": TEXT, "description": "3 to 6 single words said in the clip that carry the punch"},
-})
+}, required=[*SPAN, "candidate", "score", "title", "hook", "category", "description", "hashtags", "highlight_words"])
 RANK = schema({"candidate": INTEGER})
 BATCH = 6
 AUTO_LIMIT = 20
 MIN_SCORE = 70
-PER_SECTION = 2         # moments one section may propose: more of them only buys more review calls
+SOFT_MIN_SCORE = 55
+PER_SECTION = 3         # moments one 90s section may propose so strong stretches aren't starved
 CONTEXT_SEC = 25        # speech read either side of a candidate: enough for the setup, not the whole section
 ASK_PARALLEL = 2        # questions in flight at once: two waits become one, without flooding a rate-limited key
-BUDGET = {"finding moments": 2500, "reviewing moments": 3500, "ranking finalists": 800}
+BUDGET = {"finding moments": 2500, "recovering moments": 2500, "reviewing moments": 4000, "ranking finalists": 1200}
 
-# What every kept moment must carry. This is the contract the old clip finder gave the model, and without it a
-# model writes a sentence where a heading was wanted, and no word of the clip is marked as the punch.
+# What every kept moment must carry. Combines XOclip's compact heading/caption contract with OpenShorts'
+# 2-Second Test, Standalone Rule, and Hook Playbook.
 FIELDS = """
+Rules for reviewing and scoring:
+- THE 2-SECOND TEST: would the first 2 seconds force a cold viewer (zero context) to stop scrolling?
+  If a candidate opens on a pronoun ("that", "he", "they") or lead-in ("so anyway", "and then") whose
+  setup came earlier, move `first` earlier to include the setup — never cut the payoff `last` short.
+- STANDS ALONE: the clip must make complete sense on its own and finish the thought cleanly.
+- Score 4 dimensions from 0-25 each, summed into `score` (0-100):
+  1. hook_score (0-25): strength of the opening 2 seconds for a stranger.
+  2. standalone_score (0-25): self-contained setup and clean ending.
+  3. payoff_score (0-25): clear punchline, clutch, shock, twist, or sharp claim before it ends.
+  4. energy_score (0-25): vocal intensity, specificity, numbers/stakes, or shareability.
+  70+ = clear standalone viral moment; 55-69 = solid usable moment; under 55 = weak filler or cut-off.
+- Keep separate payoffs even if cuts overlap. For the same payoff, pick its strongest cut.
+
+HOOK PLAYBOOK — write `hook` (at most 5 words, ALL CAPS) using the strongest fitting pattern:
+- Open question: "WHY DOES EVERYONE MISS THIS?"
+- Contrarian / hot take: "STOP DOING THIS RIGHT NOW"
+- Number / shock: "99% FAIL THIS JUMP"
+- Story loop: "ONE MISTAKE COST EVERYTHING"
+- Pattern interrupt: "WAIT FOR HIS REACTION"
+The hook MUST name the concrete event, claim, number or reaction in THIS clip — never a generic video summary,
+and never the clip's exact opening words.
+
 For each moment you keep, write:
-- hook: at most 5 words, ALL CAPS, shown as big text over the video. Curiosity, but true to what happens; never
-  the clip's opening words and never a description of the whole clip ("HE HEARD IT ALL", "1 VS 3").
+- hook: at most 5 words, ALL CAPS, shown as big text over the video.
 - title: at most 70 characters, for the post.
 - description: one short sentence for the post.
 - hashtags: 5 tags without the # sign.
 - highlight_words: 3 to 6 single words actually said in the clip that carry the punch.
 - category: one of funny, fail, clutch, rage, shock, take, story, other.
-Write all of it in English. No links, no @handles, no phone numbers, no "subscribe".
+Write all of it in English (or Hinglish in Roman letters for Hindi/Urdu). No links, no @handles, no "subscribe".
 """
 
 
@@ -74,8 +102,7 @@ def windows(lines, starts, maximum):
 
 
 def _as_int(value):
-    """A line ID as an integer, whether the model wrote 120, 120.0 or "120". A provider that is not given a real
-    schema answers with the number it feels like, and a strict type test would throw away a correct answer."""
+    """A line ID as an integer, whether the model wrote 120, 120.0 or "120"."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int):
@@ -93,36 +120,48 @@ def valid_span(item, low, stop):
     ids = [_as_int(item.get(k)) for k in SPAN]
     if any(i is None for i in ids):
         return False
-    item.update(zip(SPAN, ids))          # the coerced ids go back into the answer, so nothing downstream sees a float
+    item.update(zip(SPAN, ids))
     return low <= ids[0] <= ids[1] <= ids[2] < stop
+
+
+def _compute_score(row):
+    """Derive 0-100 score from 4 subscores when all four are supplied; otherwise keep scalar score."""
+    parts = [_as_int(row.get(k)) for k in SUBSCORES]
+    if all(p is not None and 0 <= p <= 25 for p in parts):
+        return max(0, min(100, sum(parts)))
+    return max(0, min(100, int(brain._num(row.get("score")))))
+
+
+def auto_floor(duration, max_clips):
+    """Minimum healthy clip yield target scaled to video length, bounded by user limit when set."""
+    if duration < 180:
+        target = 1
+    else:
+        target = min(8, max(3, round(duration / 240)))
+    return min(max_clips, target) if max_clips else target
 
 
 def select(words, levels, offset, end, options, title, game, folder, progress, statics=()):
     path = Path(folder) / "selection.json"
     state = json.loads(path.read_text()) if path.exists() else {
-        "windows": 0, "reviewed": 0, "proposals": [], "accepted": [], "tokens": 0, "model": None,
+        "windows": 0, "reviewed": 0, "proposals": [], "accepted": [], "accepted_soft": [],
+        "recovered": False, "tokens": 0, "model": None,
         "calls": [], "dropped": {"weak": 0, "short": 0, "slate": 0, "invalid": 0}}
+    state.setdefault("accepted_soft", [])
+    state.setdefault("recovered", False)
     lock = threading.Lock()
 
     def save():
-        # Two questions can be in flight at once, so each write gets its own temporary name and the whole write is
-        # done under the lock: sharing one name meant one thread replaced the file another was still writing, and
-        # the run died on a missing file instead of keeping what it had.
         with lock:
             tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(state), encoding="utf-8")
             tmp.replace(path)
 
     def ask(prompt, shape, purpose):
-        """One question to the model, with a limit on how much it may write back and a note of how long it took.
-        The answer is short by construction, so the wait is short too; a large model left without a limit writes
-        a page and the video waits for every word of it."""
         began = time.time()
         try:
             rows, model, tokens = brain.ask_ai(prompt, shape, purpose="Video: " + purpose, budget=BUDGET.get(purpose))
         except (brain.ProviderUnavailable, InvalidReply) as exc:
-            # A question that got no answer is written down too: the run is about to fall back to loudness, and
-            # without this the page shows no AI calls at all and the reason is lost with the process.
             with lock:
                 state["calls"].append({"purpose": purpose, "model": (ai.models() or [None])[0], "sec": round(time.time() - began, 1),
                                        "tokens": 0, "chars": len(prompt), "failed": str(exc)[:200]})
@@ -155,24 +194,24 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
     number = state["windows"]
     batch_limit = 4
 
-    def question(at):
-        """One question covers a few sections next to each other, while they fit a small prompt budget."""
-        first, stop, left, right = sections[at]
+    def question(at, section_list=sections, start_idx=None):
+        """One question covers a few adjacent sections within a prompt budget."""
+        first, stop, left, right = section_list[at]
         count = 1
-        while count < batch_limit and at + count < len(sections):
-            following = sections[at + count]
+        while count < batch_limit and at + count < len(section_list):
+            following = section_list[at + count]
             if sum(len(line["text"]) + 30 for line in lines[left:following[3]]) > 16000:
                 break
             stop, right = following[1], following[3]
             count += 1
-        ranges = ", ".join(f"{a}–{b-1}" for a, b, _, _ in sections[at:at+count])
+        ranges = ", ".join(f"{a}–{b-1}" for a, b, _, _ in section_list[at:at+count])
         return (count, first, stop, left, right,
                 f"{context}\nFind standalone moments starting on line IDs {first} through {stop-1}, at most "
-                f"{PER_SECTION} per section and only the strongest. "
+                f"{PER_SECTION} per section and only strong candidates with a real 2-second hook and clear payoff. "
                 f"Search each section ({ranges}); any section can have several moments or none. "
                 "Return first, payoff and last line IDs and nothing else: no titles, no commentary. "
-                "End when the thought lands, including later lines if needed. "
-                "Quiet speech can qualify. Loudness alone is insufficient. Return [] for filler.\n"
+                "Start on the setup (never mid-thought) and end when the thought lands, including later lines if needed. "
+                "Quiet speech with sharp takes, stories or jokes qualifies too. Loudness alone is insufficient. Return [] for pure filler.\n"
                 + excerpts(lines, left, right))
 
     while number < len(sections):
@@ -188,7 +227,7 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
                                                 for item in plan]]
         except brain.ProviderUnavailable as exc:
             if batch_limit > 1 and isinstance(exc.__cause__, httpx.ReadTimeout):
-                batch_limit = 1     # these sections are too much for this model: ask them one at a time
+                batch_limit = 1
                 continue
             raise
         for item, rows in zip(plan, answers):
@@ -201,18 +240,18 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
             state["windows"] = number
             save()
 
-    # Nearby proposals are reviewed together. Overlap alone never removes one.
     ordered = sorted(proposals, key=lambda p: (p["first"], p["payoff"]))
     accepted = state["accepted"]
-    def review_question(i):
+    accepted_soft = state["accepted_soft"]
+
+    def review_question(items, start_cid):
         """The question for one batch of candidates, and the lines each of them may be revised within."""
         texts, bounds = [], {}
-        for cid, p in enumerate(ordered[i:i+BATCH], i):
+        for cid, p in enumerate(items, start_cid):
             left = bisect_left(starts, starts[p["first"]] - CONTEXT_SEC)
             right = bisect_left(starts, lines[p["last"]]["e"] + CONTEXT_SEC)
             bounds[cid] = (left, right)
             texts.append(f"Candidate {cid}: {p}; allowed lines {left} through {right-1}")
-        # Neighbouring proposals often share almost all of their evidence.
         covered = 0
         for left, right in sorted(bounds.values()):
             if right > covered:
@@ -220,10 +259,8 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
                 covered = right
         return bounds, (context + FIELDS + "\nCompare these candidates. Return only those worth posting. Correct "
                         "their first, payoff and last line IDs using the surrounding speech. Keep separate payoffs "
-                        "even if cuts overlap. For the same event choose its strongest cut. Reject filler and "
-                        "incomplete setups. Score opening, clarity and payoff together from 0 to 100. A 70 means a "
-                        "clear standalone moment worth posting. Write the hook, title and the rest from the approved "
-                        "cut.\n" + "\n".join(texts))
+                        "even if cuts overlap. For the same event choose its strongest cut. Reject pure filler and "
+                        "broken setups. Write hook, title and the rest from the approved cut.\n" + "\n".join(texts))
 
     def accept(rows, bounds):
         valid_count = 0
@@ -238,8 +275,8 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
             if e - s > maximum + 2 or e - s < minimum - 2:
                 state["dropped"]["short"] += 1
                 continue
-            local_lines = lines[a:b+1]
-            context_words = words[bisect_left(word_starts, s - 5):bisect_left(word_starts, s + maximum + 12)]
+            local_lines = lines[max(0, a - 1):b + 1]
+            context_words = words[bisect_left(word_starts, max(0.0, s - 8)):bisect_left(word_starts, s + maximum + 12)]
             start, finish = brain._snap({"start": s, "end": e}, local_lines, context_words, minimum, maximum, end)
             start = max(start, offset)
             finish = min(finish, start + maximum, end)
@@ -249,19 +286,23 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
             if quality.static_overlap(start, finish, statics) > (finish - start) / 2:
                 state["dropped"]["slate"] += 1
                 continue
+            computed = _compute_score(row)
+            row = dict(row, score=computed)
             clip = brain._tidy(row, start, finish, game)
-            if clip["score"] < MIN_SCORE:      # the score is coerced by _tidy, so 85, 85.0 and "85" all count
-                state["dropped"]["weak"] += 1
-                continue
             clip["payoff_line"] = p
-            accepted.append(clip)
+            if clip["score"] >= MIN_SCORE:
+                accepted.append(clip)
+            elif clip["score"] >= SOFT_MIN_SCORE:
+                accepted_soft.append(clip)
+            else:
+                state["dropped"]["weak"] += 1
         return valid_count
 
     batches = list(range(state["reviewed"], len(ordered), BATCH))
     for start in range(0, len(batches), ASK_PARALLEL):
         chunk = batches[start:start + ASK_PARALLEL]
-        prepared = [(i, *review_question(i)) for i in chunk]
-        progress(f"Reviewing moments ({chunk[0]} of {len(ordered)} reviewed)", 0.6 + 0.35 * chunk[0] / len(ordered))
+        prepared = [(i, *review_question(ordered[i:i + BATCH], i)) for i in chunk]
+        progress(f"Reviewing moments ({chunk[0]} of {len(ordered)} reviewed)", 0.6 + 0.30 * chunk[0] / max(1, len(ordered)))
         with ThreadPoolExecutor(len(prepared), thread_name_prefix="select") as pool:
             answers = [f.result() for f in [pool.submit(ask, prompt, DETAIL, "reviewing moments")
                                             for _i, _bounds, prompt in prepared]]
@@ -271,28 +312,83 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
             state["reviewed"] = min(i + BATCH, len(ordered))
             save()
 
-    candidates = shortlist(accepted, options, end - offset)
+    # Recovery pass: if fewer than target_floor strong moments survived and unused sections exist,
+    # run one targeted recovery scan on the best quiet/loud unpicked sections before touching soft-tier picks.
+    floor = auto_floor(end - offset, options["max_clips"])
+    distinct_primary = shortlist(accepted, {"max_clips": options["max_clips"] or AUTO_LIMIT}, end - offset)
+    if not state["recovered"] and len(distinct_primary) < floor and len(sections) >= 4:
+        state["recovered"] = True
+        unused = []
+        for idx, (first, stop, left, right) in enumerate(sections):
+            if not any(first <= p["first"] < stop for p in ordered):
+                loud_hits = sum(1 for l in lines[first:stop] if l["loud"])
+                unused.append((loud_hits, stop - first, idx, (first, stop, left, right)))
+        unused.sort(key=lambda x: (-x[0], -x[1]))
+        pick_sections = [x[3] for x in unused[:4]]
+        if pick_sections:
+            progress("Checking unpicked sections for missed moments", 0.91)
+            extra_props = []
+            for sec in pick_sections:
+                first, stop, left, right = sec
+                prompt = (f"{context}\nA first pass found too few clips. Re-read lines {first} through {stop-1} "
+                          f"(with context {left}–{right-1}) and find up to 2 genuine standalone moments (setup + payoff, "
+                          f"story, hot take, or reaction) that would hold a viewer.\n"
+                          "Return first, payoff and last line IDs only. Return [] only if truly nothing works.\n"
+                          + excerpts(lines, left, right))
+                try:
+                    rows = ask(prompt, DISCOVER, "recovering moments")
+                    extra_props.extend({k: r[k] for k in SPAN} for r in rows if valid_span(r, first, right) and r["first"] < stop)
+                except (brain.ProviderUnavailable, InvalidReply):
+                    pass
+            if extra_props:
+                start_cid = len(ordered)
+                ordered.extend(extra_props)
+                for j in range(0, len(extra_props), BATCH):
+                    sub = extra_props[j:j + BATCH]
+                    bounds, rprompt = review_question(sub, start_cid + j)
+                    try:
+                        rows = ask(rprompt, DETAIL, "reviewing moments")
+                        if rows:
+                            accept(rows, bounds)
+                    except (brain.ProviderUnavailable, InvalidReply):
+                        pass
+        save()
+
+    # Combine primary (70+) with soft-tier (55-69) backups only when needed to reach target_floor.
+    combined = list(accepted)
+    primary_payoffs = {c["payoff_line"] for c in shortlist(accepted, {"max_clips": options["max_clips"] or AUTO_LIMIT}, end - offset)}
+    if len(primary_payoffs) < floor and accepted_soft:
+        soft_sorted = sorted(accepted_soft, key=lambda c: -c["score"])
+        for c in soft_sorted:
+            if c["payoff_line"] in primary_payoffs:
+                continue
+            combined.append(c)
+            primary_payoffs.add(c["payoff_line"])
+            if len(primary_payoffs) >= floor:
+                break
+
+    candidates = shortlist(combined, options, end - offset)
     state["distinct_count"] = len(candidates)
     if ordered:
-        # What the user sees when the count is not what they hoped for: how many were looked at, and why the rest went.
         dropped = state["dropped"]
         bits = [f"Reviewed {len(ordered)} moment{'s' if len(ordered) != 1 else ''}, kept {len(candidates)}."]
-        for key, label in (("weak", f"under {MIN_SCORE}"), ("short", "outside the clip length"),
+        for key, label in (("weak", f"under {SOFT_MIN_SCORE}"), ("short", "outside the clip length"),
                            ("slate", "in an ad break"), ("invalid", "unreadable")):
             if dropped.get(key):
                 bits.append(f"{dropped[key]} {label}")
         state["note"] = bits[0] + (f" ({', '.join(bits[1:])})" if len(bits) > 1 else "")
+
     limit = options["max_clips"] or AUTO_LIMIT
-    if len(candidates) > limit:
+    if len(candidates) >= 2 and (len(candidates) > limit or len(sections) > 1):
         progress("Comparing the finalists", 0.95)
-        state["note"] = (state.get("note", "") + f" Keeping the best {limit} of {len(candidates)}.").strip()
+        if len(candidates) > limit:
+            state["note"] = (state.get("note", "") + f" Keeping the best {limit} of {len(candidates)}.").strip()
         try:
             candidates = rank_finalists(candidates, limit, lines, starts, context, ask)
         except (RuntimeError, ValueError):
-            # These candidates passed review; the earlier scores can still order them.
             candidates = candidates[:limit]
-            state["note"] += " Final comparison unavailable. Used the review scores."
-    state["plan"] = sorted(candidates, key=lambda c: c["start"])
+            state["note"] = (state.get("note", "") + " Final comparison unavailable. Used the review scores.").strip()
+    state["plan"] = sorted(candidates[:limit], key=lambda c: c["start"])
     save()
     return state
 
@@ -304,7 +400,6 @@ def shortlist(accepted, options, duration):
     candidates = list(distinct.values())
     if options["max_clips"]:
         return candidates
-    # In Auto, extra picks from a dense recording need a stronger review.
     ordinary_slots = max(1, math.ceil(duration / 120))
     return [c for index, c in enumerate(candidates) if index < ordinary_slots or c["score"] >= 85]
 
@@ -322,13 +417,10 @@ def select_for_job(words, levels, offset, end, options, title, game, folder, pro
         try:
             return select(words, levels, offset, end, options, title, game, folder, progress, statics)
         except (brain.ProviderUnavailable, InvalidReply) as exc:
-            # The cause is the provider's own error, which says more than the wrapper. Whatever the AI layer could
-            # make of it is preferred; failing that, the message it raised is shown rather than a sentence that says
-            # only that something went wrong.
             why = ai.explain(exc.__cause__) if exc.__cause__ else ""
             reason = why or str(exc) or "The AI could not complete selection."
             state = checkpoint()
-    approved = shortlist(state.get("accepted", []), options, end - offset)
+    approved = shortlist(state.get("accepted", []) + state.get("accepted_soft", []), options, end - offset)
     if approved:
         picks = approved[:options["max_clips"] or AUTO_LIMIT]
         note = "Selection stopped early. Showing only moments already approved by AI."
@@ -348,17 +440,16 @@ def select_for_job(words, levels, offset, end, options, title, game, folder, pro
 
 def rank_finalists(candidates, limit, lines, starts, context, ask):
     finalists = []
-    # Most shortlists fit in one comparison. Only larger pools need several rounds.
     i = 0
     while i < len(candidates):
         stop = min(len(candidates), i + max(AUTO_LIMIT, limit + BATCH) - len(finalists))
         finalists.extend(range(i, stop))
         i = stop
-        if len(finalists) <= limit:
+        if len(finalists) <= 1:
             continue
         brief = "\n".join(f'{k}: ' + excerpts(lines, bisect_left(starts, candidates[k]["start"]),
                            bisect_left(starts, candidates[k]["end"])) for k in finalists)
-        result = ask(context + f"\nRank every candidate ID best first. Prefer a complete standalone payoff.\n{brief}",
+        result = ask(context + "\nRank every candidate ID best first on hook strength, standalone clarity, and payoff.\n" + brief,
                      RANK, "ranking finalists")
         ids = [r.get("candidate") for r in result if isinstance(r, dict)]
         if not all(type(k) is int for k in ids) or sorted(ids) != sorted(finalists):

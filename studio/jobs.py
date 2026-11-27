@@ -1,4 +1,5 @@
 """Job pipeline: get video -> audio -> transcript -> AI picks -> rendered clips. One heavy task at a time."""
+import concurrent.futures
 import json
 import os
 import math
@@ -8,6 +9,7 @@ import threading
 import time
 import traceback
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import brain, config, creators, ctx, facecam, games, load, media, quality, render, roman, safe, transcribe, usage
@@ -17,7 +19,11 @@ from .job_queue import _FairQueue
 
 
 _q = _FairQueue()
+_render_q = _FairQueue(max_running=lambda: config.RENDER_WORKERS, stagger=0.0, check_load=False, count_quick=True)
 _live_q: "queue.Queue" = queue.Queue()   # live clips never wait behind a long video
+_ahead_pool: ThreadPoolExecutor | None = None
+_render_started = False
+_pool_lock = threading.Lock()
 _jobs: dict = {}
 _by_user: dict = {}                       # user -> {job id: job}: listing one person's videos never scans everyone's
 _lock = threading.RLock()
@@ -252,7 +258,48 @@ def waiting_total() -> int:
 
 
 def queue_epoch() -> int:
-    return _q.epoch
+    return _q.epoch + _render_q.epoch
+
+
+def _ahead_executor() -> ThreadPoolExecutor:
+    global _ahead_pool
+    with _pool_lock:
+        if _ahead_pool is None:
+            _ahead_pool = ThreadPoolExecutor(max(2, transcribe.COPIES), thread_name_prefix="ahead")
+        return _ahead_pool
+
+
+def _render_worker():
+    while True:
+        item = _render_q.get()
+        fn, fut = item
+        try:
+            res = fn()
+            if not fut.done():
+                fut.set_result(res)
+        except Exception as exc:  # noqa: BLE001
+            if not fut.done():
+                fut.set_exception(exc)
+        finally:
+            if item is not None:
+                _render_q.done()
+
+
+def _ensure_render_workers():
+    global _render_started
+    with _pool_lock:
+        if _render_started:
+            return
+        _render_started = True
+        for i in range(max(1, config.RENDER_WORKERS)):
+            threading.Thread(target=_render_worker, daemon=True, name=f"render-{i}").start()
+
+
+def _submit_render(fn, user=None) -> concurrent.futures.Future:
+    _ensure_render_workers()
+    fut: concurrent.futures.Future = concurrent.futures.Future()
+    _render_q.put((ctx.bind(fn), fut), user=user)
+    return fut
 
 
 def running_now() -> int:
@@ -668,7 +715,7 @@ def _run_job(job):
             render_one(job, clip, words_now)
 
     cpus = os.cpu_count() or 4
-    renders = ThreadPoolExecutor(2 if cpus < 8 else min(6, cpus // 6))  # more clips made at once on a bigger machine
+    render_workers = max(1, config.RENDER_WORKERS)
     futures = []
     step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
     blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
@@ -701,11 +748,11 @@ def _run_job(job):
         for c in job["clips"]:            # clips found before the restart that were not finished yet
             if c.get("status") not in ("done", "error"):
                 c["status"] = "queued"
-                futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
+                futures.append((_submit_render(lambda c=c, snap=list(words): make(c, snap), user=job["user"]), c))
         save(job)
     # The transcript of the next part is written while the AI is still reading this one (the AI is a wait on the
     # network, the transcript is work on this machine), so neither waits for the other.
-    ahead = ThreadPoolExecutor(2, thread_name_prefix="ahead")
+    ahead = _ahead_executor()
     heard, now_on = {}, [done_blocks]
 
     def hear(i):
@@ -745,7 +792,7 @@ def _run_job(job):
         save(job)
         snapshot = list(words)
         for c in queued:
-            futures.append((renders.submit(ctx.bind(make), c, snapshot), c))
+            futures.append((_submit_render(lambda c=c, snap=snapshot: make(c, snap), user=job["user"]), c))
 
     modern = bool(job.get("selection_version"))
     for bi, (a, b) in enumerate(blocks):
@@ -812,8 +859,6 @@ def _run_job(job):
                 save_inputs(d, words, db, statics, lo / 16000, hi / 16000)
                 plan = select_for_job(words, db, lo / 16000, hi / 16000, o, job["title"], game, d, progress, statics)
             except Exception:
-                renders.shutdown(wait=True)
-                ahead.shutdown(wait=True)
                 fetch.shutdown(wait=True)
                 raise
             tokens, model = plan["tokens"], plan["model"]
@@ -822,18 +867,21 @@ def _run_job(job):
                 notes.append(f"{call['purpose']}: {call['sec']}s, {call['tokens']} tokens"
                              + (f" ({call['model']})" if call.get("model") else ""))
             job["ai"] = {"tokens": tokens, "model": model, "note": job["selection_note"]}
-            progress(f"Rendering {len(plan['plan'])} clips", 1)
-            queue_clips(plan["plan"], 0)
+            selected = plan["plan"]
+            if selected and not statics and job.get("source_path"):
+                selected, dropped_slates = quality.filter_static_clips(selected, job["source_path"])
+                if dropped_slates:
+                    notes.append(f"Skipped {len(dropped_slates)} static/ad-break clip(s).")
+            progress(f"Rendering {len(selected)} clips", 1)
+            queue_clips(selected, 0)
     if futures:
         _set(job, stage="Finishing the clips", progress=max(job["progress"], 0.92))
-    _wait_for_clips(job, futures, began, renders._max_workers)
+    _wait_for_clips(job, futures, began, render_workers)
     if exact:           # keep our own words for the clips in the saved transcript, so editing a clip later uses them
         for a_s, b_s, tw in exact.values():
             words = [w for w in words if not a_s <= w["s"] < b_s] + tw
         words.sort(key=lambda w: w["s"])
         (d / "words.json").write_text(json.dumps(words), encoding="utf-8")
-    renders.shutdown(wait=False)
-    ahead.shutdown(wait=False)
     fetch.shutdown(wait=False)
     del audio
     clips = job["clips"]
@@ -878,7 +926,7 @@ def _worker(quick_only=False):
                 words = []
                 if clip.get("captions", True) and not clip.get("source_words"):
                     words = json.loads((Path(job["dir"]) / "words.json").read_text(encoding="utf-8"))
-                render_one(job, clip, words)
+                _submit_render(lambda: render_one(job, clip, words), user=None).result()
         except Exception as e:  # noqa: BLE001
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             if kind == "job":
@@ -909,6 +957,7 @@ def start():
     load.start()
     load_all()
     _pick_up_after_restart()
+    _ensure_render_workers()
     for _ in range(max(1, config.JOB_WORKERS)):
         threading.Thread(target=_worker, daemon=True).start()
     threading.Thread(target=_worker, args=(True,), daemon=True).start()   # re-making a single clip never waits behind whole videos

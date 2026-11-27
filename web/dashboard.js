@@ -1,6 +1,20 @@
 /* ============================================================ helpers */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function sano(mood = "happy", size = "normal", shape = "liquid") {
+  return `<span class="sano sano-${esc(mood)} sano-${esc(size)} sano-${esc(shape)}" aria-hidden="true">
+    <i class="sano-blob"></i>
+    <svg viewBox="0 0 100 100" focusable="false">
+      <path class="sano-xo" d="M21 31l10-10 9 9 9-9 10 10-9 9 9 9-10 10-9-9-9 9-10-10 9-9z"/>
+      <circle class="sano-eye" cx="72" cy="35" r="13"/>
+      <path class="sano-lid" d="M16 15h70v40H16z"/>
+      <path class="sano-mouth sano-mouth-smile" d="M19 63c14 24 49 31 68 0"/>
+      <path class="sano-mouth sano-mouth-wow" d="M43 65c0-12 18-12 18 0s-18 12-18 0"/>
+      <path class="sano-mouth sano-mouth-think" d="M36 72c9-10 21 9 31-2"/>
+      <path class="sano-mouth sano-mouth-sad" d="M24 80c14-22 44-27 62-5"/>
+    </svg>
+  </span>`;
+}
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const I = {
  "github": "<path fill-rule=\"evenodd\" transform=\"scale(16)\" d=\"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z\"/>",
@@ -393,7 +407,7 @@ function makingOverlay(j, c) {
   const stage = String(j.stage || "");
   const word = working ? (/audio|download/i.test(stage) ? "Downloading" : stage.replace(/…+$/, "")) : "Making this clip";
   return `<span class="making busy"><img class="blur" src="/media/${esc(j.id)}/thumb.jpg" alt="" loading="lazy" onerror="this.remove()">
-    <span class="pct">${pct === null ? "" : `<b>${pct}%</b>`}<span>${esc(word)}.</span></span></span>`;
+    <span class="pct">${sano("thinking", "tiny")}${pct === null ? "" : `<b>${pct}%</b>`}<span>${esc(word)}.</span></span></span>`;
 }
 
 const fmtK = n => (n = Number(n) || 0) >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K" : String(n);
@@ -745,7 +759,7 @@ function drawAdd(variant) {
     </div></div></form>`;
   drawAtt(); syncGameplayOptions($("#addform"));
 }
-const LAYOUT_SHORT = {blur:"Blurred fill", zoom:"Zoomed in", crop:"Fill screen", gameplay:"Gameplay + facecam"};
+const LAYOUT_SHORT = {blur:"Blurred fill", zoom:"Zoomed in", crop:"Fill screen", smart:"Smart frame", gameplay:"Gameplay + facecam"};
 const CAP_LOOK = {bounce:{font:"'Archivo Black'", hl:"#FFFF00", up:true}, hype:{font:"Anton", hl:"#FF3C3C", up:true}, clean:{font:"Poppins", hl:"#6BD7FF", up:false, w:800}};
 function capPrev(k) {
   const s = CAP_LOOK[k] || {font:"inherit", hl:"#FF8B33", up:true};
@@ -1322,8 +1336,8 @@ function projectHtml(j) {
         ${j.error ? `<div class="err">${esc(j.error)}<button class="rep" data-act="report" data-ctx="${esc("Video failed: " + (j.title || j.source?.name || "") + " | " + j.error)}">Report this</button></div>` : ""}
         ${j.ai?.note ? `<p class="sub">${esc(j.ai.note)}</p>` : ""}</div></div>
     ${j.clips.length ? vbar("clips", "Clips of this video", j.clips.length, showingClips(project()).length) + `<div class="grid ${viewMode("clips") === "list" ? "rows" : ""} ${S.selmode ? "selmode" : ""}">${j.clips.map(c => viewMode("clips") === "list" ? clipRow(j, c) : clipHtml(j, c)).join("")}</div>`
-      : anyFilter("clips") ? vbar("clips", "Clips of this video", 0, showingClips(project()).length) + `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>Nothing matches those filters</b>${showingClips(project()).length} clip${showingClips(project()).length === 1 ? " is" : "s are"} hidden by what you chose.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="freset" data-k="clips">Show everything</button></div></div>`
-      : `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>${j.error ? "This video stopped" : busy ? "Finding the best moments" : "No clips in this video"}</b>${busy ? "Clips appear here one by one, so you can start posting before it finishes." : "Open the video again after it has been made, or paste a new link."}</div>`}`;
+      : anyFilter("clips") ? vbar("clips", "Clips of this video", 0, showingClips(project()).length) + `<div class="empty">${sano()}<b>Nothing matches those filters</b>${showingClips(project()).length} clip${showingClips(project()).length === 1 ? " is" : "s are"} hidden by what you chose.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="freset" data-k="clips">Show everything</button></div></div>`
+      : `<div class="empty">${sano()}<b>${j.error ? "This video stopped" : busy ? "Finding the best moments" : "No clips in this video"}</b>${busy ? "Clips appear here one by one, so you can start posting before it finishes." : "Open the video again after it has been made, or paste a new link."}</div>`}`;
 }
 /* ---- selecting several videos and clips: delete or download them together */
 const sel = () => (S.sel = S.sel || new Set());
@@ -1640,7 +1654,7 @@ function collectionsBody() {
   return `<div class="vbar"><div class="vtitle"><b>Your collections</b><span>${cols.length}</span></div>
       <div class="vacts"><button class="btn sm primary" data-act="newcol">${ic("plus")}New collection</button></div></div>
     ${cols.length ? `<div class="vgrid">${cols.map(colCard).join("")}</div>`
-      : `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>No collections yet</b>Use the folder mark on any video or clip to start one.</div>`}`;
+      : `<div class="empty">${sano()}<b>No collections yet</b>Use the folder mark on any video or clip to start one.</div>`}`;
 }
 
 function drawJobs() {
@@ -1670,8 +1684,8 @@ function drawJobs() {
     const hidden = scope.filter(j => !["queued", "running", "live"].includes(j.status)).length;
     const tabs = cid ? "" : `<div id="libtabs">${libTabs()}</div>`;
     if (!$(".empty", root)) root.innerHTML = tabs + (anyFilter("videos") && hidden
-      ? `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>Nothing matches those filters</b>${hidden} video${hidden === 1 ? "" : "s"} are hidden by what you chose.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="freset" data-k="videos">Show everything</button></div></div>`
-      : `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>${cid ? "No clips for this creator yet" : "No videos yet"}</b>${cid ? "Start recording their stream, or paste a link to one of their videos above." : "Paste a link above and the studio will find the best moments and turn them into clips."}</div>`);
+      ? `<div class="empty">${sano()}<b>Nothing matches those filters</b>${hidden} video${hidden === 1 ? "" : "s"} are hidden by what you chose.<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="freset" data-k="videos">Show everything</button></div></div>`
+      : `<div class="empty">${sano()}<b>${cid ? "No clips for this creator yet" : "No videos yet"}</b>${cid ? "Start recording their stream, or paste a link to one of their videos above." : "Paste a link above and the studio will find the best moments and turn them into clips."}</div>`);
     return;
   }
   $(".empty", root)?.remove();
@@ -1775,7 +1789,7 @@ async function saveCreator(quiet) {
 function drawLog() {
   const c = creator();
   put($("#clog"), c && c.log.length ? `<div class="card"><div class="log">${c.log.map(l => `<div><time>${when(l.t)}</time><span>${esc(l.msg)}</span></div>`).join("")}</div></div>`
-    : `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>Nothing has happened yet</b>Recordings, clips and posts for this creator will be listed here.</div>`);
+    : `<div class="empty">${sano()}<b>Nothing has happened yet</b>Recordings, clips and posts for this creator will be listed here.</div>`);
 }
 
 /* ============================================================ overview */
@@ -1833,7 +1847,7 @@ function drawOverview() {
     <div class="card"><div class="card-head"><div><h2>Creators</h2><p class="sub">Each creator's status and results</p></div></div>
       ${o.creators.length ? `<div class="scroll"><table><tr><th>Creator</th><th>Status</th><th>Auto-post</th><th class="num">Clips today</th><th class="num">Posted today</th><th class="num">Waiting</th><th class="num">Failed</th><th class="num">Views</th><th class="num">Est. $</th></tr>
       ${o.creators.map(r => `<tr><td><a class="lnk" href="#" data-act="go" data-v="c:${esc(r.id)}">${esc(r.name)}</a></td><td>${state(r)}</td><td>${r.autopost ? `<span class="pill ok">On</span>` : `<span class="pill">Off</span>`}</td><td class="num">${r.clips_today} <span class="sub">/ ${r.clips_total}</span></td><td class="num">${r.posted_today} <span class="sub">/ ${r.posted_total}</span></td><td class="num">${r.queued}</td><td class="num">${r.failed}</td><td class="num">${r.views.toLocaleString()}</td><td class="num">${r.earnings.toFixed(2)}</td></tr>`).join("")}</table></div>`
-      : `<div class="empty"><img src="/brand/xoclip-mark.svg" alt=""><b>No creators yet</b>Add one to give each streamer their own workspace.</div>`}</div>
+      : `<div class="empty">${sano()}<b>No creators yet</b>Add one to give each streamer their own workspace.</div>`}</div>
     <div class="card"><div class="card-head"><div><h2>Post queue</h2><p class="sub">${o.paused ? "Paused. Recording and clipping carry on; nothing is posted." : "Queued clips go out at their scheduled time."}</p></div>
         <button class="btn ${o.paused ? "primary" : ""}" data-act="pause">${ic(o.paused ? "play" : "pause")}${o.paused ? "Resume posting" : "Pause all posting"}</button></div>
       ${o.posts.length ? `<div class="scroll"><table class="stack"><tr><th>When</th><th>Clip</th><th>Creator</th><th>Account</th><th class="num">Views</th><th class="num">Reach</th><th class="num">Comments</th><th></th></tr>
