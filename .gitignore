@@ -33,3 +33,7 @@ venv/
 
 # ---- local reference material, other projects' code (not part of XOclip)
 Alternatives/
+
+# ---- build scratch and local review pages
+.dockerbuild/
+artifacts/
