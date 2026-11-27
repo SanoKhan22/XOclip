@@ -490,6 +490,9 @@ def brand(name: str):
 
 @app.get("/assets/{name}")
 def asset(name: str):
+    types = {"dashboard.css": "text/css", "dashboard.js": "text/javascript"}
+    if name in types:
+        return FileResponse(WEB / name, media_type=types[name], headers={"Cache-Control": "no-cache"})
     if not re.fullmatch(r"[\w\-]+\.js", name) or not (WEB / name).is_file():
         raise HTTPException(404)
     return FileResponse(WEB / name, media_type="text/javascript", headers={"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"})

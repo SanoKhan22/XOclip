@@ -73,6 +73,13 @@ for path, who in (("/", fresh), ("/login", fresh), ("/app", c), ("/brand/xoclip-
     r2 = who.get(path, headers={"If-None-Match": tag})
     check(f"{path} is not re-sent when unchanged", (r1.status_code, bool(tag), r2.status_code, len(r2.content)), (200, True, 304, 0))
     check(f"{path} is sent again when the copy is old", who.get(path, headers={"If-None-Match": '"something-else"'}).status_code, 200)
+dashboard = c.get("/app").text
+for name, mime in (("dashboard.css", "text/css"), ("dashboard.js", "text/javascript")):
+    path = f"/assets/{name}"
+    asset = anon.get(path)
+    check(f"dashboard links to {name}", path in dashboard, True)
+    check(f"{name} is served with the right content type",
+          (asset.status_code, asset.headers["content-type"].split(";")[0]), (200, mime))
 check("the signed-in app page is never kept by a shared cache", "private" in c.get("/app").headers.get("cache-control", ""), True)
 check("API answers are never cached", c.get("/api/status").headers.get("cache-control"), "no-store")
 check("not-modified never bypasses sign-in", httpx.Client(base_url=BASE).get("/app", headers={"If-None-Match": c.get("/app").headers.get("etag", "")}, follow_redirects=False).status_code, 303)

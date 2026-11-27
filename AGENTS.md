@@ -37,14 +37,15 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/ai.py` | The only code that talks to an AI service, and the AI settings saved from the dashboard (`ai.json` in the data folder) |
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
 | `studio/usage.py` | The record of AI calls and tokens shown on the AI usage page |
-| `studio/jobs.py` | The video pipeline and the fair queue |
-| `studio/live.py` | Live recording and clipping |
+| `studio/jobs.py` | The video pipeline and job state |
+| `studio/live/` | Live recording and clipping: session, source lookup, delayed review and audio alignment |
+| `studio/job_queue.py` | The fair queue for video jobs and quick tasks |
 | `studio/transcribe.py`, `studio/asr_worker.py` | Speech to text, here or on a second machine |
 | `studio/render.py` | Cutting, layouts and captions (ffmpeg and Pillow) |
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py`, `studio/admin.py` | Sign-in, deleting things, the admin dashboard |
 | `studio/db.py` | Database tables (SQLAlchemy core; SQLite or PostgreSQL) |
-| `web/index.html` | The whole signed-in app, one file, no build step |
+| `web/index.html` | The signed-in app shell. See `web/dashboard.css` and `web/dashboard.js` for its styles and behavior. No build step |
 
 ## Rules worth knowing
 
