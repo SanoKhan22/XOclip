@@ -1,6 +1,9 @@
 """Live sessions: record a stream into a rolling buffer, transcribe as it goes, let the AI pick clips."""
+from bisect import bisect_left
 import collections
+from difflib import SequenceMatcher
 import json
+import math
 import re
 import socket
 import ssl
@@ -24,6 +27,9 @@ QUIET_MAX = 600       # ...but only ask the AI when something happened, or at mo
 WINDOW = 240          # seconds of transcript shown to the AI per check
 CHAT_KEEP = 600       # seconds of chat names kept: only the last few minutes are ever read
 SR = 16000
+REVIEW_SPAN = 300
+REVIEW_CONTEXT = 30
+_review_slot = threading.BoundedSemaphore(1)
 
 
 class NotLive(Exception):
@@ -156,17 +162,18 @@ class Session:
         self.game = ""                # which game this stream is, when it can be told
         self.facecam_box = None       # where the webcam is, found once the first clip is made
         self.facecam_checked = False  # the look is made once, even when it finds nothing
+        self.reviewing = False
         self.ai_busy = 0.0            # when the AI check now running was started, 0 when none is
 
     def _ask_ai(self, window=None, why=None):
         """Ask the AI on its own thread, so a slow answer never stops the recording.
 
         While the AI thinks, the speech keeps being written and a "clip that" still works. One check
-        runs at a time; if the running one is stuck far past its own timeout, a new one is let through.
+        runs at a time. The caller keeps its trigger if a check is already running.
         """
         now = time.time()
-        if self.ai_busy and now - self.ai_busy < config.LIVE_AI_TIMEOUT + 60:
-            return
+        if self.ai_busy:
+            return False
 
         def work():
             try:
@@ -177,6 +184,65 @@ class Session:
                 self.ai_busy = 0.0
         self.ai_busy = now
         threading.Thread(target=ctx.bind(work), daemon=True, name="ai_check").start()
+        return True
+
+    def _review_recent(self):
+        """Try one review when the worker is free. The cursor is the backlog."""
+        if not config.LIVE_REVIEW or self.reviewing or self.user_stopped:
+            return
+        state = self.job.setdefault("review", {})
+        if time.time() < state.get("retry_at", 0):
+            return
+        start = state.get("through", 0)
+        delay = min(600, self.settings["buffer_min"] * 60 - REVIEW_SPAN - REVIEW_CONTEXT - PAD)
+        if delay < REVIEW_CONTEXT:
+            return
+        with self.lock:
+            if not self.segments:
+                return
+            oldest = self.segments[0][1]
+            if start < oldest:
+                next_start = math.ceil(oldest / REVIEW_SPAN) * REVIEW_SPAN
+                state["expired"] = state.get("expired", 0) + (next_start - start) // REVIEW_SPAN
+                state["through"] = start = next_start
+                jobs.save(self.job)
+            end = start + REVIEW_SPAN
+            if self.t_done < end + delay or self.segments[-1][2] < end + REVIEW_CONTEXT:
+                return
+            if not config.ai_ready() or load.busy() or not _review_slot.acquire(blocking=False):
+                return
+            left, right = max(0, start - REVIEW_CONTEXT), end + REVIEW_CONTEXT
+            first = bisect_left(self.words, left, key=lambda word: word["s"])
+            last = bisect_left(self.words, right, key=lambda word: word["s"])
+            words = self.words[first:last]
+            existing = list(state.get("candidates", []))
+            chat_peaks = sorted(((self.chat.get(t, 0), t) for t in range(start, end)), reverse=True)[:3]
+            loud_peaks = sorted(((self.db[t], t) for t in range(start, min(end, len(self.db)))),
+                                reverse=True)[:3]
+            signals = {
+                "chat": [(t, count) for count, t in chat_peaks if count],
+                "audio": [(t, round(db)) for db, t in loud_peaks if db > -50],
+            }
+        self.reviewing = True
+
+        def review():
+            try:
+                usage.set_context(self.job["creator"], self.job["title"] or "Live stream")
+                candidates = brain.review_live(words, start, end, left, right, self.job["title"],
+                                               self.settings["min_len"], self.settings["max_len"], signals)
+                with self.lock:
+                    existing.extend(self.job["clips"])
+                    picked = [c for c in candidates if not brain._overlaps(c["start"], c["end"], existing)]
+                    state.update(through=end, error=None, candidates=(state.get("candidates", []) + picked)[-20:])
+                    jobs.save(self.job)
+            except Exception as e:  # noqa: BLE001 - a failed review can retry while the footage is still there
+                state.update(error=media_safe(e), retry_at=time.time() + 60)
+                jobs.save(self.job)
+            finally:
+                _review_slot.release()
+                self.reviewing = False
+
+        threading.Thread(target=ctx.bind(review), daemon=True, name="live_review").start()
 
     def _find_facecam(self, src):
         """Where the webcam is in the stream, once. Only a sure answer is used.
@@ -625,38 +691,45 @@ class Session:
             if self.facecam_box:
                 clip["facecam"] = self.facecam_box
         dur = segs[-1][2] - segs[0][1]
-        offset = self._align(src, segs[0][1] + self.clock_fix, dur)
+        offset, heard = self._align(src, segs[0][1] + self.clock_fix, dur)
         self.clock_fix = offset - segs[0][1]  # the two clocks drift ~4 s an hour; start the next clip from here
         clip.update(src=str(src), src_offset=round(offset, 2), src_end=round(offset + dur, 2))
         clip["start"] = max(clip["start"], clip["src_offset"])
         clip["end"] = min(clip["end"], clip["src_end"])
+        if heard:
+            clip["source_words"] = heard
         jobs.render_one(self.job, clip, list(self.words))
 
     def _align(self, src, guess, dur):
         """Where `src` really starts on the transcript clock. The video pieces and the audio feed keep separate
         clocks that drift apart, so transcribe the clip's own audio and line its words up with the live words.
         Local speech model only: no AI calls."""
-        key = lambda w: re.sub(r"[^a-z0-9]", "", w.lower())
+        def key(word):
+            return re.sub(r"[^\w]", "", word["w"].casefold())
+
+        heard = []
+        wav = src.with_suffix(".wav")
         try:
-            wav = src.with_suffix(".wav")
             media.extract_audio(src, wav)
             heard = transcribe.transcribe(media.load_audio(wav))
-            wav.unlink(missing_ok=True)
             with self.lock:
-                near = [w for w in self.words if guess - 15 <= w["s"] <= guess + dur + 15]
-            diffs = []
-            for h in heard:
-                k = key(h["w"])
-                if len(k) < 3:
-                    continue
-                m = [w["s"] for w in near if key(w["w"]) == k and abs(w["s"] - (guess + h["s"])) < 8]
-                if m:
-                    diffs.append(min(m, key=lambda s: abs(s - (guess + h["s"]))) - h["s"])
-            if len(diffs) >= 4:
-                return float(np.median(diffs))
+                first = bisect_left(self.words, guess - 15, key=lambda word: word["s"])
+                last = bisect_left(self.words, guess + dur + 15, key=lambda word: word["s"])
+                near = self.words[first:last]
+            matches = SequenceMatcher(None, list(map(key, heard)), list(map(key, near)), autojunk=False)
+            diffs = [near[b + i]["s"] - heard[a + i]["s"]
+                     for a, b, size in matches.get_matching_blocks() if size >= 3
+                     for i in range(size)]
+            close = [d for d in diffs if abs(d - guess) < 8]
+            if len(close) >= 4:
+                offset = float(np.median(close))
+                if sum(abs(d - offset) <= 0.5 for d in close) >= max(4, len(close) * 0.7):
+                    return offset, heard
         except Exception:  # noqa: BLE001 - fall back to the piece clock
             pass
-        return guess
+        finally:
+            wav.unlink(missing_ok=True)
+        return guess, heard
 
     def clip_last(self, seconds):
         end = self.samples / SR
@@ -705,13 +778,15 @@ class Session:
                 if self.user_stopped:
                     pass
                 elif said and (self.t_done >= said["t"] + self.SAID_AFTER or (self.ended and not busy)):
-                    self.said = None
-                    self._ask_ai((said["t"] - self.SAID_BEFORE, said["t"] + self.SAID_AFTER), said["why"])
+                    if self._ask_ai((said["t"] - self.SAID_BEFORE, said["t"] + self.SAID_AFTER), said["why"]):
+                        self.said = None
                 elif sp and (self.t_done >= sp["t"] + self.AUTO_AFTER or (self.ended and not busy)):
-                    self.spike = None
-                    self._ask_ai((sp["t"] - self.AUTO_BEFORE, sp["t"] + self.AUTO_AFTER), "Jump: " + sp["why"])
+                    if self._ask_ai((sp["t"] - self.AUTO_BEFORE, sp["t"] + self.AUTO_AFTER), "Jump: " + sp["why"]):
+                        self.spike = None
                 elif self.t_done - self.last_check >= every * 60 or (self.ended and not busy and self.t_done > self.last_check):
                     self._ask_ai()
+                if not self.ended:
+                    self._review_recent()
                 self._publish()
             except Exception as e:  # noqa: BLE001
                 self.job["ai"]["last_error"] = str(e)[-200:]
@@ -719,7 +794,7 @@ class Session:
             # clip, and cleanup() deletes the buffer that clip is cut from. That is true after a stop as
             # well as at the end of a stream, so both wait for it. Stopping is still instant on the page:
             # stop() has already written the status.
-            if ((self.user_stopped and not self.manual and not self.ai_busy)
+            if not self.reviewing and ((self.user_stopped and not self.manual and not self.ai_busy)
                     or (self.ended and not busy and not self.ai_busy
                         and len(self.pending) < SR * 2 and not self.manual)):
                 break
