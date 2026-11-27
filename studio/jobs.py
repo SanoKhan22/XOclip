@@ -12,7 +12,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import brain, config, creators, ctx, facecam, games, load, media, quality, render, roman, safe, transcribe, usage
+from . import brain, config, creators, ctx, facecam, games, load, media, quality, render, roman, safe, trace, transcribe, usage
 from .selection.inputs import save_inputs
 from .selection.recorded import select_for_job
 from .job_queue import _FairQueue
@@ -166,6 +166,8 @@ def save(job):
 
 def _set(job, **kw):
     with _lock:
+        if "stage" in kw and kw["stage"] != job.get("stage"):
+            print(f"XOclip job {job.get('id')} at {time.time():.1f}: {kw['stage']}", flush=True)
         job.update(kw)
     _sample(job)
     save(job)
@@ -261,6 +263,15 @@ def queue_epoch() -> int:
     return _q.epoch + _render_q.epoch
 
 
+def _timed_transcribe(audio, on_progress=None, block=None):
+    """Speech to text, with how long it took and how much speech it read written to the trace."""
+    began = time.time()
+    out = transcribe.transcribe(audio, on_progress)
+    trace.event("transcribe", block=block, ms=int((time.time() - began) * 1000), words=len(out),
+                audio_sec=round(len(audio) / 16000, 1))
+    return out
+
+
 def _ahead_executor() -> ThreadPoolExecutor:
     global _ahead_pool
     with _pool_lock:
@@ -272,15 +283,17 @@ def _ahead_executor() -> ThreadPoolExecutor:
 def _render_worker():
     while True:
         item = _render_q.get()
-        fn, fut = item
+        fn, fut, queued = item
         try:
             res = fn()
             if not fut.done():
                 fut.set_result(res)
         except Exception as exc:  # noqa: BLE001
+            trace.event("fail", operation="render", error=str(exc)[:200], waited=round(time.time() - queued, 1))
             if not fut.done():
                 fut.set_exception(exc)
         finally:
+            trace.event("queue", lane="render", waited=round(time.time() - queued, 1))
             if item is not None:
                 _render_q.done()
 
@@ -298,7 +311,7 @@ def _ensure_render_workers():
 def _submit_render(fn, user=None) -> concurrent.futures.Future:
     _ensure_render_workers()
     fut: concurrent.futures.Future = concurrent.futures.Future()
-    _render_q.put((ctx.bind(fn), fut), user=user)
+    _render_q.put((ctx.bind(fn), fut, time.time()), user=user)
     return fut
 
 
@@ -465,10 +478,13 @@ CLIP_MINUTES = float(config.env("XOCLIP_CLIP_MINUTES", "15"))     # the longest 
 
 def _wait_for_clips(job, futures, began, workers):
     """Wait for a video's clips, but not for ever. A clip that hangs (a download that stalls, an encoder that
-    freezes) used to keep the whole video "in progress", and no other clip could be re-made. Now it is marked as
-    failed after CLIP_MINUTES and the video finishes with the clips that did work."""
-    left, given_up = list(futures), 0
+    freezes) is marked as failed after CLIP_MINUTES and the video finishes with the clips that did work.
+
+    A clip that has not started yet is never counted as one of those: it is only waiting for its turn in the
+    render queue, and killing it for that would throw away a clip nobody tried to make."""
+    left = list(futures)
     late = "This clip took too long and was stopped. Open it and press Save and re-make to try again."
+    deadline = time.time() + CLIP_MINUTES * 60 * 3      # the whole set, so a long queue is not mistaken for a hang
     while left:
         still = []
         for f, clip in left:
@@ -476,9 +492,12 @@ def _wait_for_clips(job, futures, began, workers):
                 f.result()
                 continue
             t = began.get(clip["id"])
-            if (t and time.time() - t > CLIP_MINUTES * 60) or (not t and given_up >= workers):
-                given_up += 1
+            running_too_long = bool(t) and time.time() - t > CLIP_MINUTES * 60
+            never_started = not t and time.time() > deadline
+            if running_too_long or never_started:
                 clip.update(status="error", error=late)
+                trace.event("fail", operation="render", clip=clip["id"], why="timed out",
+                            started=bool(t), waited=round(time.time() - (t or deadline - CLIP_MINUTES * 180)))
                 creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes: {clip.get('title') or clip.get('hook') or clip['id']}")
                 save(job)
                 continue
@@ -602,6 +621,8 @@ def _run_job(job):
     if game and job.get("game") != game:
         job["game"] = game
     t0 = time.time()
+    trace.event("stage", stage="job start", job=job["id"][-10:], resuming=bool(job.get("resume")),
+                threads=threading.active_count(), kind=job.get("kind"), model=(job.get("ai") or {}).get("model"))
     notes = []
     face = False       # where the webcam is in the source, found once; False means not looked for yet
     usage.set_context(job["creator"], job["title"] or src.get("name"))
@@ -738,8 +759,15 @@ def _run_job(job):
             yt = None
         if yt and not _covers(yt[0], lo / 16000, hi / 16000):
             yt = None
+        if yt and not config.YT_FOREIGN and brain.needs_translation(yt[1]):
+            # A track in a language we would have to translate is a bad bargain: its words are line-timed, so every
+            # caption lands late, and when YouTube picked a dub rather than the original it says words nobody spoke.
+            # Our own model writes the transcript instead, which is right for the language the video is in.
+            trace.event("stage", note="borrowed transcript ignored", lang=yt[1], reason="not the spoken language")
+            yt = None
         job["transcript_from"] = "youtube" if yt else "own"
         job["lang"] = yt[1] if yt else ""          # the language spoken, when YouTube says (decides the captions)
+        trace.event("stage", note="transcript decided", source=job["transcript_from"], lang=job["lang"] or "unknown")
     if resuming:
         tokens, model = int((job.get("ai") or {}).get("tokens", 0)), (job.get("ai") or {}).get("model")
         if done_blocks < len(blocks):     # words past the last finished part are transcribed again
@@ -764,7 +792,7 @@ def _run_job(job):
                 if now_on[0] == i and p - last[0] > 0.05:      # only the part being shown moves the bar
                     last[0] = p
                     _set(job, progress=max(job["progress"], 0.14 + 0.78 * ((a_ - lo) + p * (b_ - a_)) / max(1, hi - lo)))
-            heard[i] = ahead.submit(ctx.bind(transcribe.transcribe), audio[a_:b_], tp)
+            heard[i] = ahead.submit(ctx.bind(_timed_transcribe), audio[a_:b_], tp, i)
 
     # The ad breaks and static screens of the whole video, found once. It reads the video end to end,
     # so it is done here rather than for each clip, and only when asked for.
@@ -857,7 +885,11 @@ def _run_job(job):
 
             try:
                 save_inputs(d, words, db, statics, lo / 16000, hi / 16000)
+                sbegan = time.time()
                 plan = select_for_job(words, db, lo / 16000, hi / 16000, o, job["title"], game, d, progress, statics)
+                trace.event("stage", stage="selection", ms=int((time.time() - sbegan) * 1000),
+                            clips=len(plan["plan"]), tokens=plan.get("tokens"),
+                            calls=len(plan.get("calls") or []), note=(plan.get("note") or "")[:120])
             except Exception:
                 fetch.shutdown(wait=True)
                 raise
@@ -868,7 +900,7 @@ def _run_job(job):
                              + (f" ({call['model']})" if call.get("model") else ""))
             job["ai"] = {"tokens": tokens, "model": model, "note": job["selection_note"]}
             selected = plan["plan"]
-            if selected and not statics and job.get("source_path"):
+            if config.SKIP_STATIC and selected and not statics and job.get("source_path"):
                 selected, dropped_slates = quality.filter_static_clips(selected, job["source_path"])
                 if dropped_slates:
                     notes.append(f"Skipped {len(dropped_slates)} static/ad-break clip(s).")
@@ -893,6 +925,8 @@ def _run_job(job):
     if modern and not words:
         stage = "Done, no speech found"
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
+    trace.event("stage", stage="done", job=job["id"][-10:], took=round(time.time() - t0), clips=len(clips),
+                threads=threading.active_count())
     try:
         from . import notices
         name = job.get("title") or job["source"].get("name") or "your video"
@@ -929,6 +963,7 @@ def _worker(quick_only=False):
                 _submit_render(lambda: render_one(job, clip, words), user=None).result()
         except Exception as e:  # noqa: BLE001
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
+            trace.event("fail", operation="job", job=job["id"][-10:], error=safe.friendly(e)[:200])
             if kind == "job":
                 for c in job["clips"]:
                     if c.get("status") in ("queued", "rendering"):
@@ -954,6 +989,8 @@ def _pick_up_after_restart():
 
 
 def start():
+    trace.event("stage", stage="server start", workers=config.JOB_WORKERS, renders=config.RENDER_WORKERS,
+                ffmpeg_threads=config.FFMPEG_THREADS, asr_threads=transcribe.THREADS, asr_copies=transcribe.COPIES)
     load.start()
     load_all()
     _pick_up_after_restart()

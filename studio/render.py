@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import config, reframe, roman
+from . import config, reframe, roman, trace
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -353,8 +353,13 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     encoders.append(("x264", ["yuv420p", "-c:v", "libx264", "-crf", "21", "-preset", "veryfast"]))
     err = None
     for label, enc in encoders:
+        began = time.time()
         p = subprocess.run(base + enc + [f"{name}.mp4"], cwd=work, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=RENDER_SECONDS)
+        took = int((time.time() - began) * 1000)
+        trace.event("encode", clip=name, encoder=label, ok=p.returncode == 0, ms=took,
+                    layout=layout, smart=bool(crop_plan), seconds=round(end - start, 1),
+                    threads=config.FFMPEG_THREADS, error=(p.stderr[-160:] if p.returncode else None))
         if p.returncode == 0:
             if label == "qsv":
                 _qsv_ok = True
