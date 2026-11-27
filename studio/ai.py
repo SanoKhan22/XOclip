@@ -190,6 +190,14 @@ def explain(e) -> str:
     """What went wrong with an AI call, in words the owner can act on."""
     text, low = str(e), str(e).lower()
     name = (models() or ["?"])[0]
+    if isinstance(e, httpx.ReadTimeout):
+        return f"{label()} took too long to return an answer."
+    # A model that thinks a long time before it writes runs into the limit on how much it may write back, and is
+    # stopped mid-sentence. The answer cannot be used, but nothing is broken, and the fix is the model, not the key.
+    if "cut off" in low or "ran out of room" in low:
+        return (f"{label()} ran out of room before it finished its answer, so the answer was thrown away. "
+                f"A model that thinks for a long time before writing needs more room; try a faster model under "
+                f"Settings, AI, or pick fewer clips at once.")
     if "404" in text or "not found" in low or "does not exist" in low or "unknown model" in low or "not_found" in low:
         return f"{label()} doesn't know the model \"{name}\". Open Settings, AI, press Find models and pick one from the list."
     if "401" in text or "403" in text or "api key" in low or "api_key" in low or "unauthorized" in low or "permission" in low:
@@ -292,13 +300,20 @@ def _parse(text):
 
 
 # ---------------------------------------------------------------- one call
-def call(model: str, prompt: str, schema: dict, timeout: float | None = None):
+def call(model: str, prompt: str, schema: dict, timeout: float | None = None, budget: int | None = None):
     """Ask one model. Returns (the parsed JSON answer, tokens sent, tokens written back).
 
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
-    answer must not stop the recording."""
+    answer must not stop the recording. `budget` is the most the answer may write back: a large
+    model with no limit writes a page where a short list was asked for, and the wait grows with
+    every word it invents."""
     how = PROVIDERS[provider()][2]
-    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout)
+    return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout, budget)
+
+
+def _cut_off() -> "AIError":
+    """The answer ran into the output limit: it is incomplete, so it is not used."""
+    return AIError("The AI's answer was cut off before it finished, so it was not used.")
 
 
 def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, int, int]:
@@ -350,13 +365,17 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
     return text, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
 
 
-def _gemini(model, prompt, schema, timeout=None):
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema}}
+def _gemini(model, prompt, schema, timeout=None, budget=None):
+    generation = {"temperature": 0.4, "responseMimeType": "application/json", "responseSchema": schema}
+    if budget:
+        generation["maxOutputTokens"] = int(budget)
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": generation}
     r = httpx.post(f"{base_url()}/{model}:generateContent", json=body, headers={"x-goog-api-key": key()}, timeout=timeout or 120)
     if r.status_code != 200:
         _fail(r, model)
     data = r.json()
+    if (data.get("candidates") or [{}])[0].get("finishReason") == "MAX_TOKENS":
+        raise _cut_off()
     text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
     u = data.get("usageMetadata", {})
     sent = int(u.get("promptTokenCount") or 0)
@@ -414,30 +433,47 @@ def _from_events(text: str) -> dict:
     return {"choices": [{"message": message}], "usage": usage}
 
 
-def _openai(model, prompt, schema, timeout=None):
+def _openai(model, prompt, schema, timeout=None, budget=None):
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     body = {"model": model, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}], "stream": False}
-    # Most services accept these two extras; a few models refuse one of them, so they are dropped on a refusal.
-    extras = [{"temperature": 0.4, "response_format": {"type": "json_object"}}, {"response_format": {"type": "json_object"}}, {}]
+    if budget:
+        body["max_tokens"] = int(budget)
+    # Most services accept these extras; a few models refuse one of them, so they are dropped on a refusal.
+    # The same is done for the output limit, which some servers do not know at all.
+    # "reasoning_effort": "none" matters for the models that think before they write: left alone they spend the whole
+    # output limit on thinking and send back nothing at all. Reading line numbers out of a numbered list needs no
+    # thinking, so asking for none is both faster and the difference between an answer and no answer.
+    quiet = {"temperature": 0.4, "response_format": {"type": "json_object"}, "reasoning_effort": "none"}
+    extras = [quiet, {"response_format": {"type": "json_object"}},
+              {"temperature": 0.4, "response_format": {"type": "json_object"}}, {}]
+    tries = [({**extra}, True) for extra in extras] + [({**extra}, False) for extra in extras]
     r = None
-    for extra in extras:
-        r = httpx.post(f"{base_url()}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout or 180)
+    for extra, keep_budget in tries:
+        payload = {**body, **extra}
+        if not keep_budget:
+            payload.pop("max_tokens", None)
+        r = httpx.post(f"{base_url()}/chat/completions", json=payload, headers=headers, timeout=timeout or 180)
         if r.status_code not in (400, 422):
             break
     if r.status_code != 200:
         _fail(r, model)
     data = _openai_body(r)
+    if ((data.get("choices") or [{}])[0].get("finish_reason")) == "length":
+        raise _cut_off()
     u = data.get("usage") or {}
     return _parse(data["choices"][0]["message"].get("content")), int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
 
 
-def _anthropic(model, prompt, schema, timeout=None):
-    body = {"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}]}
+def _anthropic(model, prompt, schema, timeout=None, budget=None):
+    body = {"model": model, "max_tokens": int(budget or 8192),
+            "messages": [{"role": "user", "content": _wrapped(prompt, schema)}]}
     r = httpx.post(f"{base_url()}/messages", json=body, timeout=timeout or 180,
                    headers={"x-api-key": key(), "anthropic-version": "2023-06-01"})
     if r.status_code != 200:
         _fail(r, model)
     data = r.json()
+    if data.get("stop_reason") == "max_tokens":
+        raise _cut_off()
     text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     u = data.get("usage") or {}
     return _parse(text), int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
