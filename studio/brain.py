@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from . import ai, config, games, usage, roman
+from . import ai, config, games, trace, usage, roman
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
 
@@ -203,29 +203,49 @@ class ProviderUnavailable(RuntimeError):
     """No configured model supplied an answer."""
 
 
+# A provider that cannot be reached at all is not asked again for a while. Without this, a dead endpoint costs every
+# question its own timeout, and a video with fifteen questions waits a quarter of an hour for nothing.
+_down_until = 0.0
+_DOWN_WORDS = ("no route to host", "connection refused", "name resolution", "getaddrinfo", "nodename nor servname",
+               "connect timeout", "connection reset", "network is unreachable", "temporary failure in name")
+
+
 def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
     """Try each model in order, with a couple of retries for rate limits and overloads.
     Returns (the answer, the model that gave it, tokens used) and notes the tokens in the usage record.
 
     `budget` caps how much the model may write back. Answers are short lists, so a model left without a
     limit writes pages nobody reads, and the video waits for every word of them."""
+    global _down_until
     if not config.ai_ready():
         raise ProviderUnavailable("The AI is not set up on this server.")
+    if time.time() < _down_until:
+        raise ProviderUnavailable("The AI service could not be reached a moment ago, so it was not tried again.")
     last = None
+    began = time.time()
     for model in ai.models():
         for attempt in range(3):
             try:
                 out, sent, wrote = ai.call(model, prompt, schema or SCHEMA, timeout, budget)
                 usage.record(sent, wrote, purpose)
                 ai.clear_problem()
+                _down_until = 0.0
+                trace.event("ai", purpose=purpose, model=model, ms=int((time.time() - began) * 1000),
+                            tokens=sent + wrote, budget=budget, chars=len(prompt or ""))
                 return out, model, sent + wrote
             except Exception as e:  # noqa: BLE001
                 last = e
+                low = str(e).lower()
+                if any(s in low for s in _DOWN_WORDS):
+                    _down_until = time.time() + 120      # one timeout is enough to know the door is shut
+                    break
                 if "HTTP 429" in str(e) or "HTTP 5" in str(e):
                     time.sleep(4 * (attempt + 1))
                     continue
                 break
     ai.note_problem(last)
+    trace.event("ai", purpose=purpose, ok=False, ms=int((time.time() - began) * 1000), budget=budget,
+                error=(ai.explain(last) or str(last))[:200])
     raise ProviderUnavailable(f"The AI did not answer: {ai.explain(last) or last}") from last
 
 

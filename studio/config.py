@@ -124,6 +124,9 @@ FONTS_DIR = DATA_DIR / "fonts"          # caption fonts, copied from studio/font
 # YouTube already has a word-by-word transcript of most videos. With this on, that is what the AI reads to find the
 # clips (seconds instead of transcribing hours), and our own model is run only on the clips themselves.
 YT_TRANSCRIPT = env("XOCLIP_YT_TRANSCRIPT", "1") != "0"
+# A YouTube transcript in a language we would have to translate is not borrowed by default: its words are timed by
+# line, so captions land late, and when YouTube hands over a dubbed track it says words nobody spoke.
+YT_FOREIGN = env("XOCLIP_YT_FOREIGN", "0") == "1"
 # the compact model for processors; a machine with a graphics card sets XOCLIP_ASR_MODEL to the full-precision one
 ASR_MODEL_NAME = env("XOCLIP_ASR_MODEL", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
 ASR_MODEL_DIR = MODELS_DIR / ASR_MODEL_NAME
@@ -181,9 +184,11 @@ MAX_UPLOAD_MB = int(_limit("XOCLIP_MAX_UPLOAD_MB"))              # the largest v
 # refuse very large single requests (Cloudflare stops at 100 MB).
 UPLOAD_PART_MB = max(5, int(env("XOCLIP_UPLOAD_PART_MB", "40")))
 # The most videos that may ever run at once. How many actually run is decided by how busy the machine is (load.py).
-JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(4, os.cpu_count() or 4))
-# Bounded global clip render pool and per-ffmpeg thread cap so concurrent users do not thrash CPU cores.
+# Each running video also transcribes with its own share of the processor, so this stays small on purpose: four
+# videos at once already use the whole machine while their clips are being made.
 _CPUS = os.cpu_count() or 4
+JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(2, min(4, _CPUS // 3)))
+# Bounded global clip render pool and per-ffmpeg thread cap so concurrent users do not thrash CPU cores.
 RENDER_WORKERS = int(env("XOCLIP_RENDER_WORKERS") or (2 if _CPUS < 8 else min(6, max(2, _CPUS // 3))))
 FFMPEG_THREADS = int(env("XOCLIP_FFMPEG_THREADS") or max(2, _CPUS // max(1, RENDER_WORKERS)))
 MAX_ACTIVE_JOBS_PER_USER = int(_limit("XOCLIP_MAX_JOBS_PER_USER", "5"))    # videos sent and worked on at once
