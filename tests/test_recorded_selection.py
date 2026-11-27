@@ -140,6 +140,25 @@ def run():
     print("PASS review resumes without repeating completed discovery")
 
     with tempfile.TemporaryDirectory() as folder:
+        budgets = []
+        calls = 0
+        def cut_off_once(prompt, schema, purpose, **kwargs):
+            nonlocal calls
+            calls += 1
+            budgets.append((purpose, kwargs.get("budget")))
+            if calls == 1:
+                raise brain.ProviderUnavailable("The AI answer was cut off") from brain.ai.AIError("cut off")
+            return answer(prompt, schema, purpose)
+        with patch.object(brain, "ask_ai", side_effect=cut_off_once):
+            retry_result = replay(folder)
+        assert retry_result["plan"] and any(
+            retry_budget == base_budget * 2
+            for purpose, retry_budget in budgets if retry_budget
+            for base_budget in [2500 if purpose.endswith("finding moments") else 4000 if purpose.endswith("reviewing moments") else 1200]
+        ), str(budgets)
+    print("PASS an output-limited answer is retried once with twice the response budget")
+
+    with tempfile.TemporaryDirectory() as folder:
         def production():
             return select_for_job(words, levels, 0, 180, options, "", "", folder, lambda *args: None, [])
         checkpoint = Path(folder) / "selection.json"
@@ -246,7 +265,9 @@ def run():
         cids = [int(x) for x in re.findall(r"^(\d+):", prompt, re.M)]
         return [{"candidate": k} for k in cids], "fixture", 10
 
-    with tempfile.TemporaryDirectory() as folder, patch.object(brain, "ask_ai", side_effect=multi_answer):
+    with (tempfile.TemporaryDirectory() as folder,
+          patch.object(brain, "ask_ai", side_effect=multi_answer),
+          patch("studio.selection.recorded.auto_floor", return_value=8)):
         res = select(many_words, np.zeros(1200), 0, 1200, {"min_len": 15, "max_len": 60, "max_clips": 0},
                      "Long test", "", folder, lambda *_: None)
     assert len(res["plan"]) >= 5, f"expected recovery + soft-tier yield >= 5, got {len(res['plan'])}"

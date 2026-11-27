@@ -39,7 +39,7 @@ DETAIL = schema({
     "description": {"type": "STRING", "description": "one short sentence for the post"},
     "hashtags": {"type": "ARRAY", "items": TEXT},
     "highlight_words": {"type": "ARRAY", "items": TEXT, "description": "3 to 6 single words said in the clip that carry the punch"},
-}, required=[*SPAN, "candidate", "score", "title", "hook", "category", "description", "hashtags", "highlight_words"])
+}, required=[*SPAN, "candidate", *SUBSCORES, "score", "title", "hook", "category", "description", "hashtags", "highlight_words"])
 RANK = schema({"candidate": INTEGER})
 BATCH = 6
 AUTO_LIMIT = 20
@@ -49,6 +49,7 @@ PER_SECTION = 3         # moments one 90s section may propose so strong stretche
 CONTEXT_SEC = 25        # speech read either side of a candidate: enough for the setup, not the whole section
 ASK_PARALLEL = 2        # questions in flight at once: two waits become one, without flooding a rate-limited key
 BUDGET = {"finding moments": 2500, "recovering moments": 2500, "reviewing moments": 4000, "ranking finalists": 1200}
+BUDGET_RETRY_MAX = 12000
 
 # What every kept moment must carry. Combines XOclip's compact heading/caption contract with OpenShorts'
 # 2-Second Test, Standalone Rule, and Hook Playbook.
@@ -159,8 +160,19 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
 
     def ask(prompt, shape, purpose):
         began = time.time()
+        budget = BUDGET.get(purpose)
         try:
-            rows, model, tokens = brain.ask_ai(prompt, shape, purpose="Video: " + purpose, budget=BUDGET.get(purpose))
+            try:
+                rows, model, tokens = brain.ask_ai(prompt, shape, purpose="Video: " + purpose, budget=budget)
+            except brain.ProviderUnavailable as first_error:
+                cause = first_error.__cause__
+                if not budget or not cause or "cut off" not in str(cause).lower():
+                    raise
+                retry_budget = min(BUDGET_RETRY_MAX, budget * 2)
+                if retry_budget <= budget:
+                    raise
+                rows, model, tokens = brain.ask_ai(prompt, shape, purpose="Video: " + purpose,
+                                                   budget=retry_budget)
         except (brain.ProviderUnavailable, InvalidReply) as exc:
             with lock:
                 state["calls"].append({"purpose": purpose, "model": (ai.models() or [None])[0], "sec": round(time.time() - began, 1),
