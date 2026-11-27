@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import config, roman
+from . import config, reframe, roman
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -79,6 +79,7 @@ def install_fonts():
 
 
 LAYOUTS = {"blur": "Full frame + blurred fill", "zoom": "Zoomed in + blurred fill", "crop": "Fill the screen (centre crop)",
+           "smart": "Smart frame (follows speaker)",
            "gameplay": "Gameplay + facecam with placement options"}
 
 
@@ -120,7 +121,7 @@ def geometry(src_w, src_h, layout):
     else:
         fg_h = H
     top = (H - fg_h) // 2
-    if layout in ("crop", "gameplay"):
+    if layout in ("crop", "smart", "gameplay"):
         return layout, fg_h, 300, 1380
     return layout, fg_h, max(230, top - 190), min(1640, top + fg_h + 180)
 
@@ -233,7 +234,12 @@ PIP_MARGIN = 26
 
 
 def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="top-right",
-            facecam_side="top", facecam_ratio=30):
+            facecam_side="top", facecam_ratio=30, crop_plan=None):
+    if layout == "smart" and crop_plan and crop_plan.get("crop_w"):
+        cw, ch, x0 = crop_plan["crop_w"], crop_plan["crop_h"], crop_plan["x0"]
+        cmd_part = "sendcmd=f='reframe.cmd'," if crop_plan.get("lines") else ""
+        return (f"[0:v]fps={config.OUT_FPS},{cmd_part}"
+                f"crop@c=w={cw}:h={ch}:x={x0}:y=0,scale={W}:{H},setsar=1[v0];")
     if layout == "gameplay" and facecam and len(facecam) == 4:
         fx, fy, fw, fh = (int(v) for v in facecam)
         if fw > 8 and fh > 8 and facecam_mode == "split":
@@ -254,7 +260,7 @@ def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="
                     f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
                     f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
                     f"[b][p]overlay={x}:{y}[v0];")
-    if layout == "crop" or (layout == "gameplay" and not facecam):
+    if layout in ("crop", "smart") or (layout == "gameplay" and not facecam):
         return f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v0];"
     return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
             f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=6:2,"
@@ -298,6 +304,12 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     face = clip.get("facecam")
     if layout == "gameplay" and not (face and len(face) == 4):
         layout = "crop"     # no webcam found: the game fills the screen, which is still the right shape
+    crop_plan = None
+    if layout == "smart" and src_w > src_h:
+        crop_plan = reframe.analyze_clip(src, start, end, src_w, src_h, W, H)
+        if crop_plan and crop_plan.get("fallback") == "blur":
+            layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, "blur")
+            crop_plan = None
     facecam_mode = clip.get("facecam_mode", "overlay")
     facecam_corner = clip.get("facecam_corner", "top-right")
     facecam_side = clip.get("facecam_side", "top")
@@ -314,20 +326,25 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     try:
         return _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, face=face,
                           facecam_mode=facecam_mode, facecam_corner=facecam_corner,
-                          facecam_side=facecam_side, facecam_ratio=facecam_ratio)
+                          facecam_side=facecam_side, facecam_ratio=facecam_ratio, crop_plan=crop_plan)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None,
-               facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30) -> dict:
+               facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30,
+               crop_plan=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
+    if crop_plan and crop_plan.get("lines"):
+        (work / "reframe.cmd").write_text("\n".join(crop_plan["lines"]) + "\n", encoding="utf-8")
     (work / "f").mkdir()
     for f in config.FONTS_DIR.glob("*.ttf"):
         shutil.copyfile(f, work / "f" / f.name)
-    fc = _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio) + f"[v0]ass={name}.ass:fontsdir=f[v]"
-    base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
+    fc = (_filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, crop_plan)
+          + f"[v0]ass={name}.ass:fontsdir=f[v]")
+    base = ["ffmpeg", "-y", "-v", "error", "-threads", str(config.FFMPEG_THREADS),
+            "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
             "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", "-pix_fmt"]
     encoders = []

@@ -244,8 +244,30 @@ label.ck input{accent-color:var(--brand);margin:0}
 .pill.brand{color:var(--brand-ink);background:var(--brand)}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 1.3s infinite}
 @keyframes pulse{50%{opacity:.3}}
+.sano{--sano-size:56px;position:relative;display:inline-grid;place-items:center;width:var(--sano-size);height:var(--sano-size);flex:none;color:#080808}
+.sano-blob{position:absolute;inset:0;z-index:0;background:#ffd600;border-radius:46% 54% 50% 48% / 52% 45% 55% 48%;animation:sano-liquid 5.5s ease-in-out infinite,sano-shape 9s ease-in-out infinite}
+.sano-square .sano-blob{border-radius:14%;clip-path:none;animation:sano-think 3s ease-in-out infinite}
+.sano-circle .sano-blob{border-radius:50%;clip-path:none;animation:sano-think 3s ease-in-out infinite}
+.sano-star .sano-blob{border-radius:0;clip-path:polygon(50% 0%,61% 34%,98% 35%,68% 57%,79% 94%,50% 72%,20% 94%,31% 57%,2% 35%,39% 34%);animation:sano-think 3s ease-in-out infinite}
+.sano svg{position:relative;z-index:1;display:block;width:76%;height:76%;overflow:visible}
+.sano-xo{fill:currentColor}
+.sano-eye{fill:none;stroke:currentColor;stroke-width:7}
+.sano-mouth{fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round}
+.sano-mouth-wow,.sano-mouth-think,.sano-mouth-sad{display:none}
+.sano-lid{fill:#ffd600;transform:scaleY(0);transform-origin:center;animation:sano-blink 4.8s linear infinite}
+.sano-thinking .sano-mouth-smile,.sano-wow .sano-mouth-smile,.sano-sad .sano-mouth-smile{display:none}
+.sano-thinking .sano-mouth-think,.sano-wow .sano-mouth-wow,.sano-sad .sano-mouth-sad{display:block}
+.sano-thinking{animation:sano-think 2.4s ease-in-out infinite}
+.sano-thinking .sano-eye{transform:translateY(3px)}
+.sano-wow .sano-xo{transform:translateY(-2px)}
+.sano-tiny{--sano-size:24px}
+@keyframes sano-liquid{0%,100%{border-radius:46% 54% 50% 48% / 52% 45% 55% 48%;transform:rotate(0)}34%{border-radius:55% 45% 47% 53% / 44% 54% 46% 56%;transform:rotate(2deg)}68%{border-radius:49% 51% 55% 45% / 54% 47% 53% 46%;transform:rotate(-2deg)}}
+@keyframes sano-shape{0%,100%{clip-path:polygon(50% 0%,80% 8%,96% 30%,96% 70%,80% 92%,50% 100%,20% 92%,4% 70%,4% 30%,20% 8%)}38%,62%{clip-path:polygon(50% 0%,61% 34%,98% 35%,68% 57%,79% 94%,50% 72%,20% 94%,31% 57%,2% 35%,39% 34%)}50%{clip-path:polygon(50% 0%,75% 0%,100% 0%,100% 50%,100% 100%,50% 100%,0% 100%,0% 50%,0% 0%,25% 0%)}}
+@keyframes sano-think{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-2px) rotate(3deg)}}
+@keyframes sano-blink{0%,46%,50%,100%{transform:scaleY(0)}48%{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.sano,.sano-blob{animation:none!important}}
 .empty{border:1px dashed var(--line-2);border-radius:var(--r);padding:48px 20px;text-align:center;color:var(--dim);display:flex;flex-direction:column;align-items:center;gap:4px}
-.empty img{width:56px;height:56px;margin-bottom:12px}
+.empty>.sano{margin-bottom:12px}
 .empty b{display:block;color:var(--brand-ink);font-size:15px;font-weight:600}
 
 /* ---------- home hero + composer */
@@ -399,7 +421,8 @@ img.av{object-fit:cover}
 .lay-prev .ph::before{content:"";position:absolute;inset:0;background:linear-gradient(160deg,#B4643A,#5E3A2A);filter:blur(3px);opacity:.75}
 .lay-prev .ph i{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:16px;background:linear-gradient(135deg,#FF8B33,#FFB27A)}
 .lay-prev.zoom .ph i{left:-6px;right:-6px;height:24px}
-.lay-prev.crop .ph i{left:0;right:0;top:0;height:100%;transform:none}
+.lay-prev.crop .ph i,.lay-prev.smart .ph i{left:0;right:0;top:0;height:100%;transform:none}
+.lay-prev.smart .ph::after{content:"";position:absolute;left:7px;top:9px;width:14px;height:14px;border-radius:50%;border:2px solid #fff;opacity:.9}
 .seg{display:flex;gap:4px;background:#fff;border-radius:10px;padding:4px}
 .composer.compact .seg{background:var(--muted)}
 .seg button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 6px;border:0;border-radius:7px;background:transparent;color:var(--dim);font-size:13px;font-weight:600;cursor:pointer;transition:background-color .15s ease,color .15s ease}
