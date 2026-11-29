@@ -326,11 +326,14 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     out_dir.mkdir(parents=True, exist_ok=True)
     frame = out_size(quality)
     # Never make frames the source does not have: a 24 fps video does not become smoother by being stored at 30, it
-    # only costs a quarter more encoding time. Slower videos are kept at 24 so the captions still pop smoothly.
-    try:
-        rate = min(config.OUT_FPS, max(24, int(round(float(src_fps or 0)))))
-    except (TypeError, ValueError):
-        rate = config.OUT_FPS
+    # only costs a quarter more encoding time. Slower videos are kept at 24 so the captions still pop smoothly, and a
+    # source whose rate we could not read keeps the normal 30 rather than being slowed down on a guess.
+    rate = config.OUT_FPS
+    if src_fps:
+        try:
+            rate = min(config.OUT_FPS, max(24, int(round(float(src_fps)))))
+        except (TypeError, ValueError):
+            rate = config.OUT_FPS
     start, end = clip["start"], clip["end"]
     layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, clip.get("layout", "blur"))
     face = clip.get("facecam")
