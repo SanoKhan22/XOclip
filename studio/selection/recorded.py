@@ -274,6 +274,20 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
                         "even if cuts overlap. For the same event choose its strongest cut. Reject pure filler and "
                         "broken setups. Write hook, title and the rest from the approved cut.\n" + "\n".join(texts))
 
+    def review_batch(items, start_cid):
+        """If a provider still truncates a reviewed batch, retry it as smaller questions."""
+        bounds, prompt = review_question(items, start_cid)
+        try:
+            return ask(prompt, DETAIL, "reviewing moments"), bounds
+        except brain.ProviderUnavailable as exc:
+            cause = exc.__cause__
+            if len(items) < 2 or not cause or "cut off" not in str(cause).lower():
+                raise
+            middle = len(items) // 2
+            left, _ = review_batch(items[:middle], start_cid)
+            right, _ = review_batch(items[middle:], start_cid + middle)
+            return left + right, bounds
+
     def accept(rows, bounds):
         valid_count = 0
         for row in rows:
@@ -313,12 +327,10 @@ def select(words, levels, offset, end, options, title, game, folder, progress, s
     batches = list(range(state["reviewed"], len(ordered), BATCH))
     for start in range(0, len(batches), ASK_PARALLEL):
         chunk = batches[start:start + ASK_PARALLEL]
-        prepared = [(i, *review_question(ordered[i:i + BATCH], i)) for i in chunk]
         progress(f"Reviewing moments ({chunk[0]} of {len(ordered)} reviewed)", 0.6 + 0.30 * chunk[0] / max(1, len(ordered)))
-        with ThreadPoolExecutor(len(prepared), thread_name_prefix="select") as pool:
-            answers = [f.result() for f in [pool.submit(ask, prompt, DETAIL, "reviewing moments")
-                                            for _i, _bounds, prompt in prepared]]
-        for (i, bounds, _prompt), rows in zip(prepared, answers):
+        with ThreadPoolExecutor(len(chunk), thread_name_prefix="select") as pool:
+            answers = [f.result() for f in [pool.submit(review_batch, ordered[i:i + BATCH], i) for i in chunk]]
+        for i, (rows, bounds) in zip(chunk, answers):
             if rows and not accept(rows, bounds):
                 raise InvalidReply("The AI review referenced unknown candidates or transcript lines.")
             state["reviewed"] = min(i + BATCH, len(ordered))

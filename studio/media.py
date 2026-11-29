@@ -133,9 +133,19 @@ def youtube_words(url: str):
     with _youtube_guard(url), _ydl({}) as ydl:
         i = ydl.extract_info(url, download=False)
         auto = i.get("automatic_captions") or {}
-        key = next((k for k in auto if k.endswith("-orig")), None)
-        if not key and i.get("language") in auto:
-            key = i["language"]
+        audio_lang = next((f.get("language") for f in i.get("requested_formats") or []
+                           if f.get("language") and f.get("acodec") not in (None, "none")), None)
+        lang = (audio_lang or i.get("language") or "").lower()
+        originals = [k for k in auto if k.endswith("-orig")]
+        key = next((k for k in originals if k[:-5].lower() == lang), None)
+        if not key and lang:
+            related = [k for k in originals if k[:-5].lower().split("-")[0] == lang.split("-")[0]]
+            key = related[0] if len(related) == 1 else None
+        if not key and not lang and len(originals) == 1:
+            key = originals[0]
+        if not key and not originals:
+            key = next((k for k in auto if k.lower() == lang), None)
+        print(f"XOclip transcript: audio={lang or 'unknown'} track={key or 'local ASR'}", flush=True)
         track = next((f for f in auto.get(key) or [] if f.get("ext") == "json3" and f.get("url")), None) if key else None
         if not track:
             return None
@@ -170,14 +180,21 @@ def _caption_words(data: dict) -> list:
         if not segs:
             continue
         t0, dur = float(ev.get("tStartMs") or 0), float(ev.get("dDurationMs") or 0)
-        timed = len(segs) > 1 or "tOffsetMs" in segs[0]
-        for x in segs:
-            parts = x["utf8"].split()
+        # Some tracks timestamp a whole phrase. Spread its words until the next
+        # timestamp instead of highlighting every word at the same instant.
+        groups = {}
+        for seg in segs:
+            offset = float(seg.get("tOffsetMs") or 0)
+            groups.setdefault(offset, []).extend(seg["utf8"].split())
+        offsets = sorted(groups)
+        for index, offset in enumerate(offsets):
+            following = offsets[index + 1] if index + 1 < len(offsets) else dur
+            parts = groups[offset]
             for n, w in enumerate(parts):
                 if re.fullmatch(r"[\[(].*[\])]", w) or w in ("[", "]", "__"):
                     continue                      # [Music], [Applause], and words YouTube blanked out
                 # a line with no word timings: its words are spread evenly over the time the line was on screen
-                at = t0 + float(x.get("tOffsetMs") or 0) if timed else t0 + dur * n / max(1, len(parts))
+                at = t0 + offset + max(0, following - offset) * n / len(parts)
                 out.append({"w": w, "s": round(at / 1000, 2)})
     out.sort(key=lambda w: w["s"])
     for n, w in enumerate(out):
@@ -304,7 +321,12 @@ def probe(path: Path) -> dict:
     rot = str((v.get("side_data_list") or [{}])[0].get("rotation", "0"))
     if rot.lstrip("-") in ("90", "270"):
         w, h = h, w
-    return {"width": w, "height": h, "duration": float(data["format"]["duration"])}
+    try:                       # "24000/1001" -> 23.976: clips are stored at the source's own rate, not faster
+        num, _, den = str(v.get("r_frame_rate") or "0/1").partition("/")
+        fps = round(float(num) / float(den or 1), 3)
+    except (TypeError, ValueError, ZeroDivisionError):
+        fps = 0.0
+    return {"width": w, "height": h, "duration": float(data["format"]["duration"]), "fps": fps}
 
 
 def extract_audio(src: Path, wav: Path):
