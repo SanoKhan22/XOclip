@@ -159,6 +159,35 @@ def run():
     print("PASS an output-limited answer is retried once with twice the response budget")
 
     with tempfile.TemporaryDirectory() as folder:
+        truncated_batches, two_candidate_failures = [], 0
+        split_proposals = [dict(first=75, payoff=119, last=120), dict(first=100, payoff=144, last=145)]
+        def split_after_cutoff(prompt, schema, purpose, **_kwargs):
+            nonlocal two_candidate_failures
+            if purpose.endswith("finding moments"):
+                return split_proposals, "fixture", 10
+            if purpose.endswith("reviewing moments"):
+                ids = [int(x) for x in re.findall(r"Candidate (\d+):", prompt)]
+                truncated_batches.append(ids)
+                if len(ids) > 1 and two_candidate_failures < 2:
+                    two_candidate_failures += 1
+                    raise brain.ProviderUnavailable("The AI answer was cut off") from brain.ai.AIError("cut off")
+                cid = ids[0]
+                p = split_proposals[cid]
+                return [dict(p, candidate=cid, hook_score=20, standalone_score=20, payoff_score=20,
+                             energy_score=20, score=80, title="Moment", hook="THE CLUTCH PLAY",
+                             description="A clutch play.", hashtags=["game"], highlight_words=["clutch"],
+                             category="clutch")], "fixture", 10
+            return [{"candidate": k} for k in range(2)], "fixture", 10
+        prior_limit = options["max_clips"]
+        options["max_clips"] = 0
+        with patch.object(brain, "ask_ai", side_effect=split_after_cutoff):
+            split_result = replay(folder)
+        options["max_clips"] = prior_limit
+        assert len(split_result["plan"]) == 2, str((split_result["plan"], truncated_batches))
+        assert truncated_batches.count([0, 1]) == 2 and [0] in truncated_batches and [1] in truncated_batches, str(truncated_batches)
+    print("PASS a still-truncated review batch is split and all candidates are reviewed")
+
+    with tempfile.TemporaryDirectory() as folder:
         def production():
             return select_for_job(words, levels, 0, 180, options, "", "", folder, lambda *args: None, [])
         checkpoint = Path(folder) / "selection.json"
