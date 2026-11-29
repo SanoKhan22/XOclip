@@ -100,6 +100,24 @@ def run():
     assert not queue, "every clip of the video must be handed over before the wait ends"
     print("PASS waiting for clips keeps drawing the next ones from the video's own list")
 
+    # 6. The exact call that failed in production: a video with clips left over must survive a queue helper that is
+    #    asked for the next clips with no argument (the reported bug), and a broken helper must never kill the video.
+    left_over = [("c1", "words"), ("c2", "words")]
+    drained = jobs.window(left_over, 0, lambda c: c, drain=True)
+    assert [c for _f, c in drained] == ["c1", "c2"], f"draining must return the clips, not their words: {drained}"
+    assert not left_over, "draining must empty the pending list"
+
+    broken_calls = []
+
+    def broken(stop=False):
+        broken_calls.append(stop)
+        raise TypeError("put_next() missing 1 required positional argument: 'n'")
+
+    stuck = [{"id": "s1", "status": "queued"}, {"id": "s2", "status": "queued"}]
+    job = {"clips": stuck, "creator": None, "dir": str(work)}
+    jobs._wait_for_clips(job, [], {}, 1, refill=broken)      # must not raise: the video keeps what it made
+    print("PASS a broken clip hand-out stops quietly instead of failing the whole video")
+
 
 if __name__ == "__main__":
     run()

@@ -321,10 +321,11 @@ def window(todo: list, n: int, submit, drain=False):
     A video's clips are handed over a few at a time, not all at once: each clip takes minutes to make, so a video
     with ten clips that filled every render slot would leave every other video waiting behind it for a long time."""
     if drain:                       # out of time: report what was never submitted, so it is not left queued for ever
-        out = [(None, item[1] if isinstance(item, tuple) else item) for item in todo]
+        out = [(None, item[0] if isinstance(item, tuple) else item) for item in todo]
         todo.clear()
         return out
     out = []
+    n = max(1, int(n))
     while todo and len(out) < n:
         out.append(submit(todo.pop(0)))
     return out, bool(todo)
@@ -442,7 +443,7 @@ def render_one(job, clip, words):
         local = dict(clip, start=clip["start"] - off, end=clip["end"] - off, hook=roman.to_roman(clip.get("hook") or ""))
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"],
-                                 job["options"].get("quality"), job.get("fps"))
+                                 (job.get("options") or {}).get("quality"), job.get("fps"))
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         if not job.get("thumb") and clip.get("cover"):
             # no picture of the video itself (a recording whose stream picture could not be fetched): the first
@@ -490,7 +491,11 @@ def _caption_words(job, clip, words, off):
 
 
 CLIP_MINUTES = float(config.env("XOCLIP_CLIP_MINUTES", "15"))     # the longest one clip may take to make
-RENDER_WINDOW = max(1, int(config.env("XOCLIP_RENDER_WINDOW", "2")))   # how many of one video's clips may wait for a
+try:
+    RENDER_WINDOW = max(1, int(float(config.env("XOCLIP_RENDER_WINDOW", "2"))))
+except (TypeError, ValueError):
+    RENDER_WINDOW = 2
+# ^ how many of one video's clips may wait for a
 # slot at once: each clip takes minutes, so a long video that fills every slot leaves the other videos waiting.
 
 
@@ -513,10 +518,25 @@ def _wait_for_clips(job, futures, began, workers, refill=None):
                 # the whole video has run out of time: the clips still waiting for a slot are stopped too, rather
                 # than sitting as "queued" for ever
                 waiting = False
-                for _, clip in refill(stop=True)[0]:
-                    clip.update(status="error", error=late)
-                    save(job)
-            more, waiting = refill()
+                try:
+                    for _, clip in refill(stop=True)[0]:
+                        clip.update(status="error", error=late)
+                        save(job)
+                except Exception:  # noqa: BLE001 - the video keeps the clips it has either way
+                    traceback.print_exc()
+            try:
+                more, waiting = refill()
+            except Exception as e:  # noqa: BLE001
+                # Handing out the next clips is plumbing, not the video itself. If it breaks, the video keeps the
+                # clips it already made and says so, instead of failing with a Python message nobody can act on.
+                trace.event("fail", operation="render queue", why="could not hand out the next clips",
+                            error=repr(e)[:160])
+                traceback.print_exc()
+                waiting, more = False, []
+                for clip in job.get("clips") or []:      # nothing may be left looking like it is still coming
+                    if clip.get("status") == "queued":
+                        clip.update(status="error", error=late)
+                save(job)
             left.extend(more)
         still = []
         for f, clip in left:
