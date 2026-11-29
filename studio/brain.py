@@ -206,8 +206,16 @@ class ProviderUnavailable(RuntimeError):
 # A provider that cannot be reached at all is not asked again for a while. Without this, a dead endpoint costs every
 # question its own timeout, and a video with fifteen questions waits a quarter of an hour for nothing.
 _down_until = 0.0
+_down_run = 0          # how many connection failures in a row: one is a blip, two is a closed door
 _DOWN_WORDS = ("no route to host", "connection refused", "name resolution", "getaddrinfo", "nodename nor servname",
-               "connect timeout", "connection reset", "network is unreachable", "temporary failure in name")
+               "connect timeout", "connection reset", "network is unreachable", "temporary failure in name",
+               "no address associated", "name or service not known", "errno 113", "errno 111", "errno 104",
+               "errno 110", "errno -2", "errno -3", "errno -5")
+# A name that does not resolve will never resolve: that is a setting to fix, so it is treated as long-lived.
+_LOOKUP_WORDS = ("name resolution", "getaddrinfo", "nodename nor servname", "temporary failure in name",
+                 "no address associated", "name or service not known", "errno -2", "errno -3", "errno -5")
+BAD_ROUTE_SECONDS = 20      # a route that blinks: do not keep hammering it, but do not give up on it either
+BAD_NAME_SECONDS = 120      # a name that does not resolve: nothing to gain by asking again soon
 
 
 def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
@@ -216,7 +224,7 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
 
     `budget` caps how much the model may write back. Answers are short lists, so a model left without a
     limit writes pages nobody reads, and the video waits for every word of them."""
-    global _down_until
+    global _down_until, _down_run
     if not config.ai_ready():
         raise ProviderUnavailable("The AI is not set up on this server.")
     if time.time() < _down_until:
@@ -229,7 +237,7 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
                 out, sent, wrote = ai.call(model, prompt, schema or SCHEMA, timeout, budget)
                 usage.record(sent, wrote, purpose)
                 ai.clear_problem()
-                _down_until = 0.0
+                _down_until, _down_run = 0.0, 0
                 trace.event("ai", purpose=purpose, model=model, ms=int((time.time() - began) * 1000),
                             tokens=sent + wrote, budget=budget, chars=len(prompt or ""))
                 return out, model, sent + wrote
@@ -237,7 +245,15 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
                 last = e
                 low = str(e).lower()
                 if any(s in low for s in _DOWN_WORDS):
-                    _down_until = time.time() + 120      # one timeout is enough to know the door is shut
+                    # A route to the AI service can blink for a moment ([Errno 113] No route to host in 87 ms is a
+                    # real example) and the next try works. Giving up on the first blip used to silence the AI for
+                    # two minutes, which turned one bad packet into "clips were picked by loudness only".
+                    _down_run += 1
+                    if _down_run == 1:
+                        time.sleep(0.8)
+                        continue
+                    wait = BAD_NAME_SECONDS if any(s in low for s in _LOOKUP_WORDS) else BAD_ROUTE_SECONDS
+                    _down_until = time.time() + wait
                     break
                 if "HTTP 429" in str(e) or "HTTP 5" in str(e):
                     time.sleep(4 * (attempt + 1))
