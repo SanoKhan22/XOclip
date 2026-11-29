@@ -308,6 +308,24 @@ def _ensure_render_workers():
             threading.Thread(target=_render_worker, daemon=True, name=f"render-{i}").start()
 
 
+_fetchers: dict[str, "ThreadPoolExecutor"] = {}      # job id -> the thread downloading its video
+
+
+def _fetcher(job_id: str) -> "ThreadPoolExecutor":
+    """One background download per job, remembered so it can be stopped whatever happens to the job."""
+    ex = _fetchers.get(job_id)
+    if ex is None:
+        ex = ThreadPoolExecutor(1, thread_name_prefix="fetch")
+        _fetchers[job_id] = ex
+    return ex
+
+
+def _stop_fetcher(job_id: str):
+    ex = _fetchers.pop(job_id, None)
+    if ex is not None:
+        ex.shutdown(wait=False)
+
+
 def _submit_render(fn, user=None) -> concurrent.futures.Future:
     _ensure_render_workers()
     fut: concurrent.futures.Future = concurrent.futures.Future()
@@ -688,7 +706,7 @@ def _run_job(job):
         _set(job, stage="Getting the speech model (one time, about 480 MB)")
         fetch_model.ensure()
         _set(job, stage="Getting the audio")
-    fetch = ThreadPoolExecutor(1)
+    fetch = _fetcher(job["id"])
     video = None
     cached = None
     if resuming and src["type"] == "url" and job.get("duration"):
@@ -1036,6 +1054,7 @@ def _worker(quick_only=False):
                 creators.log(job["creator"], f"Video failed: {safe.friendly(e)[:200]}")
         finally:
             ctx._uid.reset(token)
+            _stop_fetcher(job["id"])      # a failed job must not leave its download thread behind
             if kind == "job":
                 _q.done()
 

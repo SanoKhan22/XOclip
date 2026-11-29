@@ -189,8 +189,15 @@ UPLOAD_PART_MB = max(5, int(env("XOCLIP_UPLOAD_PART_MB", "40")))
 _CPUS = os.cpu_count() or 4
 JOB_WORKERS = int(env("XOCLIP_JOB_WORKERS") or max(2, min(4, _CPUS // 3)))
 # Bounded global clip render pool and per-ffmpeg thread cap so concurrent users do not thrash CPU cores.
-RENDER_WORKERS = int(env("XOCLIP_RENDER_WORKERS") or (2 if _CPUS < 8 else min(6, max(2, _CPUS // 3))))
-FFMPEG_THREADS = int(env("XOCLIP_FFMPEG_THREADS") or max(2, _CPUS // max(1, RENDER_WORKERS)))
+# Measured: four clips encoded at once on 12 cores take the same total time as one at a time (66 s vs 74 s) but
+# each clip waits three times as long. Fewer slots with more threads each gives the same throughput with much
+# lower latency, and leaves CPU for transcribing and for the AI while clips render.
+RENDER_WORKERS = int(env("XOCLIP_RENDER_WORKERS") or max(2, min(4, _CPUS // 6)))
+FFMPEG_THREADS = int(env("XOCLIP_FFMPEG_THREADS") or max(2, min(8, _CPUS // max(1, RENDER_WORKERS))))
+# ffmpeg's -threads only caps decoding. Filters and the encoder use "as many as there are cores" unless told
+# otherwise, so one clip could quietly take over the whole machine (measured: 73 threads, 7.6 cores for a single
+# 720p render). This keeps one clip to its fair share of the machine.
+FFMPEG_FILTER_THREADS = int(env("XOCLIP_FFMPEG_FILTER_THREADS") or FFMPEG_THREADS)
 MAX_ACTIVE_JOBS_PER_USER = int(_limit("XOCLIP_MAX_JOBS_PER_USER", "5"))    # videos sent and worked on at once
 MAX_LIVE_TOTAL = int(env("XOCLIP_MAX_LIVE") or max(4, 2 * (os.cpu_count() or 4)))   # ceiling; real load decides below it
 MAX_LIVE_PER_USER = int(_limit("XOCLIP_MAX_LIVE_PER_USER"))     # streams one person records at once
