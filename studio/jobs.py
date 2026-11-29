@@ -315,6 +315,21 @@ def _submit_render(fn, user=None) -> concurrent.futures.Future:
     return fut
 
 
+def window(todo: list, n: int, submit, drain=False):
+    """Hands up to n items from todo to submit and says whether anything is left.
+
+    A video's clips are handed over a few at a time, not all at once: each clip takes minutes to make, so a video
+    with ten clips that filled every render slot would leave every other video waiting behind it for a long time."""
+    if drain:                       # out of time: report what was never submitted, so it is not left queued for ever
+        out = [(None, item[1] if isinstance(item, tuple) else item) for item in todo]
+        todo.clear()
+        return out
+    out = []
+    while todo and len(out) < n:
+        out.append(submit(todo.pop(0)))
+    return out, bool(todo)
+
+
 def running_now() -> int:
     return _q.running
 
@@ -426,7 +441,8 @@ def render_one(job, clip, words):
             clip["end"] = min(clip["end"], job["duration"])
         local = dict(clip, start=clip["start"] - off, end=clip["end"] - off, hook=roman.to_roman(clip.get("hook") or ""))
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
-        out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
+        out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"],
+                                 job["options"].get("quality"), job.get("fps"))
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         if not job.get("thumb") and clip.get("cover"):
             # no picture of the video itself (a recording whose stream picture could not be fetched): the first
@@ -474,18 +490,34 @@ def _caption_words(job, clip, words, off):
 
 
 CLIP_MINUTES = float(config.env("XOCLIP_CLIP_MINUTES", "15"))     # the longest one clip may take to make
+RENDER_WINDOW = max(1, int(config.env("XOCLIP_RENDER_WINDOW", "2")))   # how many of one video's clips may wait for a
+# slot at once: each clip takes minutes, so a long video that fills every slot leaves the other videos waiting.
 
 
-def _wait_for_clips(job, futures, began, workers):
+def _wait_for_clips(job, futures, began, workers, refill=None):
     """Wait for a video's clips, but not for ever. A clip that hangs (a download that stalls, an encoder that
     freezes) is marked as failed after CLIP_MINUTES and the video finishes with the clips that did work.
 
     A clip that has not started yet is never counted as one of those: it is only waiting for its turn in the
-    render queue, and killing it for that would throw away a clip nobody tried to make."""
+    render queue, and killing it for that would throw away a clip nobody tried to make.
+
+    refill hands in the video's next clips as slots come free, so a long video works through its clips a few at a
+    time instead of filling the whole queue and making every other video wait behind it."""
     left = list(futures)
     late = "This clip took too long and was stopped. Open it and press Save and re-make to try again."
     deadline = time.time() + CLIP_MINUTES * 60 * 3      # the whole set, so a long queue is not mistaken for a hang
-    while left:
+    waiting = bool(refill)
+    while left or waiting:
+        if refill:
+            if waiting and time.time() > deadline:
+                # the whole video has run out of time: the clips still waiting for a slot are stopped too, rather
+                # than sitting as "queued" for ever
+                waiting = False
+                for _, clip in refill(stop=True)[0]:
+                    clip.update(status="error", error=late)
+                    save(job)
+            more, waiting = refill()
+            left.extend(more)
         still = []
         for f, clip in left:
             if f.done():
@@ -503,7 +535,7 @@ def _wait_for_clips(job, futures, began, workers):
                 continue
             still.append((f, clip))
         left = still
-        if left:
+        if left or waiting:
             time.sleep(1)
 
 
@@ -650,7 +682,7 @@ def _run_job(job):
                 pass
     if cached:
         pieces, audio_file = False, cached
-        _set(job, source_path=str(cached), width=info["width"], height=info["height"])
+        _set(job, source_path=str(cached), width=info["width"], height=info["height"], fps=info.get("fps", 0))
     elif src["type"] == "url":
         meta = media.info(src["url"])
         if meta["kind"] != "video":
@@ -674,7 +706,8 @@ def _run_job(job):
         info = media.probe(audio_file)
         if info["duration"] > config.MAX_VIDEO_HOURS * 3600:
             raise RuntimeError(f"That video is longer than {config.MAX_VIDEO_HOURS:g} hours, which is the limit.")
-        _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"])
+        _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"],
+             fps=info.get("fps", 0))
         if not job.get("thumb") and media.save_thumb(d, video=audio_file):
             _set(job, thumb=True)
     wav = d / "audio.wav"
@@ -709,7 +742,7 @@ def _run_job(job):
                         notes.append(f"Whole-video download failed ({str(e2)[-80:]}), fetching clip parts instead")
                 if path:
                     info = media.probe(path)
-                    job.update(source_path=str(path), width=info["width"], height=info["height"])
+                    job.update(source_path=str(path), width=info["width"], height=info["height"], fps=info.get("fps", 0))
                 vstate["path"] = path
             return vstate["path"]
 
@@ -738,6 +771,7 @@ def _run_job(job):
     cpus = os.cpu_count() or 4
     render_workers = max(1, config.RENDER_WORKERS)
     futures = []
+    todo = []       # clips of this video not handed to the render queue yet: one video must not fill every slot
     step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
     blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
     words, tokens, model = [], 0, None
@@ -768,6 +802,14 @@ def _run_job(job):
         job["transcript_from"] = "youtube" if yt else "own"
         job["lang"] = yt[1] if yt else ""          # the language spoken, when YouTube says (decides the captions)
         trace.event("stage", note="transcript decided", source=job["transcript_from"], lang=job["lang"] or "unknown")
+    def put_next(n=RENDER_WINDOW, stop=False):
+        """Hands the next n of this video's clips to the render queue, returning (submitted, still_waiting)."""
+        def submit(item):
+            c, snap = item
+            return (_submit_render(lambda c=c, sn=snap: make(c, sn), user=job["user"]), c)
+        if stop:
+            return window(todo, 0, submit, drain=True), False
+        return window(todo, n, submit)
     if resuming:
         tokens, model = int((job.get("ai") or {}).get("tokens", 0)), (job.get("ai") or {}).get("model")
         if done_blocks < len(blocks):     # words past the last finished part are transcribed again
@@ -776,7 +818,8 @@ def _run_job(job):
         for c in job["clips"]:            # clips found before the restart that were not finished yet
             if c.get("status") not in ("done", "error"):
                 c["status"] = "queued"
-                futures.append((_submit_render(lambda c=c, snap=list(words): make(c, snap), user=job["user"]), c))
+                todo.append((c, list(words)))
+        futures.extend(put_next(RENDER_WINDOW)[0])
         save(job)
     # The transcript of the next part is written while the AI is still reading this one (the AI is a wait on the
     # network, the transcript is work on this machine), so neither waits for the other.
@@ -819,10 +862,11 @@ def _run_job(job):
         job["clips"].extend(queued)
         save(job)
         snapshot = list(words)
-        for c in queued:
-            futures.append((_submit_render(lambda c=c, snap=snapshot: make(c, snap), user=job["user"]), c))
+        todo.extend((c, snapshot) for c in queued)
+        futures.extend(put_next(RENDER_WINDOW)[0])
 
     modern = bool(job.get("selection_version"))
+
     for bi, (a, b) in enumerate(blocks):
         if bi < done_blocks:
             continue                      # transcribed and checked by the AI before the restart
@@ -908,7 +952,7 @@ def _run_job(job):
             queue_clips(selected, 0)
     if futures:
         _set(job, stage="Finishing the clips", progress=max(job["progress"], 0.92))
-    _wait_for_clips(job, futures, began, render_workers)
+    _wait_for_clips(job, futures, began, render_workers, refill=put_next)
     if exact:           # keep our own words for the clips in the saved transcript, so editing a clip later uses them
         for a_s, b_s, tw in exact.values():
             words = [w for w in words if not a_s <= w["s"] < b_s] + tw

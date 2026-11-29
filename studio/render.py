@@ -3,12 +3,27 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from . import config, reframe, roman, trace
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
+
+# The size the video is actually encoded at. Captions are written for a 1080x1920 frame and the caption engine scales
+# them onto whatever frame it is given, so a smaller frame is the same clip for about half the work: a 720p source
+# blown up to 1080x1920 has twice the pixels to encode and no more detail in them.
+OUT_SIZES = {1080: (1080, 1920), 720: (720, 1280), 480: (480, 854), 360: (360, 640)}
+
+
+def out_size(quality=None):
+    """The frame size a clip is encoded at for the quality chosen when the video was added."""
+    try:
+        quality = int(quality or 0)
+    except (TypeError, ValueError):
+        quality = 0
+    return OUT_SIZES.get(quality, OUT_SIZES[1080])
 
 # ASS colours are &HBBGGRR. `size` is the ASS font size (line height); _Font turns it into real pixels.
 STYLES = {
@@ -234,38 +249,47 @@ PIP_MARGIN = 26
 
 
 def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="top-right",
-            facecam_side="top", facecam_ratio=30, crop_plan=None):
+            facecam_side="top", facecam_ratio=30, crop_plan=None, out=None, rate=None):
+    # Every size written for the 1080x1920 frame above is scaled by k, so one frame size is encoded and the captions
+    # (drawn for 1080x1920) are scaled onto it by the caption engine.
+    ow, oh = out or (W, H)
+    k = oh / H
+    fps = f"fps={rate or config.OUT_FPS}"
     if layout == "smart" and crop_plan and crop_plan.get("crop_w"):
         cw, ch, x0 = crop_plan["crop_w"], crop_plan["crop_h"], crop_plan["x0"]
         cmd_part = "sendcmd=f='reframe.cmd'," if crop_plan.get("lines") else ""
-        return (f"[0:v]fps={config.OUT_FPS},{cmd_part}"
-                f"crop@c=w={cw}:h={ch}:x={x0}:y=0,scale={W}:{H},setsar=1[v0];")
+        return (f"[0:v]{fps},{cmd_part}"
+                f"crop@c=w={cw}:h={ch}:x={x0}:y=0,scale={ow}:{oh},setsar=1[v0];")
     if layout == "gameplay" and facecam and len(facecam) == 4:
         fx, fy, fw, fh = (int(v) for v in facecam)
+        pip_w = max(2, int(round(PIP_W * k)) // 2 * 2)
+        margin = int(round(PIP_MARGIN * k))
         if fw > 8 and fh > 8 and facecam_mode == "split":
-            face_h = max(2, min(H - 2, int(round(H * int(facecam_ratio) / 200)) * 2))
-            game_h = H - face_h
+            face_h = max(2, min(oh - 2, int(round(oh * int(facecam_ratio) / 200)) * 2))
+            game_h = oh - face_h
             stack = "[p][g]" if facecam_side == "top" else "[g][p]"
-            return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
-                    f"[base]scale={W}:{game_h}:force_original_aspect_ratio=increase,crop={W}:{game_h},setsar=1[g];"
-                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={W}:{face_h}:force_original_aspect_ratio=increase,"
-                    f"crop={W}:{face_h},setsar=1[p];"
+            return (f"[0:v]{fps},split=2[base][fc];"
+                    f"[base]scale={ow}:{game_h}:force_original_aspect_ratio=increase,crop={ow}:{game_h},setsar=1[g];"
+                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={ow}:{face_h}:force_original_aspect_ratio=increase,"
+                    f"crop={ow}:{face_h},setsar=1[p];"
                     f"{stack}vstack=inputs=2,setsar=1[v0];")
         if fw > 8 and fh > 8:
             # The gameplay stays full-screen while the facecam sits in the chosen corner.
-            pip_h = max(2, int(round(PIP_W * fh / fw)))
-            x = PIP_MARGIN if facecam_corner.endswith("left") else W - PIP_W - PIP_MARGIN
-            y = PIP_MARGIN if facecam_corner.startswith("top") else H - pip_h - PIP_MARGIN
-            return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
-                    f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
-                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
+            pip_h = max(2, int(round(pip_w * fh / fw)))
+            x = margin if facecam_corner.endswith("left") else ow - pip_w - margin
+            y = margin if facecam_corner.startswith("top") else oh - pip_h - margin
+            return (f"[0:v]{fps},split=2[base][fc];"
+                    f"[base]scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},setsar=1[b];"
+                    f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={pip_w}:{pip_h},setsar=1[p];"
                     f"[b][p]overlay={x}:{y}[v0];")
     if layout in ("crop", "smart") or (layout == "gameplay" and not facecam):
-        return f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v0];"
-    return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
-            f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=6:2,"
-            f"scale={W}:{H},eq=brightness=-0.14:saturation=1.15[bg];"
-            f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg];"
+        return f"[0:v]{fps},scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},setsar=1[v0];"
+    bg_w, bg_h = max(2, int(round(270 * k)) // 2 * 2), max(2, int(round(480 * k)) // 2 * 2)
+    fg = max(2, min(oh, int(round(fg_h * k)) // 2 * 2))
+    return (f"[0:v]{fps},split=2[a][b];"
+            f"[a]scale={bg_w}:{bg_h}:force_original_aspect_ratio=increase,crop={bg_w}:{bg_h},boxblur=6:2,"
+            f"scale={ow}:{oh},eq=brightness=-0.14:saturation=1.15[bg];"
+            f"[b]scale={ow}:{fg}:force_original_aspect_ratio=increase,crop={ow}:{fg}[fg];"
             f"[bg][fg]overlay=0:(H-h)/2,setsar=1[v0];")
 
 
@@ -296,9 +320,17 @@ _qsv_ok = None
 RENDER_SECONDS = 600      # one clip's video encode; far beyond normal, so a frozen encoder is stopped, not waited on
 
 
-def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, src_w: int, src_h: int) -> dict:
+def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, src_w: int, src_h: int,
+                quality=None, src_fps=None) -> dict:
     """Writes <name>.mp4, <name>.jpg and <name>.ass into out_dir. Returns file names."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    frame = out_size(quality)
+    # Never make frames the source does not have: a 24 fps video does not become smoother by being stored at 30, it
+    # only costs a quarter more encoding time. Slower videos are kept at 24 so the captions still pop smoothly.
+    try:
+        rate = min(config.OUT_FPS, max(24, int(round(float(src_fps or 0)))))
+    except (TypeError, ValueError):
+        rate = config.OUT_FPS
     start, end = clip["start"], clip["end"]
     layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, clip.get("layout", "blur"))
     face = clip.get("facecam")
@@ -326,14 +358,15 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     try:
         return _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, face=face,
                           facecam_mode=facecam_mode, facecam_corner=facecam_corner,
-                          facecam_side=facecam_side, facecam_ratio=facecam_ratio, crop_plan=crop_plan)
+                          facecam_side=facecam_side, facecam_ratio=facecam_ratio, crop_plan=crop_plan,
+                          out=frame, rate=rate)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None,
                facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30,
-               crop_plan=None) -> dict:
+               crop_plan=None, out=None, rate=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     if crop_plan and crop_plan.get("lines"):
@@ -341,7 +374,8 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     (work / "f").mkdir()
     for f in config.FONTS_DIR.glob("*.ttf"):
         shutil.copyfile(f, work / "f" / f.name)
-    fc = (_filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, crop_plan)
+    fc = (_filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, crop_plan,
+                  out=out, rate=rate)
           + f"[v0]ass={name}.ass:fontsdir=f[v]")
     base = ["ffmpeg", "-y", "-v", "error", "-threads", str(config.FFMPEG_THREADS),
             "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
@@ -359,6 +393,7 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         took = int((time.time() - began) * 1000)
         trace.event("encode", clip=name, encoder=label, ok=p.returncode == 0, ms=took,
                     layout=layout, smart=bool(crop_plan), seconds=round(end - start, 1),
+                    frame=f"{(out or (W, H))[0]}x{(out or (W, H))[1]}", fps=rate or config.OUT_FPS,
                     threads=config.FFMPEG_THREADS, error=(p.stderr[-160:] if p.returncode else None))
         if p.returncode == 0:
             if label == "qsv":
