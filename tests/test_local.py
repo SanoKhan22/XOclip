@@ -27,7 +27,15 @@ def check(name, got, want=True):
 
 
 # ---- no sign-in anywhere
-check("the dashboard opens with no sign-in", c.get("/app").status_code, 200)
+dashboard = c.get("/app")
+check("the dashboard opens with no sign-in", dashboard.status_code, 200)
+for asset, media_type in (("dashboard.css", "text/css"), ("dashboard.js", "text/javascript")):
+    path = f"/assets/{asset}"
+    check(f"the dashboard links to {asset}", path in dashboard.text, True)
+    response = c.get(path)
+    check(f"{asset} is served with the expected type", (response.status_code, response.headers.get("content-type", "").split(";")[0]), (200, media_type))
+    check(f"{asset} is revalidated after an update", response.headers.get("cache-control"), "public, no-cache")
+check("dashboard HTML is only served through its page route", c.get("/assets/index.html").status_code, 404)
 check("the front page goes straight to the dashboard", (c.get("/").status_code, c.get("/").headers.get("location")), (303, "/app"))
 check("the sign-in page goes to the dashboard", (c.get("/login").status_code, c.get("/signup").status_code, c.get("/reset").status_code), (303, 303, 303))
 st = c.get("/api/status").json()

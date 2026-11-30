@@ -4,6 +4,15 @@ Use **XOclip** for the product name in UI, docs, and prompts. Use `xoclip` for m
 
 A short map for contributors and AI coding assistants.
 
+## Product and repository decisions
+
+Use [docs/PRD.md](docs/PRD.md) for product requirements and component boundaries. Track the current phase and
+upcoming work in [docs/PROGRESS.md](docs/PROGRESS.md). When a decision changes, check the effect on creators,
+code, data, and cost. Update the PRD and record the dated reason in the progress log.
+
+Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
+and describe any effect on deployment, upgrades, or rollback.
+
 ## Installing or updating XOclip for someone
 
 **Before installing, ask the person where to put it**, and suggest a short, permanent folder: `C:\xoclip` on
@@ -37,14 +46,16 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/ai.py` | The only code that talks to an AI service, and the AI settings saved from the dashboard (`ai.json` in the data folder) |
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
 | `studio/usage.py` | The record of AI calls and tokens shown on the AI usage page |
-| `studio/jobs.py` | The video pipeline and the fair queue |
+| `studio/jobs.py` | The video job pipeline |
+| `studio/job_queue.py` | The local fair queue and admission policy |
 | `studio/live.py` | Live recording and clipping |
 | `studio/transcribe.py`, `studio/asr_worker.py` | Speech to text, here or on a second machine |
 | `studio/render.py` | Cutting, layouts and captions (ffmpeg and Pillow) |
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py`, `studio/admin.py` | Sign-in, deleting things, the admin dashboard |
 | `studio/db.py` | Database tables (SQLAlchemy core; SQLite or PostgreSQL) |
-| `web/index.html` | The whole signed-in app, one file, no build step |
+| `web/index.html` | The signed-in dashboard shell |
+| `web/dashboard.css`, `web/dashboard.js` | Dashboard styles and behavior, with no build step |
 
 ## Rules worth knowing
 
