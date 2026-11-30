@@ -163,5 +163,7 @@ def delete_account(uid: str) -> dict:
     from . import posting
     posting.forget(uid)                            # scheduled posts must not outlive the account that owns them
     usage.forget(uid)
+    from . import transcripts
+    transcripts.forget(uid)                        # the words heard for this account's videos go with it
     shutil.rmtree(config.user_dir(uid), ignore_errors=True)
     return {"ok": True}

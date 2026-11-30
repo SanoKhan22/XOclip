@@ -57,6 +57,7 @@ def main() -> int:
                 ("Hindi and Urdu captions in Roman letters", ["tests/test_roman.py"]),
                 ("turning captions off and back on", ["tests/test_captions.py"]),
                 ("recorded engine entry point", ["tests/test_recorded_engine.py"]),
+                ("reusing the words of a video", ["tests/test_transcript_cache.py"]),
                 ("connecting YouTube, Instagram, Facebook and TikTok", ["tests/test_connect.py"]),
                 ("the new-version notice", ["tests/test_updates.py"]),
                 ("no limits by default", ["tests/test_limits.py"]),
