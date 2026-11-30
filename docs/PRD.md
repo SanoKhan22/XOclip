@@ -34,7 +34,7 @@ Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the 
 | Step | Build | Verify before advancing |
 |---|---|---|
 | 0.1 Engine entry point | Move "run a recorded video" out of the local scheduler. Pass the job, creator's game when known, progress and checkpoint functions, and clip-ready callback. Keep queueing, local notifications, and publishing callbacks in the local adapter. | The local worker uses the entry point. A caller can run a prepared upload with its own checkpoint callback and receive the finished clip. The existing regression suite stays green. |
-| 0.2 Transcript reuse | Cache local-model word timestamps by workspace, source content SHA-256, and transcription settings and model version. Define the cache's lifetime and eviction path. | Reprocessing matching input reuses words, changes to source or model miss, and an interrupted write can be retried. Verify workspace isolation. |
+| 0.2 Transcript reuse | Cache word timestamps per owner by audio-block hash and recognizer fingerprint. Define the cache's lifetime and eviction path. | Reprocessing the same audio block reuses words, changes to audio or model miss, and an interrupted write can be retried. Verify owner isolation. |
 | 0.3 Clip overlap | Reject redundant candidates using timestamp intersection divided by the length of the shorter clip. Keep the strongest-ranked candidate when the ratio exceeds 0.35. | Test equal bounds, nested clips, exactly 0.35, just above it, and separate moments. Check real examples so similar timestamps still yield the most useful cut. |
 | 0.4 Source captions | Detect a recurring burned-in caption band from sampled source frames. Use it to adjust generated caption positions when confidence is high. | Verify captioned and clean sources plus gameplay and lower-thirds. Keep the default placement for uncertain detections. |
 | 1.1 Hosted job contract | Add a FastAPI entry point, Supabase sign-in and workspace checks, private R2 upload sessions, and PostgreSQL job state. Add idempotent submission and server-side quota checks. | Pause for interrupted uploads and resume, reject cross-workspace access, and prove that retrying admission creates one job. |
@@ -66,4 +66,5 @@ On an absent, invalid, or unreadable entry, transcribe the block and continue. K
 bounded size and expiry. Check that dropping cached data preserves saved job transcripts, and that account
 deletion clears the account’s cache.
 
-Use the [progress log](PROGRESS.md) to track work and the reasons behind decisions.
+Use the [progress log](PROGRESS.md) to track work and the reasons behind decisions. See the [execution guide](EXECUTION.md)
+for task steps and operational checks.

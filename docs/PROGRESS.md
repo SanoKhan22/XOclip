@@ -1,6 +1,7 @@
 # XOclip build progress
 
-See the [PRD](PRD.md) for current requirements and component boundaries.
+See the [PRD](PRD.md) for requirements and component boundaries, and the [execution guide](EXECUTION.md) for task
+steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
@@ -20,6 +21,7 @@ See the [PRD](PRD.md) for current requirements and component boundaries.
 - [x] Added the GitHub Actions workflow. The full regression suite passed locally in Docker before and after the split.
 - [x] Extracted the recorded engine entry point and documented its state and callbacks. Verified the direct engine call and the local upload-to-download workflow with real speech recognition and FFmpeg. The full Docker regression suite passed before and after the change.
 - [x] Kept the words of each part of a video so the same part is not listened to twice. The entry is found by the sound itself and the speech model, never by a file name, and each person's entries stay in their own folder. The cache is disposable, bounded by size and age, and removed with the account.
+- [x] Fixed the transcript-cache read follow-ups reproduced at `550970f`. Expired entries and JSON in the wrong shape fall back to transcription. Both regressions failed before the fix. In isolated Docker with Python 3.11, `python tests/test_transcript_cache.py` passed all 11 checks and `python tests/run.py` passed before and after the change. [Acceptance checks](EXECUTION.md#02--verify-transcript-cache-failure-paths)
 
 ## Decision Log
 

@@ -67,14 +67,34 @@ def run(directory):
         # A damaged or half-written entry is a miss, not a failure.
         name = transcripts.key(audio)
         path = transcripts.folder("owner-one") / f"{name}.json"
+        config.TRANSCRIPT_CACHE_DAYS = 1
+        os.utime(path, (0, 0))
+        before = len(calls)
+        with ctx.as_user("owner-one"):
+            recovered = transcripts.words(audio)
+        assert recovered == expected and len(calls) == before + 1, "an expired entry is a cache miss on read"
+        config.TRANSCRIPT_CACHE_DAYS = 0
+        os.utime(path, (0, 0))
+        assert transcripts.load("owner-one", name) == expected, "zero days disables expiry"
+        config.TRANSCRIPT_CACHE_DAYS = 30
+        print("PASS an expired entry is heard again on read when expiry is enabled")
+
+        before = len(calls)
         path.write_text("{not json", encoding="utf-8")
         assert transcripts.load("owner-one", name) is None
         path.write_text(json.dumps({"v": transcripts.FORMAT, "words": [{"w": "x"}]}), encoding="utf-8")
         assert transcripts.load("owner-one", name) is None
         with ctx.as_user("owner-one"):
             transcripts.words(audio)
-        assert len(calls) == 4, "a damaged entry was heard again"
+        assert len(calls) == before + 1, "a damaged entry was heard again"
         print("PASS a damaged entry is heard again instead of breaking the job")
+
+        path.write_text("[]", encoding="utf-8")
+        before = len(calls)
+        with ctx.as_user("owner-one"):
+            recovered = transcripts.words(audio)
+        assert recovered == expected and len(calls) == before + 1, "a JSON array is a cache miss"
+        print("PASS a JSON array is heard again instead of breaking the job")
 
         # Turning the cache off goes straight to the model and keeps nothing new.
         config.TRANSCRIPT_CACHE = False

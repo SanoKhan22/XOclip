@@ -60,12 +60,18 @@ def load(uid: str, name: str) -> list | None:
     if not config.TRANSCRIPT_CACHE or not uid:
         return None
     path = folder(uid) / f"{name}.json"
+    expiry = config.TRANSCRIPT_CACHE_DAYS * 86400
     try:
-        got = json.loads(path.read_text(encoding="utf-8"))
+        with path.open(encoding="utf-8") as entry:
+            if expiry > 0 and time.time() - os.fstat(entry.fileno()).st_mtime > expiry:
+                return None
+            got = json.load(entry)
     except (OSError, ValueError):
         return None
+    if not isinstance(got, dict) or got.get("v") != FORMAT:
+        return None
     words = got.get("words")
-    if got.get("v") != FORMAT or not isinstance(words, list) or not words:
+    if not isinstance(words, list) or not words:
         return None
     for w in words:
         # The shape the rest of XOclip expects. A partial or edited file is not trusted.
