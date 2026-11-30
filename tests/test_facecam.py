@@ -66,13 +66,13 @@ try:
           facecam.detect(os.path.join(work, "nope.mp4")), None)
 
     # ---- the job hands the webcam on to the render
-    from studio import jobs
+    from studio import jobs, recorded
     job = {"source_path": cam}
-    box = jobs._facecam(job)
+    box = recorded._facecam(job)
     check("the job finds the webcam for its clips", bool(box), True)
     check("the job keeps it on the job", "facecam" in job, True)
     check("the box is the right size", abs(box[2] - 300) <= 1 and abs(box[3] - 170) <= 1, True)
-    check("a job with no video finds no webcam", jobs._facecam({"source_path": os.path.join(work, "nope.mp4")}), None)
+    check("a job with no video finds no webcam", recorded._facecam({"source_path": os.path.join(work, "nope.mp4")}), None)
 
     # ---- a webcam that is square and runs along one edge, not into a corner
     sq = make("cam_sq.mp4", "color=c=0xC08050:size=360x355:rate=25", where="920:165")
