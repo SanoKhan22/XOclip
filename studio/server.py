@@ -490,9 +490,16 @@ def brand(name: str):
 
 @app.get("/assets/{name}")
 def asset(name: str):
-    if not re.fullmatch(r"[\w\-]+\.js", name) or not (WEB / name).is_file():
+    if name != "dashboard.css" and not re.fullmatch(r"[\w\-]+\.js", name):
         raise HTTPException(404)
-    return FileResponse(WEB / name, media_type="text/javascript", headers={"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"})
+    path = WEB / name
+    if not path.is_file():
+        raise HTTPException(404)
+    media_type = "text/css" if name == "dashboard.css" else "text/javascript"
+    cache = "public, max-age=86400, stale-while-revalidate=604800"
+    if name in ("dashboard.css", "dashboard.js"):
+        cache = "public, no-cache"
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": cache})
 
 
 @app.get("/favicon.ico")

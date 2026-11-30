@@ -7,6 +7,11 @@ Paste a YouTube, Twitch or Kick link (or upload a file) and XOclip finds the mom
 9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
 creator's live stream and clip the highlights while the stream is still running.
 
+## Project direction
+
+See the [product requirements](docs/PRD.md) for the hosted pilot and component layout, and [build progress](docs/PROGRESS.md)
+for the current phase. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to work on the repository.
+
 ## What it does
 
 - **Clips from any video.** Transcribes the audio, asks an AI which moments would hold a stranger's attention, and
