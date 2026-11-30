@@ -25,4 +25,4 @@ The first version worth calling a version.
 - Accounts, sessions, encrypted platform tokens, four posting targets, job/card UI, per-job trace log.
 
 **Docs**
-- `docs/PRODUCT-PLAN.md`, `docs/REPO-FORENSICS.md`, `docs/LEARN-CLIP-PIPELINES.md`, `docs/PIPELINE-COMPARISON.md`.
+- Published the original [product plan, competitor research, and pipeline comparisons](docs/archive/README.md).
