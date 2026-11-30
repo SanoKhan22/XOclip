@@ -958,6 +958,16 @@ def _run_job(job):
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
         job["done_blocks"] = bi + 1       # a restart from here on carries on with the next part
         save(job)
+    # A video from a file, or a site that does not say what language it is in, leaves the language unknown, and an
+    # unknown language is treated as English: its captions are never translated. The words themselves say which
+    # script they are in, and a script that has to be translated is exactly what this question is about. It is read
+    # here, on the first words written, because every clip queued below is captioned with this answer.
+    if not (job.get("lang") or "").strip() and words and job.get("transcript_from") != "youtube":
+        guessed = roman.script_language(words)
+        if guessed and brain.needs_translation(guessed):
+            job["lang"] = guessed
+            trace.event("stage", note="language read from the transcript", lang=guessed)
+            save(job)
     if modern and not job["clips"]:
         if not words:
             notes.append("No speech found.")
