@@ -124,6 +124,12 @@ FONTS_DIR = DATA_DIR / "fonts"          # caption fonts, copied from studio/font
 # YouTube already has a word-by-word transcript of most videos. With this on, that is what the AI reads to find the
 # clips (seconds instead of transcribing hours), and our own model is run only on the clips themselves.
 YT_TRANSCRIPT = env("XOCLIP_YT_TRANSCRIPT", "1") != "0"
+# The words of each part of a video are kept after they are heard, so making clips from the same video again (or a
+# video a creator uploads twice) skips the slowest step. The cache is disposable: if an entry goes missing the words
+# are simply heard again. It is kept per person, and thrown away with the account.
+TRANSCRIPT_CACHE = env("XOCLIP_TRANSCRIPT_CACHE", "1") != "0"
+TRANSCRIPT_CACHE_MB = int(env("XOCLIP_TRANSCRIPT_CACHE_MB") or "512")     # per person; the oldest entries go first
+TRANSCRIPT_CACHE_DAYS = float(env("XOCLIP_TRANSCRIPT_CACHE_DAYS") or "30")  # 0 keeps entries until space runs out
 # the compact model for processors; a machine with a graphics card sets XOCLIP_ASR_MODEL to the full-precision one
 ASR_MODEL_NAME = env("XOCLIP_ASR_MODEL", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
 ASR_MODEL_DIR = MODELS_DIR / ASR_MODEL_NAME

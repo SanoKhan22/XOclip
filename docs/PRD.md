@@ -60,9 +60,10 @@ after the engine regression checks are repeatable.
 ### Transcript cache acceptance
 
 Start with local speech recognition on uploaded files. Store word timestamps under the owner’s data directory.
-Key each block with the SHA-256 of the source contents, its source range, and a fingerprint of the recognition
-model and transcript format. Write complete entries atomically. On an absent, invalid, or unreadable entry,
-transcribe the block and continue. Keep the cache disposable with a bounded size and expiry. Check that dropping
-cached data preserves saved job transcripts, and that account deletion clears the account’s cache.
+Key each block with a hash of that block’s audio and a fingerprint of the recognition model, so a different
+video, a trimmed part, or a changed model can never be handed the wrong words. Write complete entries atomically.
+On an absent, invalid, or unreadable entry, transcribe the block and continue. Keep the cache disposable with a
+bounded size and expiry. Check that dropping cached data preserves saved job transcripts, and that account
+deletion clears the account’s cache.
 
 Use the [progress log](PROGRESS.md) to track work and the reasons behind decisions.
