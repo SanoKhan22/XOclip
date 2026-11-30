@@ -46,7 +46,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/ai.py` | The only code that talks to an AI service, and the AI settings saved from the dashboard (`ai.json` in the data folder) |
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
 | `studio/usage.py` | The record of AI calls and tokens shown on the AI usage page |
-| `studio/jobs.py` | The video job pipeline |
+| `studio/jobs.py` | Local job storage, scheduling, and notifications |
+| `studio/recorded.py` | The recorded-video engine and shared clip rendering |
 | `studio/job_queue.py` | The local fair queue and admission policy |
 | `studio/live.py` | Live recording and clipping |
 | `studio/transcribe.py`, `studio/asr_worker.py` | Speech to text, here or on a second machine |

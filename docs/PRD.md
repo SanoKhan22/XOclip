@@ -29,6 +29,40 @@ Add separate build and staging checks as each hosted component becomes runnable.
 
 ## Engineering sequence
 
-Start from the known initial release recorded in the [progress log](PROGRESS.md). Separate the current code by responsibility while keeping its behavior stable. Move the job execution boundary into an engine interface before wiring the first hosted worker. Design for measurable recovery and concurrency before promising throughput at high load. Keep the engine MIT-licensed and record the licensing scope of new hosted modules.
+Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the initial release runnable as a reference. Separate code by responsibility in small changes and verify each change on the branch before starting the next one. Use a short-lived branch when a change spans several independent components or needs separate review. Keep the engine MIT-licensed and record the licensing scope of new hosted modules.
+
+| Step | Build | Verify before advancing |
+|---|---|---|
+| 0.1 Engine entry point | Move "run a recorded video" out of the local scheduler. Pass the job, creator's game when known, progress and checkpoint functions, and clip-ready callback. Keep queueing, local notifications, and publishing callbacks in the local adapter. | The local worker uses the entry point. A caller can run a prepared upload with its own checkpoint callback and receive the finished clip. The existing regression suite stays green. |
+| 0.2 Transcript reuse | Cache local-model word timestamps by workspace, source content SHA-256, and transcription settings and model version. Define the cache's lifetime and eviction path. | Reprocessing matching input reuses words, changes to source or model miss, and an interrupted write can be retried. Verify workspace isolation. |
+| 0.3 Clip overlap | Reject redundant candidates using timestamp intersection divided by the length of the shorter clip. Keep the strongest-ranked candidate when the ratio exceeds 0.35. | Test equal bounds, nested clips, exactly 0.35, just above it, and separate moments. Check real examples so similar timestamps still yield the most useful cut. |
+| 0.4 Source captions | Detect a recurring burned-in caption band from sampled source frames. Use it to adjust generated caption positions when confidence is high. | Verify captioned and clean sources plus gameplay and lower-thirds. Keep the default placement for uncertain detections. |
+| 1.1 Hosted job contract | Add a FastAPI entry point, Supabase sign-in and workspace checks, private R2 upload sessions, and PostgreSQL job state. Add idempotent submission and server-side quota checks. | Pause for interrupted uploads and resume, reject cross-workspace access, and prove that retrying admission creates one job. |
+| 1.2 Worker and delivery | Stage the authorized source into a Modal worker, claim a job with a lease, call the shared engine, and publish playable artifacts and progress. | Kill a worker mid-job. A replacement claims it, stale attempts cannot publish results, and exactly one result is visible to the creator. |
+| 1.3 Web and staging | Build the Next.js sign-in, upload, status, playback, download, and minimum admin views. Wire separate CI build checks and one staging smoke test. | A creator can reach one playable clip in a fresh session. An operator can find a failed job and pause admission. Measure first-playable time and compute cost. |
+| 2. Private pilot | Invite 5–10 creators with usage limits, expiry, and explicit operator spending controls. | Review successful downloads, repeat submissions, misses, failure rates, and cost by source length. Use feedback to order editor, live, and billing work. |
+| 3. Paid and expanded use | Introduce the verified credit ledger and paid plans. Add requested editing, live, publishing, or integration features in separate releases. | Verify payment replay, refunds, restore, and sustained concurrency before increasing capacity or making speed promises. |
+
+Keep Postgres migrations and API compatibility part of each hosted change. Record the checks run and revise the rollout or rollback plan when a change affects data or deployment.
+
+### Recorded engine contract
+
+`studio.recorded.run()` accepts prepared job state with `dir`, `source`, normalized `options`, `title`, `uploader`, and
+`creator`, which can be empty. It uses a writable scratch directory with a `clips/` subdirectory. Resume state and
+the existing transcript checkpoint stay in that directory for the local runner. The caller establishes the job
+owner's context and supplies state update, checkpoint, log, and clip-ready callbacks. Callbacks can run on engine
+threads. The engine writes the transcript and clip artifacts, and the caller decides how to store or deliver them.
+
+The local runner still owns admission, job records, notifications, and posting. The hosted worker will supply
+its own checks for a current lease and its own artifact storage before exposing clips. Add the hosted adapter
+after the engine regression checks are repeatable.
+
+### Transcript cache acceptance
+
+Start with local speech recognition on uploaded files. Store word timestamps under the owner’s data directory.
+Key each block with the SHA-256 of the source contents, its source range, and a fingerprint of the recognition
+model and transcript format. Write complete entries atomically. On an absent, invalid, or unreadable entry,
+transcribe the block and continue. Keep the cache disposable with a bounded size and expiry. Check that dropping
+cached data preserves saved job transcripts, and that account deletion clears the account’s cache.
 
 Use the [progress log](PROGRESS.md) to track work and the reasons behind decisions.

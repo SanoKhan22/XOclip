@@ -4,7 +4,7 @@ import os, re, sys, tempfile, threading, time
 os.environ["XOCLIP_DATA"] = tempfile.mkdtemp(prefix="pc-stuck-"); os.environ["DATABASE_URL"] = ""; os.environ["XOCLIP_CLIP_MINUTES"] = "0.03"
 sys.path.insert(0, ".")
 from concurrent.futures import ThreadPoolExecutor
-from studio import brain, jobs, render, roman
+from studio import brain, recorded, render, roman
 fails = []
 def check(n, got, want=True):
     ok = want(got) if callable(want) else got == want
@@ -62,7 +62,6 @@ check("a Hindi video's captions get it", "Hinglish" in seen[-1], True)
 
 # ---- one clip that hangs
 job = {"id": "job-12345678", "dir": os.environ["XOCLIP_DATA"], "creator": None, "user": "u_test01", "clips": []}
-jobs.save = lambda j: None
 clips = [{"id": f"clip0{i}", "status": "rendering", "title": f"Clip {i}"} for i in range(1, 5)]
 began, release = {}, threading.Event()
 def make(clip):
@@ -73,7 +72,7 @@ def make(clip):
 pool = ThreadPoolExecutor(2)
 futures = [(pool.submit(make, c), c) for c in clips]
 t0 = time.time()
-jobs._wait_for_clips(job, futures, began, 2)
+recorded._wait_for_clips(job, futures, began, 2, checkpoint=lambda job: None, log=lambda message: None)
 took = time.time() - t0
 check("the video stops waiting for a clip that hangs", took < 10)
 check("the hung clip is marked as failed, with what to do", (clips[1]["status"], "re-make" in clips[1].get("error", "")), ("error", True))
