@@ -1,9 +1,5 @@
 # XOclip product and technical plan
 
-> Archived reference. Current requirements and architecture are in the [XOclip PRD](../PRD.md).
-
-Follow the [private pilot plan](PILOT-PLAN.md) for the launch scope, build order, and hosting choices. Use the detailed designs below when expanding beyond the pilot.
-
 XOclip should help creators turn a long video or live stream into short clips they would actually post. Start by measuring which moments the clipping engine finds, how much editing they need, how long they take, and what they cost. Use those results to decide what to improve before opening the hosted service to more people.
 
 Start with solo creators and streamers. Keep the local, open-source edition usable while building a hosted edition with accounts, a free allowance, paid credits, and eventually teams. Test the full workflow locally first and then with a small group online.
@@ -19,7 +15,7 @@ Start with solo creators and streamers. Keep the local, open-source edition usab
 | Creators and publishing | Creator profiles and live status, clip collections, connected social accounts, and a posting queue | Browse creator history, filter and clip from it, calendar and goals, and platform analytics |
 | Infrastructure | FastAPI, SQLAlchemy with SQLite or PostgreSQL, local files and in-process queues, optional remote speech recognition, temporary R2 staging for publishing, and local traces | Durable task claims and progress, shared media storage, credit accounting, and independent worker scaling |
 
-The current gameplay split places the facecam and gameplay in separate panels. Multi-speaker split needs speaker detection, tracking, and new layouts. The existing AI usage screen reports provider calls and tokens. A credit ledger will track what the creator was quoted, debited, or refunded. [Recorded selection](../../studio/selection/recorded.py) · [Live sessions](../../studio/live/session.py) · [Renderer](../../studio/render.py) · [Posting](../../studio/posting.py) · [Database](../../studio/db.py)
+The current gameplay split places the facecam and gameplay in separate panels. Multi-speaker split needs speaker detection, tracking, and new layouts. The existing AI usage screen reports provider calls and tokens. A credit ledger will track what the creator was quoted, debited, or refunded. [Recorded selection](../studio/selection/recorded.py) · [Live sessions](../studio/live/session.py) · [Renderer](../studio/render.py) · [Posting](../studio/posting.py) · [Database](../studio/db.py)
 
 ## Competitor benchmarks
 
@@ -55,9 +51,14 @@ Define examples for high and low scores. Store the scorer version and available 
 
 Validate rankings against human editors first. After release, evaluate consenting creators' outcomes where platform terms permit it. Compare watch time and completion within platform and duration groups, accounting for account reach and distribution. Hold out entire creators and time periods when testing learned weights. Keep observed performance separate from the recommendation presented before publication.
 
-### Evaluating clip quality
+### First engineering milestone
 
-Before inviting creators, smoke-test a few permissioned inputs and exercise retries, playback and workspace isolation. After launch, use creator feedback to choose additional test cases and build a benchmark for recall, boundary accuracy, caption errors, and time to first playable clip. Include four-hour sources before advertising support at that length. [Pilot launch gates](PILOT-PLAN.md#launch-scope-and-build-order)
+Build a small, versioned benchmark with footage the team has permission to process. Start with 12 sources across 5-minute, 15-minute, hour-long, and four-hour inputs. Include podcasts, gaming, multiple languages, and low-speech footage. Have two reviewers independently mark worthwhile moments, ideal boundaries, and which generated clips they would publish. Reserve a set of sources for comparison.
+
+- Measure recall of high-priority moments across the source, precision in the top five suggestions, boundary error, caption errors, crop failures, and editing effort. Match each prediction to at most one labeled moment using a declared overlap rule.
+- Record time to the first playable clip and to batch completion. Break out admission delay, transfer, speech recognition, selection, framing, and render. Record billed compute, provider tokens, peak RAM, scratch usage, storage, and transfer.
+- Set initial pilot targets of 80% recall of high-priority moments and 70% of top suggestions judged publishable with light edits. Aim for a first playable clip within 5 minutes at p95 for admitted 15-minute sources at 720p, including ingest, and 95% successful completion for supported jobs. Report by content type and duration. Validate p95 on a larger pilot sample.
+- Run the same corpus on current XOclip, competitors where accessible, and each candidate change. Profile first, then prioritize the stage with the highest time or cost per usable clip. Exercise variable frame rate, missing audio, interruption, source expiry, duplicate submissions, and worker restart.
 
 ## Live clipping
 
@@ -78,9 +79,34 @@ Track the observed stream clock, captured media time, and transcript progress. P
 
 **Creators.** Add paginated video history with titles, thumbnails, publish dates, duration, and size when reliably available. Filter by date, duration, video or stream type, and known file size. A Clip action applies the creator's recipe and opens the estimate or starts work if the creator has authorized that preset and budget. Use official metadata APIs where available. Verify the supported media path and platform permissions before exposing hosted link ingestion. YouTube's API policies restrict downloading or modifying audiovisual content. Start the hosted pilot with creator uploads and authorized originals. [YouTube playlist listing](https://developers.google.com/youtube/v3/docs/playlistItems/list) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) · [Twitch VOD metadata](https://dev.twitch.tv/docs/api/reference/videos)
 
-## Hosted stack
+## Recommended stack
 
-The private pilot uses one Next.js frontend, FastAPI, Supabase Auth and PostgreSQL, private Cloudflare R2, and Modal CPU workers. Use the same web build for local installs after it covers the existing local workflows. Local mode can use SQLite and local files. The pilot plan owns provider configuration, pricing and rollout order. [Private pilot plan](PILOT-PLAN.md#day-one-stack)
+| Layer | Choice |
+|---|---|
+| Local app | Keep Python, FastAPI, plain HTML/CSS/JS, SQLite, and the existing visual palette. Design onboarding around creating, reviewing, and exporting one clip from a sample or upload. Use a focused design and accessibility review when building onboarding and the editor. |
+| Hosted app | Start with the existing Docker app behind Caddy on one Linux EC2 instance and managed PostgreSQL on RDS. Keep SQLAlchemy Core and add Alembic migrations. Use typed request and response schemas for OpenAPI. Move the API to ECS and a load balancer when demand or deployment availability warrants it. |
+| Scheduling | Keep the current local queue. Add durable PostgreSQL task claims, leases, heartbeats, and bounded retries for hosted jobs. Start with a separate CPU worker on the pilot host. At higher demand, run warm workers and live recorders on ECS on EC2, and test AWS Batch on EC2 for CPU or GPU bursts. Use Spot for replayable stages that can tolerate interruption. |
+| Media storage | Use private Amazon S3 in the worker region for hosted media. Keep local files and the R2 integration available where appropriate. Use signed multipart uploads, scoped object keys, checksum validation, temporary-object lifecycle rules, and block-backed worker scratch space. Measure transfer before mixing providers. |
+| Media and AI | Keep FFmpeg, ffprobe, Pillow and ASS captions, sherpa-onnx with Parakeet, and the existing AI provider interface. Start with CPU. Benchmark GPU speech, speaker tracking, and NVENC at equivalent output quality, including caption compositing and transfers. Adopt GPU stages that improve turnaround or cost per usable clip. |
+| Progress and caching | Keep the polling contract initially and publish durable progress so any API instance can see it. Cache derived analysis by source and algorithm version within the workspace. Add Redis or Valkey for shared cache or rate limiting when measured load justifies it. |
+| Identity and billing | Reuse email and Google sign-in. Add workspace roles, transactional email for sign-in and invitations, and AWS Secrets Manager for hosted secrets. Use Stripe Checkout for top-ups, Billing for subscriptions, and Customer Portal for account billing actions. |
+| Operations | Use structured logs, OpenTelemetry traces and metrics, CloudWatch for infrastructure, Sentry for application errors, and GitHub Actions for tests and container builds. Run a staging environment, restore drills, and versioned releases with rollback. |
+
+AWS Batch charges for the resources used by compute jobs and supports scaling within configured EC2 capacity bounds. Cloud Run Jobs is an alternative for bounded tasks if its startup, storage, time limits, quotas, and media transfer costs fit the benchmark. Start hosting in one region. [AWS Batch pricing](https://aws.amazon.com/batch/faqs/) · [EC2 compute environments](https://docs.aws.amazon.com/batch/latest/userguide/create-compute-environment-managed-ec2.html) · [ECS service scaling](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-auto-scaling.html) · [Cloud Run Jobs pricing](https://cloud.google.com/run/pricing) · [Cloud Run runtime](https://docs.cloud.google.com/run/docs/container-contract)
+
+```mermaid
+flowchart LR
+    Creator[Creator dashboard] --> API[FastAPI]
+    Creator -->|Signed upload| Media[(Private object storage)]
+    API --> DB[(PostgreSQL jobs and credits)]
+    DB <-->|Claims and progress| Worker[Recorded and preview workers]
+    DB <-->|Session leases| Live[Live recorders]
+    Worker <-->|Inputs and exports| Media
+    Live -->|Captured segments| Media
+    API -->|Signed clip links| Creator
+```
+
+Once signed uploads are enabled, the browser sends large files to object storage while the API handles authorization, credit quotes, and status. Verify upload completion before a worker starts processing. [Amazon S3 multipart uploads](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
 
 ### Persistence and recovery
 
@@ -123,23 +149,108 @@ Ship project and credit usage history in the hosted pilot. Add clip-to-post stat
 
 - **Public API.** Build a versioned API with scoped workspace credentials, idempotent writes, resumable upload, job and clip status, cancellation, signed results, and signed completion webhooks when needed. Show quotas and credit estimates. Publish an OpenAPI spec and quickstart.
 - **MCP server.** Provide a Python adapter to discover projects, quote and start jobs, check status, and return clip links. Use authenticated Streamable HTTP for hosted use and optional stdio for local use. Verify Claude, OpenCode, and ChatGPT client support before advertising compatibility. Enforce workspace access and credit authorization through the same API. Start with the clipping workflow. [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
-- **Mobile.** Validate responsive uploads, live monitoring, review, and export on the web. Build iOS and Android clients in Flutter after those workflows show demand. Reuse the same API, signed uploads, playback contracts, and server previews. Support browser-based sign-in, upload resume, and completion notifications.
-- **Open source.** Keep local clipping, provider adapters, and self-hosting usable under the existing MIT license. The hosted product can earn revenue from managed compute, storage, collaboration, and support. Document each edition and verify dependency and asset redistribution rights before bundling. [Repository license](../../LICENSE)
+- **Mobile.** Validate responsive uploads, live monitoring, review, and export on the web. Build iOS and Android clients with React Native and Expo after those workflows show demand. Reuse the same API, signed uploads, playback contracts, and server previews. Support browser-based sign-in, upload resume, and completion notifications.
+- **Open source.** Keep local clipping, provider adapters, and self-hosting usable under the existing MIT license. The hosted product can earn revenue from managed compute, storage, collaboration, and support. Document each edition and verify dependency and asset redistribution rights before bundling. [Repository license](../LICENSE)
 - **Creator campaigns.** Run a manually administered pilot after creators use the core product regularly. Agree on media permissions, clip approval, attribution, budgets, payout eligibility, and disputes. Test the business with a small group before building marketplace onboarding and automated payouts.
 
 ## Release order and verification
 
-Follow the [pilot build order](PILOT-PLAN.md#launch-scope-and-build-order). Open the invite-only Google sign-in, upload and download workflow first. Run engine regression checks as code changes, and use real creator feedback and worker costs to prioritize editing, billing and longer media. The [ops console](PILOT-PLAN.md#internal-ops-console) supports pilot administration and grows with those workflows.
+| Phase | Deliverable | Gate |
+|---|---|---|
+| 1. Local engine | Benchmark and replay, stage timings, recorded selection improvements, progressive delivery, and manual clipping | Run the repo tests before and after engine changes. Report quality, speed, and cost by duration, through four hours. Verify retries and boundary edits. |
+| 2. Private hosted pilot | Personal workspaces, email and Google sign-in, profile and walkthrough, authorized uploads, durable tasks and one worker, free credits, usage and cost monitoring | Test local and accounts modes, multi-user isolation, concurrent submissions, restart, cleanup, backup restore, and the spend limit. |
+| 3. Live and creator workflows | Unattended live drafts, manual ranges, creator video history, and independently scalable live and recorded workers | Test real permitted sessions per enabled platform, reconnect timing and alignment, and simultaneous recorded and live workloads. |
+| 4. Paid editing and publishing | Top-ups and plans, full editor, brand kits and assets, team roles, calendar, publishing, and early analytics | Reconcile test payments, verify team permissions, compare previews with exports, and finish relevant posting approvals. |
+| 5. Distribution and expansion | Public API, MCP, deeper analytics, additional layouts and exports, mobile apps, and a creator campaign pilot | Verify client and platform behavior, cost, demand, and support load for each release. |
+
+For each job, record the request and job IDs, stage and attempt, source type and duration, layout and export size, model version, runtime, resource use, retry reason, and cost. Trace ingest through clip delivery and posting. Monitor queue age, first playable clip, failures by stage, stale live sessions, disk and object growth, unresolved credit reservations, and publishing failures. Keep secrets, raw transcripts, and signed URLs out of routine logs. Give operators runbooks for resuming jobs, reconciling payments and posts, pausing intake, and restoring a backup.
+
+Start the first engineering pass with three changes in order. Pick and label the benchmark sources. Run the existing pipeline and capture timings and selection outcomes using its trace and replay tools. Use the baseline to choose one engine change and rerun the same sources before taking on a second change. [Stage traces](../studio/trace.py) · [Selection replay](../studio/selection/replay.py) · [Repository test runner](../tests/run.py)
+---
 
 # B. Architecture
 
-## B.1 Hosted job architecture
+## B.1 The shape (v1, one region)
 
-FastAPI verifies the Supabase identity and workspace, commits job admission in PostgreSQL, and dispatches a Modal CPU worker with the job ID. PostgreSQL stores progress and active claims. The worker reads sources and writes exports in private Cloudflare R2. The web app polls FastAPI and uses signed R2 URLs for upload and playback. [Pilot architecture and dispatch flow](PILOT-PLAN.md#a-job-from-upload-to-playable-clip)
+```
+                       ┌──────────────────────────────┐
+   browser / mobile ──▶ │  Web app (Next.js)           │  auth UI, dashboard, editor,
+                       │  marketing pages, billing    │  calendars, analytics
+                       └──────────────┬───────────────┘
+                                      │ HTTPS (JWT / session cookie)
+                       ┌──────────────▼───────────────┐
+                       │  API (FastAPI)               │  jobs, clips, brands, assets,
+                       │  + MCP server + public API   │  credits, posts, webhooks
+                       └───┬──────────────┬───────────┘
+                           │              │
+             ┌─────────────▼───┐   ┌──────▼──────────────┐
+             │ Postgres        │   │ Redis               │
+             │ users, credits, │   │ queues, cache,      │
+             │ jobs, clips,    │   │ rate limits, live   │
+             │ posts, brands   │   │ progress pub/sub    │
+             └─────────────────┘   └──────┬──────────────┘
+                                          │
+        ┌──────────────┬──────────────┬───┴───────────┬──────────────┐
+        ▼              ▼              ▼               ▼              ▼
+   ┌─────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐   ┌──────────┐
+   │ download│   │ ASR lane │   │ render   │   │ post     │   │ live     │
+   │ lane    │   │ (CPU/GPU)│   │ lane     │   │ lane     │   │ lane     │
+   └────┬────┘   └────┬─────┘   └────┬─────┘   └────┬─────┘   └────┬─────┘
+        │             │              │              │              │
+        └─────────────┴──────┬───────┴──────────────┴──────────────┘
+                             ▼
+                    ┌────────────────────┐
+                    │ Object storage +CDN │  sources (TTL), clips, thumbnails, assets
+                    └────────────────────┘
+```
 
-## B.2 Scheduling as demand grows
+## B.2 The five lanes, and why they are separate
 
-Measure queue age and time to first playable clip separately. Keep per-workspace admission limits and make the first playable export available while remaining clips render. Reserve separate capacity for live capture, interactive previews and scheduled posting once those workflows ship. Split ingest, transcription and rendering into separate pools only when stage timings or resource contention justify it.
+| Lane | Does | Scales on | Lives on |
+|---|---|---|---|
+| **API** | auth, CRUD, enqueue, SSE/WebSocket progress | request rate | small CPU boxes, autoscaled |
+| **ASR** | download audio → transcript (+loudness) | model memory + realtime factor | CPU boxes (Parakeet) or GPU |
+| **Render** | reframe + captions + encode | cores per clip | high-core CPU boxes, later NVENC |
+| **Post** | upload to platforms, token refresh, reconciler | network + rate limits | small box, long-lived |
+| **Live** | record stream, rolling ASR, triggers, clip | per-stream CPU + ASR | one worker per stream (sticky) |
+
+Why separate:
+
+- A render backlog must never delay a **post** (users notice a late post immediately) or a **live** clip (minutes
+  late = worthless).
+- ASR wants memory (480 MB–3 GB per worker); render wants cores. Mixing them wastes both.
+- Each lane has a different autoscaling rule (queue depth for render; streams for live; nothing for post).
+
+## B.3 Priority inside a lane (this is the "no queue" answer)
+
+You cannot promise zero waiting at peak; you can promise **bounded, visible, and fair**:
+
+```
+queue item = (user_id, job_id, priority, enqueued_at, cost_estimate)
+priority   = lane_weight + plan_weight + age_bonus
+  lane_weight : live 100 > paid VOD 50 > free VOD 10
+  plan_weight : enterprise 30 > pro 20 > free 0
+  age_bonus   : +1 per 30 s waiting            (prevents starvation)
+pick order  : highest priority first, but at most 2 render slots per user
+```
+
+Rules that make it feel instant even when it is queued:
+
+1. **Show position and an ETA** computed from real throughput ("3 jobs ahead, ~2 min").
+2. **Start the visible work immediately**: audio + transcript begin even if render slots are full, so progress is
+   real, not a fake bar.
+3. **First clip first**: render clip 1, publish it, then the rest. A user sees their first clip in ~90 s, not after
+   all 8.
+4. **Paid preempts free** at slot boundaries (never mid-clip).
+5. **Free tier gets spare capacity** plus a hard cap on concurrent free jobs, so free users never throttle paid ones.
+
+Numbers to hold (measured from this repo, 8 vCPU box):
+
+| Plan | p50 first clip | p95 whole job (8 clips) | Max queue wait |
+|---|---|---|---|
+| Paid | 60–90 s | 4–6 min | 2 min |
+| Free | 2–4 min | 10–15 min | 20 min |
+| Live (any plan) | 30–60 s from the moment | — | 0 (dedicated lane) |
 
 ## B.4 Media flow (what is stored, where, for how long)
 
@@ -162,17 +273,73 @@ expensive is stored** (transcript, loudness, selection, `.ass`).
 
 Each row: **choice → why → alternative → what would change my mind.**
 
-## C.1 Web and identity
+## C.1 Frontend (web app)
 
-Use one Next.js App Router app with TypeScript, Tailwind and shadcn/ui. Host the pilot build on Cloudflare Workers Static Assets. Use Supabase Auth for Google sign-in and FastAPI for workspace authorization. Package the same frontend for local mode after the migration covers existing workflows.
+| | |
+|---|---|
+| **Choice** | **Next.js 15 (App Router) + TypeScript + Tailwind + shadcn/ui + TanStack Query** |
+| Why | server components for the marketing site and dashboard, file upload + streaming progress, one language for web and (later) mobile API clients, huge ecosystem for editors and calendars |
+| Alternative | keep the current server-rendered HTML (fastest to ship, worst to grow); SvelteKit (lighter, smaller ecosystem for complex editors) |
+| Change my mind | if the team is Python-only, use **HTMX + FastAPI templates** and accept a slower editor experience |
 
-## C.2 API, database and dispatch
+The **editor** is the hardest UI: word timeline, trims, caption preview. Build it as a client component with a
+canvas/video element and a `requestAnimationFrame` preview; never re-render the video per keystroke.
 
-Keep FastAPI and SQLAlchemy Core with typed schemas and Alembic migrations. Use Supabase PostgreSQL for jobs, progress and credits, and limit connections across Modal instances. Workers claim durable jobs with bounded retries and leases. Add a cache only if measured workload warrants it.
+## C.2 Auth and accounts
 
-## C.3 Media storage
+| | |
+|---|---|
+| **Choice (v1)** | **Better Auth** inside Next.js: Google OAuth + email magic link + passwords optional; JWT forwarded to FastAPI |
+| Why | Google login and email login in a day, session management and MFA later without writing crypto, and it is the same stack SupoClip-style apps use |
+| Alternative | Supabase Auth / Clerk (fastest, paid per MAU), or Authlib in FastAPI (free, more code) |
+| Change my mind | if MAU cost of Clerk < your eng-hours, buy it; if you need full control of sessions (self-hosted product), keep it in FastAPI |
 
-Hosted sources, previews, brand assets and exports live in private Cloudflare R2. Use scoped object keys, signed multipart uploads, signed downloads, retention limits and bounded worker scratch space. Verify the uploaded object before processing. [R2 uploads](https://developers.cloudflare.com/r2/objects/upload-objects/)
+Requirements that are not negotiable: **email verification**, **Google sign-in**, **password reset**, **session
+revocation**, **2FA later**, and **API keys** for the MCP/API product.
+
+## C.3 Backend API
+
+| | |
+|---|---|
+| **Choice** | **FastAPI (existing XOclip engine) + Pydantic v2 + SQLAlchemy 2 (async) + Alembic** |
+| Why | the engine is already FastAPI; Pydantic gives schema validation for LLM answers *and* for the public API; Alembic makes schema changes boring |
+| Alternative | Litestar (faster, smaller), Django (batteries, heavier) |
+| Change my mind | never for the engine; possibly for a second service if a lane needs extreme throughput |
+
+## C.4 Database
+
+| | |
+|---|---|
+| **Choice** | **Postgres 16** (Neon or Supabase for zero-ops, or Hetzner + Docker for cost) + **pgvector** |
+| Why | credits need transactions and a ledger; jobs need indexed queries; pgvector means no separate vector DB for embeddings (speaker clusters, similar clips) |
+| Alternative | SQLite for the self-hosted single-user build (keep the existing fallback), MySQL (no), MongoDB (no) |
+| Change my mind | at 10k users with heavy analytics, move analytics to ClickHouse/BigQuery and keep Postgres transactional |
+
+Replicas: one primary + one read replica is enough until ~5k active users. Connection pooling via **PgBouncer** when
+worker counts grow (each Python process holds connections!).
+
+## C.5 Queue, cache, rate limits
+
+| | |
+|---|---|
+| **Choice** | **Redis 7 + arq** (Python asyncio) for queues; Redis for cache, quotas, progress pub/sub, live streams |
+| Why | one dependency for six jobs; arq is asyncio-native (no Celery prefork semantics), and Redis Streams give the live lane an ordered log for free |
+| Alternative | Celery + RabbitMQ (operationally heavier), SQS (AWS lock-in), Temporal (powerful, overkill now) |
+| Change my mind | if you need exactly-once, long-running workflows with compensation → Temporal; if you go all-in AWS → SQS + Step Functions |
+
+Queue names: `ingest`, `asr`, `render`, `post`, `live`, `analytics`. One consumer group each, priority via sorted sets
+(see B.3).
+
+## C.6 Object storage and CDN
+
+| | |
+|---|---|
+| **Choice** | **Cloudflare R2** (S3-compatible, no egress fees) + **Cloudflare CDN** in front of clip URLs |
+| Why | clips are large and downloaded repeatedly; egress fees are what kills media margins; R2 speaks the S3 API so `boto3` works unchanged |
+| Alternative | AWS S3 (best tooling, egress expensive), Backblaze B2 (cheap, slower in some regions), MinIO self-hosted (no egress cost, you own the ops) |
+| Change my mind | if you stay under ~500 GB and one region, local disk + Caddy is honestly fine and free |
+
+Layout: `sources/<user>/<job>/…` (TTL), `clips/<user>/<clip>/…` (kept), `assets/<user>/…` (brand kits), `brands/…`.
 
 ## C.7 Media engine
 
@@ -230,9 +397,36 @@ validation**, **retry-once before blackout**, **cost per job recorded**.
 | load testing | **k6** scripts hitting the API + a synthetic video | do this before launch, not after |
 | CI/CD | GitHub Actions: tests, image build, deploy by tag | deploy = `docker compose pull && up -d` initially |
 
-## C.12 Deployment layout
+## C.12 Infrastructure shape (phases)
 
-Keep the Python engine, web app, tests and deployment configuration in this repository. Run the current local setup during the frontend transition. Deploy the shared Next.js build to Cloudflare and the FastAPI entry point and worker entry point to Modal, with Supabase and R2 as managed services. Keep compute settings separate from the engine so they can be tuned with pilot measurements.
+| Phase | Infra | Monthly cost (approx) |
+|---|---|---|
+| **Dev/laptop** | Docker Compose: app + Postgres + Redis + Caddy | €0 |
+| **First users (≤50/day)** | 1 × Hetzner CCX33 (8 vCPU/32 GB) + R2 + Cloudflare | €55–80 |
+| **Growth (≤500/day)** | 1 API box + 2–3 worker boxes + managed Postgres + Redis | €300–600 |
+| **Scale (≤5,000/day)** | worker fleet (autoscaled by queue depth) + GPU ASR lane + CDN | €1,500–3,500 |
+| **10k users** | multi-box fleet, read replica, NVENC/GPU, queue-backed autoscaling | €4,000–8,000 |
+
+Keep it Docker Compose until a single box cannot hold the queue; Kubernetes is a *cost* until you have 5+ machines.
+
+## C.13 Repository layout (monorepo)
+
+```
+xoclip/
+  studio/            # the engine (existing Python)
+  api/               # FastAPI app: jobs, credits, brands, posts, api keys, mcp
+  workers/           # arq workers: ingest, asr, render, post, live
+  web/               # Next.js app: marketing, dashboard, editor, calendar
+  packages/shared/   # generated TS types from OpenAPI
+  deploy/            # compose, Caddy, migrations, backups
+  docs/              # this plan + engine notes
+```
+
+**What we keep from today's XOclip:** the engine (`studio/`), the fair-queue logic (ported to Redis), `trace.jsonl`,
+the caption/reframe code, the selection funnel and its validation. **What we add:** Postgres as source of truth,
+Redis queues, object storage, credits, the web app.
+
+---
 
 # D. The clipping engine spec
 
@@ -259,7 +453,7 @@ Whole-job SLO: **first clip visible ≤ 90 s, all clips ≤ 6 min** for a 15-min
 
 | Platform | VOD | Live | Implementation notes |
 |---|---|---|---|
-| **YouTube** | Creator-provided original or approved connector | Approved capture workflow | Verify platform permissions before enabling hosted imports |
+| **YouTube** | yt-dlp (`bestvideo[height<=720]+bestaudio`, never AV1) | yt-dlp HLS while live | cookies per region; datacenter IPs get bot-checked — plan for **upload-only fallback** and residential egress |
 | **Kick** | yt-dlp | HLS (`.m3u8`) | API for channel list + live status; no official download API |
 | **Twitch** | yt-dlp VOD | HLS + IRC for chat | VODs expire; chat replay available for VOD (useful signal) |
 | **Direct upload** | presigned PUT → R2 → worker | — | biggest files; enforce duration/size before download |
@@ -671,9 +865,18 @@ Plan multipliers: free 1.0, pro 1.0, business 0.9, enterprise 0.8 (volume discou
 
 ## F.2 What a credit must cover
 
-Price from the Modal invoice, including billed CPU, memory, startup and retries. Add model tokens, R2 storage and operations, provider transfer, payment fees, and support. Record cost per successfully delivered job and per downloaded clip. The plan prices below are examples for testing after the pilot. [Pilot cost model](PILOT-PLAN.md#cost-and-capacity)
+| Cost line | Per 15-min video | Notes |
+|---|---|---|
+| CPU (25 core-min at €0.02/core-hour) | €0.008 | the engine is cheap if you cap threads |
+| LLM (33k tokens at flash pricing) | €0.02–0.05 | the largest cash cost today |
+| Storage + CDN (30 MB clip × 8, 1 month) | €0.005 | R2 makes egress free |
+| Payment fees | 2.9 % + fixed | charge in larger blocks (50/200/1000 credits) |
+| **Total** | **≈ €0.04–0.08** | |
 
-## F.3 Example paid plans
+Sell a 15-minute video at **€0.60–0.80** (8 credits at €0.08–0.10/credit): **~10× gross margin** on compute, before
+support and free-tier subsidy. That margin is what funds free trials and the open-source effort.
+
+## F.3 Plans (concrete)
 
 | Plan | Price | Credits/month | Concurrency | Features |
 |---|---|---|---|---|
@@ -724,15 +927,144 @@ expensive. Both show up in `trace.jsonl` and `selections.tokens` before they sho
 
 # G. Scaling: from 5 videos a day to 10,000 users
 
-## G.1 Capacity from submission traffic
+## G.1 The only equation
 
-Estimate the vCPUs needed by multiplying peak jobs per hour by measured vCPU-minutes per job, then dividing by 60 and by expected effective utilization. Use the local figure of 25 vCPU-minutes per 15-minute job only as an initial sizing assumption. Confirm billed resource use and startup time on Modal. [Capacity scenarios](PILOT-PLAN.md#cost-and-capacity)
+```
+  videos/hour capacity = (cores × 60) / core-minutes-per-video
+  core-minutes-per-video (measured, 720p, 8 clips, CPU ASR) = 25
+```
 
-## G.2 Scaling the hosted deployment
+| Load | Videos/day | Peak videos/hour (×3) | Cores needed | Boxes (32-core) | Est. €/month |
+|---|---|---|---|---|---|
+| Dev / first users | 5–10 | 2 | 1–2 | 0 (laptop) | €0 |
+| Early beta | 50 | 10 | 5 | 1 × CCX33 (8 vCPU) | €55 |
+| 500 users | 200 | 25 | 11 | 1 × CCX33 + 1 × CCX53 | €170 |
+| 2,000 users | 800 | 100 | 42 | 2 × CCX53 + 1 × CCX33 | €350 |
+| 5,000 users | 2,000 | 250 | 105 | 4 × CCX53 + NVENC | €700 |
+| 10,000 users | 4,000 | 500 | 210 | 7 × CCX53 + GPU ASR + NVENC | €1,200–1,800 |
 
-Start with capped Modal CPU concurrency and one active job per pilot workspace. Check worker cold starts, database connections, AI provider quotas, R2 transfer, queue age and first-playable latency. Run progressively larger bursts, then adjust warm capacity and resource sizes from observed load. Keep live recorders separately budgeted and test their behavior during recorded-job bursts.
+Add to that: LLM (€0.02–0.05/video), storage (~30 MB/clip), CDN (free on R2), and support. At 10k users, compute is
+still the smallest line item — **the LLM bill is the one that scales with usage the same way**, so caching and budgets
+matter more than cores.
 
-Use real submission rates as well as account counts when sizing the next tier of capacity. Track billed compute, retries, model calls, storage and transfer by job before making price or wait-time promises. [Pilot costs and capacity examples](PILOT-PLAN.md#cost-and-capacity)
+## G.2 Phase 0 — laptop / single box (now → first 50 users)
+
+```
+docker compose up:
+  api      (FastAPI, 2 uvicorn workers)
+  worker   (arq: ingest, asr, render)          workers=2, render slots=2
+  postgres (managed or container)
+  redis
+  caddy    (TLS, reverse proxy)
+```
+
+Config that matters (measured on 8 vCPU):
+
+| Setting | Value | Why |
+|---|---|---|
+| `RENDER_WORKERS` | 2 | throughput is flat beyond this; latency is not |
+| `FFMPEG_THREADS` | cores / 2 = 4 | measured: caps CPU per clip, same wall time |
+| `ASR_COPIES` | 2 | each copy is ~600 MB; 2 is enough for a single box |
+| `JOB_WORKERS` | 4 | they mostly wait on I/O |
+| per-video render window | 2 | fairness (measured 928 s → 72 s wait) |
+| `--concurrency` on arq | 1 per CPU-heavy lane | no oversubscription |
+
+Good enough for **~15 videos/hour**, i.e. 50–100 videos/day with burst.
+
+## G.3 Phase 1 — separate the lanes (50 → 500 users)
+
+```
+box A (CCX33, 8 vCPU):  api + redis + postgres(managed) + caddy
+box B (CCX53, 16 vCPU): asr + ingest workers
+box C (CCX53, 16 vCPU): render workers
+box D (small):          post worker + scheduler + reconciler
+```
+
+- Queues move to Redis (already the same semantics).
+- Autoscale render by **queue depth**: `workers = clamp(ceil(depth / 8), 1, max_workers)`; check every 30 s.
+- Keep 1 warm renderer always (cold start = container pull + model load).
+- Move media to R2; nothing stateful lives on a box except the ring buffer of live workers.
+
+## G.4 Phase 2 — the fleet (500 → 5,000 users)
+
+| Change | Why |
+|---|---|
+| Autoscaled render fleet behind a queue | the only elastic resource that matters |
+| GPU ASR lane (2 × L4 or 1 × A10) | 10× ASR throughput, and forced alignment for non-English |
+| NVENC render lane | 4–6× capacity for 10 % quality; A/B before enabling |
+| Postgres read replica + PgBouncer | worker connections multiply with the fleet |
+| Per-lane dashboards (depth, p95, error rate) | you cannot autoscale what you cannot see |
+| Admission control at the API | reject/queue-police before the box dies |
+| Retry budget per lane | a poison job must not loop forever |
+
+Concrete autoscaling table:
+
+| Lane | Metric | Scale up when | Scale down when | Min | Max |
+|---|---|---|---|---|---|
+| render | queue depth | > 4 × workers for 60 s | < 1 × workers for 10 min | 1 | 40 |
+| asr | queue depth | > 2 × workers for 60 s | < 0.5 × for 10 min | 1 | 12 |
+| ingest | queue depth | > 10 for 30 s | idle 10 min | 1 | 6 |
+| live | active streams | new stream | stream ends | 0 | 50 |
+| post | due posts | > 20 due | 0 due for 15 min | 1 | 4 |
+
+## G.5 Phase 3 — 10,000 users (the real constraints)
+
+| Constraint | Number at 10k users | Fix |
+|---|---|---|
+| Peak videos/hour | ~500 | 210 cores, or 60 cores + NVENC |
+| Postgres writes (jobs+clips) | ~5k rows/hour | fine on one primary; add replica for reads |
+| Redis ops | 10–50k/s | fine; separate cache vs queue instances if noisy |
+| Object storage | 20k clips/day × 30 MB ≈ 600 GB/day | lifecycle: delete sources at 7 days, clips at 90 (or on user delete) |
+| LLM tokens | 500/h × 33k ≈ 16M tokens/h | caching + flash-class models + per-user budgets |
+| Support load | the actual bottleneck | better error messages, self-serve refunds |
+
+At this size the plan is no longer "which box" — it is **which lane is starving**, and the answer comes from the
+per-lane p95 dashboards, not from intuition.
+
+## G.6 The "no queue for anyone" promise — what is actually deliverable
+
+| Promise | Deliverable? | What we do instead |
+|---|---|---|
+| "Your video never waits" | **no** | bounded, visible, fair waiting |
+| "First clip in 90 s" | yes | render clip 1 first, publish it, then the rest |
+| "Paid never waits behind free" | yes | priority lanes + preemption at slot boundaries |
+| "Live clips in under a minute" | yes | dedicated lane, priority 100 |
+| "Free users see the same quality" | yes | same engine, fewer clips, lower priority |
+| "We never lose a job" | yes | Redis queue + idempotent jobs + resume |
+
+Show the honest number in the UI: *"3 jobs ahead · ~2 min"*, computed from measured throughput per lane. That single
+line removes most "why is it slow" tickets.
+
+## G.7 Cost model per video (to keep pricing honest)
+
+| Component | At 720p, 8 clips | Notes |
+|---|---|---|
+| CPU | €0.008 | 25 core-min at €0.02/core-hour |
+| LLM | €0.02–0.05 | flash-class with budgets; cache helps |
+| Storage/CDN | €0.005/month | R2; delete sources |
+| Egress | €0 | R2 |
+| Payment fees | ~€0.03 per €1 | charge in bundles |
+| **Total** | **≈ €0.05–0.09** | sell at €0.60–0.80 → **8–12× margin** |
+
+Break-even on infrastructure at ~€80/month fixed → **~500 clips/month** at €0.10 margin each. The free tier (3 videos
+per signup ≈ €0.20) is paid for by ~2 paying users per 100 signups.
+
+## G.8 What breaks first (in the order you will hit it)
+
+| # | Break | Symptom | Fix |
+|---|---|---|---|
+| 1 | One video holds all render slots | others wait 10+ min | per-video window (done) |
+| 2 | ffmpeg uses every core per clip | box melts, wall time doubles | `-filter_threads`, encoder threads (done) |
+| 3 | Disk fills with sources | jobs fail at render | retention job (do this early) |
+| 4 | YouTube bot checks | downloads fail | cookies, residential egress, upload fallback |
+| 5 | LLM rate limits | selection falls back | provider ladder + budget per job |
+| 6 | Postgres connections | "too many clients" | PgBouncer, fewer workers per box |
+| 7 | Token expiry | scheduled posts silently fail | refresh-ahead job |
+| 8 | Redis memory | queue disappears | separate cache/queue instances, TTLs |
+| 9 | Cold starts on scale-up | first job on a new box is slow | pre-pulled images, keep 1 warm |
+| 10 | Support load | founder answers tickets | better errors + self-serve refunds |
+
+---
 
 # H. Security, abuse and compliance
 
@@ -846,15 +1178,25 @@ k6 run loadtest/mixed.js      # 70 % free, 20 % paid, 10 % live trigger
 ```
 
 Do this on the target infra, not the laptop, and watch for the "queue depth climbs and never falls" signature: that is
-a signal to check worker capacity, stage timings and provider limits.
+the point where you add a worker box, not optimise code.
 
 ---
 
 # J. Mobile, MCP and the API product
 
-## J.1 Mobile API contracts
+## J.1 API-first, mobile-friendly from day one
 
-Build iOS and Android in Flutter when mobile demand is clear. Use a system-browser sign-in flow with PKCE and validated bearer tokens, resumable direct R2 uploads, server-side job status, and typed Dart clients generated from FastAPI's OpenAPI schema. Use job-completion events for FCM and APNs delivery. Prototype native playback, scrubbing and background uploads on both platforms before building the full editor. [Mobile API foundations](PILOT-PLAN.md#mobile-api-foundations)
+| Decision | Now | Why it matters later |
+|---|---|---|
+| All features behind the API | **yes** | the mobile app is then a client, not a rewrite |
+| Auth for mobile | OAuth + refresh tokens (not cookies) | cookies are awkward in native clients |
+| Uploads | presigned PUT to R2 from the client | the phone uploads directly, your API never proxies 2 GB |
+| Progress | SSE (`/api/jobs/{id}/events`) + polling fallback | SSE works in RN with a polyfill; polling always works |
+| Push | FCM/APNs via a `notifications` table + worker | "your clip is ready" is the killer mobile notification |
+| Video playback | HLS variants generated on publish (one extra pass) | mobile bandwidth |
+
+Mobile app later: **React Native (Expo)** reusing the API and the generated TS types. The editor on mobile is a
+lighter version: trim, style, post — full editing stays on web.
 
 ## J.2 MCP server (the distribution channel)
 
@@ -930,9 +1272,30 @@ someone else's AGPL into your MIT engine (see the licence table in the compariso
 
 # L. Execution: phases, numbers, and what "done" means
 
-## L.1 Private hosted pilot
+## L.1 Phase 0 — make the engine trustworthy (2 weeks)
 
-Start with Google sign-in, a resumable private R2 upload, durable Modal job dispatch, a playable 720p clip, and download. Add the initial admin view and usage caps. Invite creators after smoke tests and retry checks. Add payments when pilot usage and full job costs justify it. [Pilot acceptance checks](PILOT-PLAN.md#launch-scope-and-build-order)
+| Work | Done when |
+|---|---|
+| retention job (delete sources, keep transcripts) | disk stops growing in a 24-hour test |
+| transcript cache by content | the same link twice costs 0 s of ASR |
+| overlap ceiling 0.35 + dedupe tests | no two clips share > 35 % of footage in a test set |
+| caption band detection | a re-uploaded captioned video has one caption layer |
+| per-lane metrics + Sentry | an injected failure shows up on a dashboard |
+| k6 load test on a spare box | p95 first clip < 120 s at 10 concurrent jobs |
+
+Exit: **one 15-minute video, 8 clips, < 6 min, zero manual fixes**, measured three times in a row.
+
+## L.2 Phase 1 — SaaS skeleton (4 weeks)
+
+| Week | Deliverable |
+|---|---|
+| 1 | Postgres schema (E), accounts + Google/email login, credits ledger, plan table |
+| 2 | Next.js dashboard: new job, job list, job page with live progress (SSE), clip grid |
+| 3 | Credits: Stripe checkout, top-up, ledger UI, usage page; free tier caps |
+| 4 | Queue moved to Redis + arq workers; object storage (R2) + CDN; signed URLs |
+
+Exit: **a stranger can sign up with Google, spend 8 free credits on a YouTube link, download 6 clips, and see their
+usage** — with no owner intervention.
 
 ## L.3 Phase 2 — the editor and the brand kit (4 weeks)
 
@@ -969,9 +1332,10 @@ their schedule.
 Exit: **a streamer clicks "watch this stream", and a clip is published within 60 s of a highlight** — measured end to
 end, on a real stream.
 
-## L.6 Mobile, integrations and teams
+## L.6 Phase 5 — mobile, MCP, teams (month 6+)
 
-Pilot a scoped API and an authenticated MCP adapter with an integration partner. Build the Flutter app after testing mobile playback and upload workflows. Add team permissions as collaborative use justifies them.
+MCP server first (a day's work, a new distribution channel), then a React Native shell reading the same API, then team
+seats/roles (the schema already supports them).
 
 ## L.7 Team shape as you grow
 
@@ -1001,7 +1365,7 @@ The engine stays yours. That is the part that is hard to hire for and hard to co
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| A platform limits source ingestion | High | Accept direct uploads and verify permitted media paths for each connector |
+| YouTube blocks datacenter IPs | **high** | cookies per region, residential egress option, upload-first mode, documented |
 | LLM cost eats margin | medium | budgets, flash models, local vLLM option, credits priced with 8× margin |
 | Clips feel "AI-made" (bad selection) | medium | measured rubric, feedback from views, human review tier |
 | Competitor undercuts price | medium | live clipping + open source + speed, not price |
@@ -1009,11 +1373,45 @@ The engine stays yours. That is the part that is hard to hire for and hard to co
 | Solo founder bandwidth | **high** | phases above; buy instead of build for auth/billing/monitoring |
 | Copyright complaints | medium | ToS, takedown workflow, source logging, watermark on free tier (optional) |
 
-# Appendix
+## L.10 What to do in the next 14 days (concrete)
 
-## Hosting and launch decisions
+1. Retention job + transcript cache (Phase 0 items 1–2). *Small, and they stop two future fires.*
+2. Postgres schema for users/credits/jobs/clips (Part E) behind the existing SQLite build.
+3. Google login + email magic link on the existing FastAPI app (Better Auth in Next, or Authlib).
+4. Credits ledger with a single `spend(job)` function, and the free-tier caps.
+5. Move the two queues to Redis + arq, keeping the fairness rules.
+6. Job page with SSE progress reading `trace` events (you already emit them).
+7. R2 storage for clips + signed URLs, deleting `sources/` after 7 days.
+8. One k6 run at 10 concurrent jobs; write the numbers into this document.
+9. Publish the engine as MIT with the demo, and put "hosted version" in the README.
 
-Use the [private pilot plan](PILOT-PLAN.md#day-one-stack) for the stack and [launch sequence](PILOT-PLAN.md#launch-scope-and-build-order).
+That sequence gives you a product a stranger can use in two weeks, and a foundation that will not need rewriting at
+1,000 users.
+
+---
+
+# Appendix — decisions at a glance
+
+## A.1 The stack, in one table
+
+| Layer | Decision | Alternative if it fails |
+|---|---|---|
+| Web app | Next.js 15 + TS + Tailwind + shadcn/ui | HTMX/FastAPI templates |
+| Auth | Better Auth (Google + email) | Clerk / Supabase Auth |
+| API | FastAPI + Pydantic v2 (existing engine) | Litestar |
+| DB | Postgres 16 + pgvector | managed Neon/Supabase |
+| Queue | Redis 7 + arq | Celery / SQS |
+| Cache | Redis (transcripts, quotas, progress) | disk + DB |
+| Storage | Cloudflare R2 + CDN | S3 / MinIO |
+| Media | ffmpeg 7 (libass, x264, NVENC/QSV builds) | Remotion for designed cards only |
+| ASR | Parakeet 0.6b int8 (CPU) | faster-whisper / cloud ASR |
+| LLM | OpenAI-compatible ladder, flash-class default | premium model / local vLLM |
+| Payments | Stripe (+ Razorpay) | Paddle (merchant of record) |
+| Email | Resend | Postmark |
+| Errors | Sentry | — |
+| Metrics | OpenTelemetry → Grafana Cloud | Prometheus on-box |
+| CI/CD | GitHub Actions → Docker Compose | K8s when > 5 boxes |
+| Mobile | React Native (API-first) | PWA |
 
 ## A.2 What is measured vs assumed (so future-you knows)
 
@@ -1028,10 +1426,30 @@ Use the [private pilot plan](PILOT-PLAN.md#day-one-stack) for the stack and [lau
 | Selection ≈ 33k tokens / 18 min video | **measured** (job trace) |
 | LLM cost €0.02–0.05 per video | *assumed* from token counts and flash-class pricing |
 | Credit pricing €0.08–0.10 with 8–12× margin | *assumed* — verify against your provider invoices |
+| CPU at €0.02/core-hour | *assumed* (Hetzner dedicated, amortised) |
+| 10k users need ~210 cores | **derived** from measured core-minutes |
 
-## Build order
+## A.3 The build order, as a dependency graph
 
-Use the [pilot rollout](PILOT-PLAN.md#launch-scope-and-build-order) as the dependency order for hosted development.
+```
+    retention job ─┐
+ transcript cache ─┼─▶ Postgres schema ─▶ auth ─▶ credits ─▶ job page (SSE) ─▶ object storage
+                   │                                                              │
+                   └─▶ Redis + arq queues ────────────────────────────────────────┘
+                                                                                   │
+                    editor (trim/silence/text) ◀── brand kit ◀── assets ◀── caption styles
+                                                                                   │
+                                                          posting + calendar ◀─────┘
+                                                                                   │
+                                                          analytics ◀──────────────┘
+                                                                                   │
+                                                          live engine ◀────────────┘
+                                                                                   │
+                                                          MCP + API ◀──────────────┘
+```
+
+Nothing on the right can be built safely before the thing it points to, and every arrow to the right adds a customer-
+visible capability.
 
 ## A.4 The three sentences to keep in mind
 
