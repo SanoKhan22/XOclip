@@ -30,8 +30,16 @@ DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")   # Urdu / Arabic letters
 
 
-def has_hindi(text: str) -> bool:
-    return bool(DEVANAGARI.search(text or ""))
+# Characters that finish a sentence. Not only the English three: Hindi and Urdu put a mark after the full stop
+# (। and ؟), and Chinese, Japanese and Thai do the same with their own. A rule that knows only ".?!" sees a
+# transcript in those languages as one unbroken sentence, so captions run together and clips end mid-thought.
+SENTENCE_MARKS = ".?!\u0964\u061f\u3002\uff01\uff1f"
+
+
+def ends_sentence(word: str) -> bool:
+    """Does this word finish a sentence? Closing quotes and brackets after the mark do not hide it."""
+    text = (word or "").rstrip("\"')\u201d\u2019\u00bb]}")
+    return bool(text) and text[-1] in SENTENCE_MARKS
 
 
 def needs_roman(text: str) -> bool:
@@ -261,3 +269,41 @@ def unicodedata_nfc(s: str) -> str:
 def words(ws: list) -> list:
     """Caption words ({'w', 's', 'e'}) with any Hindi or Urdu in Roman letters. Timings are untouched."""
     return [dict(w, w=to_roman(w["w"])) if needs_roman(w.get("w", "")) else w for w in ws]
+
+
+# Which script says which language, by its Unicode block. Only enough to answer the one question the pipeline asks:
+# would this transcript have to be translated into English before it is burned onto the clip? Groups that are
+# mostly the same language are one entry, because for that question they behave the same.
+_SCRIPTS = (
+    (r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]", "ar"),   # Arabic script: Arabic, Urdu...
+    (r"[\u0530-\u058F]", "hy"), (r"[\u0590-\u05FF]", "he"), (r"[\u0700-\u074F]", "syr"),
+    (r"[\u0900-\u097F]", "hi"), (r"[\u0980-\u09FF]", "bn"), (r"[\u0A00-\u0A7F]", "pa"),
+    (r"[\u0A80-\u0AFF]", "gu"), (r"[\u0B00-\u0B7F]", "or"), (r"[\u0B80-\u0BFF]", "ta"),
+    (r"[\u0C00-\u0C7F]", "te"), (r"[\u0C80-\u0CFF]", "kn"), (r"[\u0D00-\u0D7F]", "ml"),
+    (r"[\u0D80-\u0DFF]", "si"), (r"[\u0E00-\u0E7F]", "th"), (r"[\u0E80-\u0EFF]", "lo"),
+    (r"[\u0F00-\u0FFF]", "bo"), (r"[\u1000-\u109F]", "my"), (r"[\u10A0-\u10FF]", "ka"),
+    (r"[\u1100-\u11FF\uAC00-\uD7AF]", "ko"), (r"[\u1200-\u137F]", "am"),
+    (r"[\u1780-\u17FF]", "km"), (r"[\u3040-\u30FF]", "ja"), (r"[\u4E00-\u9FFF]", "zh"),
+    (r"[\u0370-\u03FF]", "el"), (r"[\u0400-\u04FF]", "ru"), (r"[\u05D0-\u05EA]", "he"),
+)
+_SCRIPT_RUNS = [(re.compile(pattern), code) for pattern, code in _SCRIPTS]
+
+
+def script_language(ws: list) -> str:
+    """The language the words are written in, when their letters say so; "" when they are in Latin letters.
+
+    It is not a language detector: it does not tell Spanish from English, because both are Latin letters and neither
+    has to be translated for a clip's captions to work. It answers only "is this in a script whose language must be
+    translated?", which is what the caption path needs to know when the source said nothing about its language."""
+    counts = {}
+    for w in ws:
+        for ch in str(w.get("w", "")):
+            if not ch.isalpha() or ord(ch) < 0x0370:
+                continue                      # Latin letters (with accents) and digits: nothing to name
+            for run, code in _SCRIPT_RUNS:
+                if run.match(ch):
+                    counts[code] = counts.get(code, 0) + 1
+                    break
+    if not counts:
+        return ""
+    return max(counts, key=counts.get)

@@ -62,9 +62,10 @@ Rules:
 - description: one or two sentences.
 - hashtags: 5 tags without the # sign.
 - highlight_words: 3 to 6 single words spoken in the clip that carry the punch.
-- Write hook, title, description, hashtags and highlight_words in English. If the video is in Hindi or Urdu,
-  you may write them the way people type Hindi and Urdu in Roman letters (Hinglish: "yaar ye kya hai"), never
-  in Devanagari or Urdu script. For any other language, write them in English.
+- Write hook, title, description and hashtags in English: they are what the post is found by. highlight_words must
+  be words the viewer can see on the video, so write them in the language the clip is spoken in, in the same
+  letters the captions will use. Hindi or Urdu are written the way people type them in Roman letters (Hinglish:
+  "yaar ye kya hai"), never in Devanagari or Urdu script. Any other language is written in its own letters.
 - category: one of funny, fail, clutch, rage, shock, take, story, other.
 - reason: one short sentence on why it works.
 
@@ -160,9 +161,17 @@ def _tidy(c, s, e, game=None):
 
 
 def _same_word(old, new):
-    """A caption fix may respell a word or turn it into digits. It may not swap in different words."""
-    a, b = re.sub(r"[^a-z0-9]", "", old.lower()), re.sub(r"[^a-z0-9]", "", new.lower())
-    return (not b) or (any(ch.isdigit() for ch in b) and len(new) <= 12) or difflib.SequenceMatcher(None, a, b).ratio() >= 0.45
+    """A caption fix may respell a word, turn it into digits, or write it in Roman letters. It may not swap in a
+    different word."""
+    def clean(t):
+        return re.sub(r"[^a-z0-9]", "", roman.to_roman(t).lower())
+
+    a, b = clean(old), clean(new)
+    if not b:
+        return True
+    if any(ch.isdigit() for ch in b) and len(new) <= 12:
+        return True
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.45
 
 
 def _overlaps(s, e, others):
@@ -186,7 +195,7 @@ def make_lines(words, loud=None, chat=None):
 
     for w in words:
         if cur and (w["s"] - cur[-1]["e"] > 0.7 or w["s"] - cur[0]["s"] > 10
-                    or (cur[-1]["w"][-1:] in ".?!" and len(cur) >= 4)):
+                    or (roman.ends_sentence(cur[-1]["w"]) and len(cur) >= 4)):
             flush()
         cur.append(w)
     flush()
@@ -268,11 +277,11 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None, budget=None):
 def sentence_ends(words) -> list:
     """The moments a sentence finishes. In our own transcript that is a word ending in . ? or !; YouTube's
     transcript has no punctuation, so there it is a pause in the talking."""
-    punctuated = sum(1 for w in words if w["w"][-1:] in ".?!\u0964\u061f") >= max(2, len(words) // 80)
+    punctuated = sum(1 for w in words if roman.ends_sentence(w["w"])) >= max(2, len(words) // 80)
     out = []
     for i, w in enumerate(words):
         gap = (words[i + 1]["s"] - w["e"]) if i + 1 < len(words) else 9.0
-        if (punctuated and w["w"][-1:] in ".?!\u0964\u061f") or gap >= (1.0 if punctuated else 0.5):
+        if (punctuated and roman.ends_sentence(w["w"])) or gap >= (1.0 if punctuated else 0.5):
             out.append(w["e"])
     return out
 
@@ -322,11 +331,11 @@ def _loud_hook(inside, peak, limit=4):
     # A heading reads as a phrase only when it starts where a sentence does. The transcript marks that with a full
     # stop on the word before, so the heading begins on the next word rather than in the middle of a thought.
     for i in range(start, min(len(inside), start + 6)):
-        if i == 0 or inside[i - 1]["w"].rstrip("\"')")[-1:] in ".?!":
+        if i == 0 or roman.ends_sentence(inside[i - 1]["w"]):
             start = i
             break
     else:
-        while start > 0 and not inside[start - 1]["w"].rstrip("\"')")[-1:] in ".?!":
+        while start > 0 and not roman.ends_sentence(inside[start - 1]["w"]):
             start -= 1
     seen, picked = set(), []
     for w in inside[start:]:
@@ -422,25 +431,6 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             break
     clips.sort(key=lambda c: c["start"])
     return clips, {"model": used_model, "tokens": tokens, "note": note}
-
-
-def find_live_clips(words, z, now, chat=None, title="", uploader="", min_len=15, max_len=60, existing=(), game=None):
-    """One live check over the recent transcript. Returns (clips, tokens_used)."""
-    lines = make_lines(words, z, chat)
-    if len(lines) < 3:
-        return [], 0
-    prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=2)
-              + _game_rules(game)
-              + LIVE_NOTE.format(now=now)
-              + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines)))
-    out, _model, spent = ask_ai(prompt, purpose="Live check")
-    clips = []
-    for c in sorted((c for c in out if isinstance(c, dict)), key=lambda c: -_num(c.get("score"))):
-        s, e = _snap(c, lines, words, min_len, max_len, now)
-        if e - s < min_len - 1 or _overlaps(s, e, list(existing) + clips):
-            continue
-        clips.append(_tidy(c, s, e, game))
-    return clips, spent
 
 
 def describe(text, title="", uploader="", game=None, timeout=None):
@@ -723,9 +713,10 @@ def _fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
     for w, new in zip(words, out):
         new = _CTRL.sub(" ", str(new or "")).strip()
         if roman.needs_roman(w["w"]) and new and not roman.needs_roman(new):
-            # Hindi or Urdu spelled in Roman letters. Checked against the rule-made spelling where there is one, so a
-            # translation ("lime" for चूना) is not taken for a spelling.
-            if roman.has_hindi(w["w"]) and len(new.split()) <= 2 and not _same_word(roman.to_roman(w["w"]), new):
+            # A word in another script, now in Roman letters: either the same word spelled out, or a translation into
+            # English. Both are welcome. What is not welcome is a different word that matches neither, so that is the
+            # one case checked, against the spelling this file can make itself.
+            if len(new.split()) <= 2 and not _same_word(w["w"], new):
                 new = w["w"]
         elif len(new) > max(24, len(w["w"]) * 4) or not _same_word(w["w"], new):   # a rewrite, not a fix: keep what was said
             new = w["w"]

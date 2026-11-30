@@ -6,6 +6,7 @@ limits decoding, so filters and the encoder need their own caps (measured before
 job fails."""
 import os
 import sys
+import tempfile
 import threading
 
 sys.path.insert(0, ".")
@@ -52,7 +53,8 @@ def run():
     def broken(stop=False):
         raise TypeError("put_next() missing 1 required positional argument: 'n'")
 
-    job = {"clips": stuck, "creator": None, "dir": str(Path(".").resolve()), "id": "test-resources",
+    work = tempfile.mkdtemp(prefix="pc-res-")
+    job = {"clips": stuck, "creator": None, "dir": work, "id": "test-resources",
            "status": "running", "progress": 0.9}
     jobs._wait_for_clips(job, [], {}, 1, refill=broken)
     assert stuck[0]["status"] == "error", "a clip that can never be handed out must not look queued for ever"

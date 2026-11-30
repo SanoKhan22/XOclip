@@ -109,14 +109,19 @@ def _clean(text):
 
 
 def _key(word):
-    return re.sub(r"[^a-z0-9']", "", word.lower())
+    """A word reduced to what a match compares: letters and digits only, lower case.
+
+    It used to keep only a-z, so a word in any other script came out as "" and could never be marked as the punch,
+    and every such word matched every other. Letters of every script are kept now; a caption word is compared to a
+    highlight in whatever script either happens to be in."""
+    return "".join(ch for ch in str(word).lower() if ch.isalnum() or ch == "'")
 
 
 def _groups(words, per):
     out, cur = [], []
     for w in words:
         if cur and (len(cur) >= per or sum(len(x["w"]) for x in cur) + len(w["w"]) > 16
-                    or w["s"] - cur[-1]["e"] > 0.45 or cur[-1]["w"][-1:] in ".?!"):
+                    or w["s"] - cur[-1]["e"] > 0.45 or roman.ends_sentence(cur[-1]["w"])):
             out.append(cur)
             cur = []
         cur.append(w)

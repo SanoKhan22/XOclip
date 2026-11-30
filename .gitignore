@@ -37,3 +37,5 @@ Alternatives/
 # ---- build scratch and local review pages
 .dockerbuild/
 artifacts/
+SCREENSHOTS/
+job.json
