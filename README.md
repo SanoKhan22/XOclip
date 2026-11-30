@@ -11,7 +11,7 @@ creator's live stream and clip the highlights while the stream is still running.
 
 The hosted XOclip pilot is planned around Google sign-in, private uploads, and fast captioned exports. It will reuse
 this repository's clipping engine with one web frontend and on-demand workers. The plan describes the launch scope,
-admin tools, and path to live clipping, teams, billing, and mobile. [Product plan](docs/PRODUCT-PLAN.md)
+admin tools, and path to live clipping, teams, billing, and mobile. [Product requirements](docs/PRD.md) · [Build progress](docs/PROGRESS.md)
 
 ## What it does
 

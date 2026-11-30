@@ -21,5 +21,5 @@ exploited on a hosted instance. You will get a reply within 72 hours.
 
 ## Running a public instance
 
-Read `docs/PRODUCT-PLAN.md` part H before exposing a URL: SSRF rules for any server-side fetch, per-user quotas,
+Read the [PRD data and access boundaries](docs/PRD.md#data-and-access-boundaries) before exposing a URL: SSRF rules for any server-side fetch, per-user quotas,
 retention policy, takedown contact, and a licence check on anything you add.

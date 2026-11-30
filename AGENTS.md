@@ -65,3 +65,18 @@ are there, and only then offer to delete the old folder. Never delete anything w
 - **Pages** are plain HTML, CSS and JavaScript. Keep the existing palette, no shadows, and hover states that
   change colour only.
 - Comments and messages are written in plain language for people who do not program. Keep that tone.
+
+## Handling pivots, upgrades and new features
+
+Use [docs/PRD.md](docs/PRD.md) as the living product requirements and technical design. Use
+[docs/PROGRESS.md](docs/PROGRESS.md) for the current phase, work status, and decision log.
+
+When a tool, feature, or architecture decision changes:
+
+1. Check the effect on creator workflows, existing code, data and migrations, cost, and operating effort.
+2. Replace the outdated requirement directly in the PRD. Keep one active version of the decision.
+3. Add a dated entry under **Decision Log** in the progress file with the decision and why it changed. Update the
+   phase or checklist if the change affects the work in progress.
+
+Evaluate changes from product, software engineering, and CTO perspectives. Check the creator benefit, how the
+change can be built and verified, and how it affects reliability, cost, and support as XOclip grows.
