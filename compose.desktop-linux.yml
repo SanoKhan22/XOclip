@@ -1,0 +1,28 @@
+# This local Linux installation uses systemd-resolved and an existing XOclip data volume.
+# Update with: docker compose -f compose.desktop-linux.yml up -d --build
+name: xoclip-desktop
+services:
+  app:
+    container_name: xoclip-desktop-test
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    dns:
+      - 127.0.0.53
+    environment:
+      XOCLIP_HOST: 127.0.0.1
+      XOCLIP_PORT: "8766"
+      XOCLIP_PUBLIC_URL: http://127.0.0.1:8766
+      XOCLIP_ACCOUNTS: "1"
+      XOCLIP_TRUST_PROXY: "0"
+    volumes:
+      - xoclip_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+volumes:
+  xoclip_data:
+    external: true
+    name: xoclip-desktop-test-data
