@@ -7,11 +7,21 @@ A short map for contributors and AI coding assistants.
 ## Product and repository decisions
 
 Use [docs/PRD.md](docs/PRD.md) for product requirements and component boundaries. Track the current phase and
-upcoming work in [docs/PROGRESS.md](docs/PROGRESS.md). When a decision changes, check the effect on creators,
-code, data, and cost. Update the PRD and record the dated reason in the progress log.
+upcoming work in [docs/PROGRESS.md](docs/PROGRESS.md). Use [docs/EXECUTION.md](docs/EXECUTION.md) for task steps,
+verification, debugging, and handoffs between coding agents. When a decision changes, check the effect on
+creators, code, data, and cost. Update the PRD and record the dated reason in the progress log.
 
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
+
+## Marking work done
+
+- Use Markdown checkboxes for implementation tasks and their verification steps in [docs/EXECUTION.md](docs/EXECUTION.md).
+- Mark a check `[x]` only after running the relevant command or manual check and confirming the expected result.
+- Mark the parent task complete in [docs/PROGRESS.md](docs/PROGRESS.md) only after its required checks pass. Record the
+  commands, results, and environment so the next agent can verify the handoff.
+- Leave failing, skipped, or blocked checks unchecked. Record the reason and the next concrete action. Apply these
+  rules in every coding agent, including after switching tools or sessions.
 
 ## Installing or updating XOclip for someone
 
