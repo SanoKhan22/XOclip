@@ -1,0 +1,25 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg and fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-inter
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Syntax
+        run: python -m py_compile studio/*.py studio/selection/*.py
+      - name: Test suite
+        env:
+          XOCLIP_FETCH_MODEL: "0"
+          XOCLIP_UPDATE_CHECK: "0"
+        run: python tests/run.py
