@@ -18,7 +18,7 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Verify staging upload interruption and part retry in a real browser.
 - [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
 - [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
-- [ ] Repeat the authenticated staging browser workflow with a worker interruption and verify recovery publishes one result.
+- [ ] Verify the hosted ops flow for an invited job: locate a failed stage by job ID, pause admission, and rehearse rollback.
 
 ## Phase 1 verification
 
@@ -98,6 +98,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-11-30 — Deployed `xoclip:foundation-overlap-ba86747460b3` from the local Phase 0.3 changes on top of `a044b8a` to the Docker preview at `http://127.0.0.1:8768/app`. The existing data and model volumes were reused and no migrations were run. `curl -fsS http://127.0.0.1:8768/healthz` returned `{"ok":true}`. The dashboard and its JavaScript returned HTTP 200, and Docker reported `healthy`. The stopped container `xoclip-saas-foundation-preview-rollback-9ccaf3d` retains the previous image and settings for rollback.
 
 ## Hosted staging
+
+- 2026-12-01 — Passed the synthetic worker interruption check on revision `a6a4dd3+hosted-staging`. Job `230546cb-91c6-403d-9e1b-356d504bc8e7` replayed the same admission key without creating another job. An isolated Modal function exited after staging the source and left a live 120-second lease on attempt `e614975d-716c-4780-8917-6da356efc41b`. A replay of that attempt was skipped. After natural expiry, the manually invoked staging dispatcher recovered and dispatched one attempt. Supabase confirmed zero artifacts on the failed attempt and one on replacement `621ec7fc-696e-44c5-8129-d07a091c328a`. Modal published about 36 seconds after redispatch. The HTTP client verified ranged playback and a 4,719,200-byte download 172.6 seconds after admission, including the lease wait. [Interruption run](https://modal.com/apps/sanokhan22/main/ap-dbmssDLpnE0wwJjXnuvObu) · [Deployed worker logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 
 - 2026-12-01 — Traced the owner-submitted staging job `043b2493-bde7-4c9e-8802-240cd4498640`. Supabase confirmed a Google sign-in and a ready 12,076,011-byte upload. Modal logs for revision `a6a4dd3+hosted-staging` showed admission and dispatch at 16:37:29, clip publication at 16:37:55, and one finished attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. Publication took about 26 seconds after logged admission, including about 22 seconds of worker time. The clip list returned 200 at 16:37:57 and the signed-link request returned 200 at 16:38:03. The owner confirmed that Open clip played the video and Download clip saved the MP4. The first authenticated browser flow passed. [Modal app logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 

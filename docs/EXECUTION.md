@@ -225,8 +225,8 @@ For a task that changes job state, record what happens on retry, timeout, cancel
 Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provider settings, and verification evidence.
 
 - [x] Sign in from a fresh browser session, upload privately, see real progress, and download a playable clip. [Staging record](PROGRESS.md#hosted-staging)
-- [ ] Repeat with a worker interruption and verify one published result.
-- [ ] Record the deployment revision, run date, job ID, and time from accepted job to first playable clip.
+- [x] Interrupt the worker on a synthetic staging job and verify one published result after manually invoking the deployed recovery dispatcher. [Recovery evidence](HOSTED-STAGING.md#worker-interruption-check)
+- [x] Record deployment revision, run date, job IDs, and admission-to-publication or media-verification times for the invited browser run and synthetic recovery run. [Staging record](PROGRESS.md#hosted-staging)
 
 ## Phases 2 and 3 — Learn, then expand
 

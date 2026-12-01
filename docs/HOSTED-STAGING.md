@@ -30,3 +30,12 @@ For R2 troubleshooting, use a real signed part URL and send an OPTIONS request w
 - [x] Verify R2 CORS at the HTTP boundary. After the owner saved the rule, the signed preflight returned 204 for the exact staging origin and allowed PUT with Content-Type. The signed PUT returned 200 with the matching origin header.
 - [x] Verify a live browser upload, job progress and clip publication. The owner submitted a real upload after Google sign-in. Staging confirmed one successful Modal attempt, one published clip, and HTTP 200 from the clip list and signed-link requests. [Run evidence](PROGRESS.md#hosted-staging)
 - [x] Confirm playback and the saved download in the invited browser. The owner confirmed that Open clip played the video and Download clip saved the MP4. [Run evidence](PROGRESS.md#hosted-staging)
+
+## Worker interruption check
+
+- [x] Admit a synthetic staging upload through the hosted API with a test identity. Replay its admission key and verify one job and one initial dispatch.
+- [x] Exit the isolated Modal worker after it claims a live lease and reads the source from R2. Observe natural lease expiry. Keep the staging API and deployed worker available during the interruption.
+- [x] Invoke the deployed staging dispatcher and verify a single replacement finishes the original job. Compare the database and logs for both attempts. Verify one published clip, an HTTP 206 preview, and an HTTP 200 download of the same size as the saved artifact.
+- [ ] Exercise failure lookup for an invited job in the hosted ops view once that view is available. Recovery was exercised through the staging API and worker with a synthetic identity.
+
+This staging deployment requires an operator to invoke recovery. The synthetic job spent 172.6 seconds from admission to confirmed media delivery, including the lease wait. [Run evidence](PROGRESS.md#hosted-staging)
