@@ -1,5 +1,6 @@
 export type Upload = { id: string; part_size: number; status: string; uploaded_parts: number[] };
 export type Job = { id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number };
+export type RecentJob = Job & { filename: string };
 export type Clip = { id: string; title: string };
 export type Links = { preview_url: string; download_url: string };
 

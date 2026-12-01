@@ -101,6 +101,21 @@ def main():
                                 (workspace, rejected)).fetchone() is None
         print("PASS concurrent admissions enforce the active quota without saving rejected jobs or attempts")
 
+        recent = client.get(prefix)
+        assert recent.status_code == 200 and recent.headers["Cache-Control"] == "no-store"
+        records = recent.json()
+        assert {job["id"] for job in records} == {job_id, *(r.json()["id"] for r in results if r.status_code == 202)}
+        assert all(job["filename"] == "test.mp4" and job["source_id"] == source for job in records)
+        assert [job["created_at"] for job in records] == sorted(
+            (job["created_at"] for job in records), reverse=True
+        )
+        assert client.get(prefix, headers=other_headers).status_code == 404
+        assert client.get(foreign_prefix).status_code == 404
+        assert client.get(foreign_prefix, headers=other_headers).json() == []
+        assert client.get(prefix, headers={"Authorization": ""}).status_code == 401
+        print("PASS recent jobs are newest first, private to the workspace, and never cached")
+
+
         url = f"{prefix}/{job_id}"
         cancelled = client.post(url + "/cancel")
         assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled", cancelled.text

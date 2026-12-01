@@ -50,6 +50,19 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False):
     return conn.execute(query, (workspace_id, job_id, user_id)).fetchone()
 
 
+def recent_for_member(conn, workspace_id, user_id, *, limit):
+    return conn.execute(
+        """SELECT jobs.*, uploads.filename
+        FROM xoclip.jobs AS jobs
+        JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
+        JOIN xoclip.upload_sessions AS uploads ON uploads.id = jobs.source_id
+            AND uploads.workspace_id = jobs.workspace_id
+        WHERE jobs.workspace_id = %s AND members.user_id = %s
+        ORDER BY jobs.created_at DESC, jobs.id DESC LIMIT %s""",
+        (workspace_id, user_id, limit),
+    ).fetchall()
+
+
 def request_cancel(conn, job_id, *, queued):
     if queued:
         conn.execute(

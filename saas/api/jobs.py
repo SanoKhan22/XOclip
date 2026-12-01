@@ -16,6 +16,7 @@ from .uploads import Storage
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs", tags=["Jobs"])
 MEDIA_LINK_SECONDS = 300
+RECENT_JOBS_LIMIT = 10
 
 
 class NewJob(BaseModel):
@@ -30,6 +31,10 @@ class Job(BaseModel):
     progress: float
     created_at: datetime
     cancel_requested: bool
+
+
+class RecentJob(Job):
+    filename: str
 
 
 class Clip(BaseModel):
@@ -88,6 +93,14 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         # The function-scoped transaction commits before the response's background tasks run.
         background.add_task(_notify, dispatch, job["id"], job["attempt_id"])
     return _view(job)
+
+
+@router.get("", response_model=list[RecentJob])
+def recent(workspace_id: UUID, response: Response, user_id: UserId, conn: Database):
+    if workspaces.get_for_user(conn, workspace_id, user_id) is None:
+        raise HTTPException(404, "Workspace not found.")
+    response.headers["Cache-Control"] = "no-store"
+    return [_view(row) for row in jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT)]
 
 
 @router.get("/{job_id}", response_model=Job)

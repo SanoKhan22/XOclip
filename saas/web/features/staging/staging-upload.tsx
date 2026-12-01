@@ -3,7 +3,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Clip, type Job, type Links, type Upload, request, sendParts } from "./staging-client";
+import { type Clip, type Job, type Links, type RecentJob, type Upload, request, sendParts } from "./staging-client";
 
 type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
@@ -14,6 +14,9 @@ export function StagingUpload() {
   const [workspace, setWorkspace] = useState("");
   const [file, setFile] = useState<File>();
   const [job, setJob] = useState<Job>();
+  const [recentJobs, setRecentJobs] = useState<RecentJob[]>();
+  const [historyError, setHistoryError] = useState("");
+  const [historyRetry, setHistoryRetry] = useState(0);
   const [clips, setClips] = useState<Clip[]>([]);
   const [links, setLinks] = useState<Record<string, Links>>({});
   const [progress, setProgress] = useState("");
@@ -23,7 +26,7 @@ export function StagingUpload() {
   const draft = useRef<{ id: string; key: string } | null>(null);
   const user = session?.user.id;
   const token = session?.access_token ?? "";
-  const endpoint = workspace ? `/v1/workspaces/${workspace}` : "";
+  const endpoint = user && workspace ? `/v1/workspaces/${workspace}` : "";
 
   useEffect(() => {
     let dispose = () => {};
@@ -57,6 +60,22 @@ export function StagingUpload() {
     return () => controller.abort();
   }, [user, token]);
 
+  useEffect(() => {
+    if (!endpoint || !token) return;
+    const controller = new AbortController();
+    request<RecentJob[]>(`${endpoint}/jobs`, token, { signal: controller.signal })
+      .then((jobs) => {
+        if (controller.signal.aborted) return;
+        setRecentJobs(jobs);
+        setJob((selected) => selected ?? jobs[0]);
+        setHistoryError("");
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setHistoryError(text(failure));
+      });
+    return () => controller.abort();
+  }, [endpoint, historyRetry, token]);
+
   const jobId = job?.id;
   useEffect(() => {
     if (!endpoint || !token || !jobId) return;
@@ -68,6 +87,7 @@ export function StagingUpload() {
         const next = await request<Job>(path, token, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setJob(next);
+        setRecentJobs((previous) => previous?.map((row) => row.id === next.id ? { ...row, ...next } : row));
         if (next.status === "done") {
           const result = await request<Clip[]>(`${path}/clips`, token, { signal: controller.signal });
           if (!controller.signal.aborted) setClips(result);
@@ -100,6 +120,8 @@ export function StagingUpload() {
     }
     setWorkspace("");
     setJob(undefined);
+    setRecentJobs(undefined);
+    setHistoryError("");
     setFile(undefined);
     setClips([]);
     setLinks({});
@@ -140,6 +162,10 @@ export function StagingUpload() {
         body: JSON.stringify({ source_id: upload.id }),
       });
       setJob(result);
+      setRecentJobs((previous) => [
+        { ...result, filename: file.name },
+        ...(previous ?? []).filter((row) => row.id !== result.id),
+      ].slice(0, 10));
       setClips([]);
       setLinks({});
       draft.current = null;
@@ -154,7 +180,7 @@ export function StagingUpload() {
   async function openClip(clip: Clip) {
     try {
       const result = await request<Links>(`${endpoint}/jobs/${jobId}/clips/${clip.id}/links`, token);
-      setLinks((current) => ({ ...current, [clip.id]: result }));
+      setLinks((current) => ({ ...current, [`${jobId}/${clip.id}`]: result }));
     } catch (failure) {
       setError(text(failure));
     }
@@ -177,33 +203,63 @@ export function StagingUpload() {
           </div>
           <form className="grid gap-3 rounded-xl border p-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             <label htmlFor="staging-video" className="font-medium">Video file</label>
-            <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!workspace || busy || active}
+            <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!recentJobs || busy || active}
               onChange={(event) => { setFile(event.target.files?.[0]); draft.current = null; setError(""); }} />
-            <Button type="submit" disabled={!file || !workspace || busy || active}>Make clips</Button>
+            <Button type="submit" disabled={!file || !recentJobs || busy || active}>Make clips</Button>
             {progress && <p role="status">{progress}</p>}
           </form>
         </>
       )}
+      {session && historyError && (
+        <div className="space-y-2">
+          <p role="alert">Couldn’t load your recent jobs. {historyError}</p>
+          <Button variant="secondary" onClick={() => setHistoryRetry((value) => value + 1)}>Retry recent jobs</Button>
+        </div>
+      )}
+      {session && !!recentJobs?.length && (
+        <section className="space-y-3 rounded-xl border p-5" aria-labelledby="recent-clip-jobs">
+          <h2 id="recent-clip-jobs" className="text-xl font-semibold">Recent jobs</h2>
+          <ul className="space-y-2">
+            {recentJobs.map((row) => (
+              <li key={row.id}>
+                <Button variant={row.id === jobId ? "primary" : "secondary"} className="max-w-full break-all"
+                  aria-pressed={row.id === jobId} disabled={busy} onClick={() => {
+                    if (row.id === jobId) return;
+                    setJob(row);
+                    setClips([]);
+                    setLinks({});
+                    setError("");
+                  }}>
+                  {row.filename} · {row.status}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {error && <p role="alert" className="rounded-lg border p-3">{error}</p>}
-      {job && (
+      {session && job && (
         <section className="space-y-3 rounded-xl border p-5" aria-label="Clip job">
           <h2 className="text-xl font-semibold">Clip job</h2>
           <p role="status">{job.stage || job.status}{active ? ` · ${Math.round(job.progress * 100)}%` : ""}</p>
           <p className="break-all text-sm">Job ID {job.id}</p>
           {error && <Button onClick={() => { setError(""); setPollRetry((value) => value + 1); }}>Refresh status</Button>}
           {job.status === "done" && !clips.length && <p>No clips available yet.</p>}
-          {clips.map((clip) => (
-            <article key={clip.id} className="space-y-3 border-t pt-3">
-              <h3 className="font-medium">{clip.title || clip.id}</h3>
-              <Button onClick={() => void openClip(clip)}>{links[clip.id] ? "Refresh clip links" : "Open clip"}</Button>
-              {links[clip.id] && (
-                <>
-                  <video controls playsInline src={links[clip.id].preview_url} className="max-h-96 max-w-full" />
-                  <a className="block underline" href={links[clip.id].download_url}>Download clip</a>
-                </>
-              )}
-            </article>
-          ))}
+          {clips.map((clip) => {
+            const media = links[`${job.id}/${clip.id}`];
+            return (
+              <article key={clip.id} className="space-y-3 border-t pt-3">
+                <h3 className="font-medium">{clip.title || clip.id}</h3>
+                <Button onClick={() => void openClip(clip)}>{media ? "Refresh clip links" : "Open clip"}</Button>
+                {media && (
+                  <>
+                    <video controls playsInline src={media.preview_url} className="max-h-96 max-w-full" />
+                    <a className="block underline" href={media.download_url}>Download clip</a>
+                  </>
+                )}
+              </article>
+            );
+          })}
         </section>
       )}
     </main>

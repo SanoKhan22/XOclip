@@ -7,7 +7,8 @@ const jobPath = "/v1/workspaces/workspace/jobs/job";
 test("staging resumes a failed upload part and opens a published clip", async ({ page }) => {
   const partRequests: string[] = [];
   let secondAttempt = 0;
-  let admitted = false;
+  let admitted = 0;
+  let complete = false;
   await page.addInitScript(() => {
     sessionStorage.setItem("sb-xoclip-staging-fixture-auth-token", JSON.stringify({
       access_token: "fixture-token", refresh_token: "fixture-refresh",
@@ -22,7 +23,9 @@ test("staging resumes a failed upload part and opens a published clip", async ({
   await page.route("**/v1/workspaces/workspace/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     const upload = { id: "upload", part_size: 4, status: "pending", uploaded_parts: [] };
-    const job = { id: "job", status: "done", stage: "Ready", progress: 1 };
+    const job = complete
+      ? { id: "job", status: "done", stage: "Ready", progress: 1 }
+      : { id: "job", status: "running", stage: "Transcribing", progress: 0.4 };
     if (path === "/v1/workspaces/workspace/uploads") return route.fulfill({ json: upload });
     if (path === uploadPath) return route.fulfill({ json: { ...upload, uploaded_parts: [1] } });
     if (path.startsWith(`${uploadPath}/parts/`)) {
@@ -31,8 +34,11 @@ test("staging resumes a failed upload part and opens a published clip", async ({
     }
     if (path.endsWith("/finalize")) return route.fulfill({ json: { ...upload, status: "ready" } });
     if (path === "/v1/workspaces/workspace/jobs") {
+      if (route.request().method() === "GET") {
+        return route.fulfill({ json: admitted ? [{ ...job, filename: "fixture.mp4" }] : [] });
+      }
       expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-      admitted = true;
+      admitted++;
       return route.fulfill({ json: { ...job, status: "queued", stage: "Waiting for a worker" } });
     }
     if (path === jobPath) return route.fulfill({ json: job });
@@ -49,9 +55,17 @@ test("staging resumes a failed upload part and opens a published clip", async ({
   await page.getByLabel("Video file").setInputFiles({ name: "fixture.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8) });
   await page.getByRole("button", { name: "Make clips" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Upload part 2 failed (503).");
-  expect(admitted).toBe(false);
+  expect(admitted).toBe(0);
   await page.getByRole("button", { name: "Make clips" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
+  expect(admitted).toBe(1);
+  complete = true;
   await expect(page.getByRole("heading", { name: "Test clip" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Test clip" })).toBeVisible();
+  expect(admitted).toBe(1);
   expect(partRequests).toEqual(["/1.staging-test-part", "/2.staging-test-part", "/2.staging-test-part"]);
   await page.getByRole("button", { name: "Open clip" }).click();
   await expect(page.locator("video")).toHaveAttribute("src", "/sample/xoclip-demo-clean.mp4");

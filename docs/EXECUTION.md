@@ -215,6 +215,8 @@ On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJ
 
 ### 1.3b Operations and release
 
+- [x] Restore recent hosted jobs after reload. Verify desktop and phone reload without a duplicate admission, plus workspace isolation and cache controls. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
+- [ ] Reopen the prior real job as the invited creator after staging deployment.
 - [ ] Add correlated event logs, a small admin view, pause admission, CI checks for hosted entry points, and a staging deploy. Link deployment revisions and incident evidence.
 - [ ] Start an invited job, inject a failure, and locate its ID and failed stage from the ops view. Verify a release can be rolled back and the admission switch works.
 

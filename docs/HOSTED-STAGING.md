@@ -31,6 +31,12 @@ For R2 troubleshooting, use a real signed part URL and send an OPTIONS request w
 - [x] Verify a live browser upload, job progress and clip publication. The owner submitted a real upload after Google sign-in. Staging confirmed one successful Modal attempt, one published clip, and HTTP 200 from the clip list and signed-link requests. [Run evidence](PROGRESS.md#hosted-staging)
 - [x] Confirm playback and the saved download in the invited browser. The owner confirmed that Open clip played the video and Download clip saved the MP4. [Run evidence](PROGRESS.md#hosted-staging)
 
+## Reopen recent jobs
+
+- [x] Verify that the workspace job list is private and newest first in hosted API tests. It returns up to ten jobs with no-store caching.
+- [x] In desktop and phone browser fixtures, refresh during processing and after completion. The page reopens the job, can request clip links, and does not upload or submit it again.
+- [ ] Verify the previously completed real job reopens after refreshing the live staging page under the invited Google account.
+
 ## Worker interruption check
 
 - [x] Admit a synthetic staging upload through the hosted API with a test identity. Replay its admission key and verify one job and one initial dispatch.
