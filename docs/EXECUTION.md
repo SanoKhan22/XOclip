@@ -70,23 +70,23 @@ At revision `550970f`, a disposable Docker check reproduced two cases. Reading a
 
 **Files** — [studio/brain.py](../studio/brain.py) for candidate selection and [studio/recorded.py](../studio/recorded.py) for offsets and delivery. Add `tests/test_clip_overlap.py` and register it in [tests/run.py](../tests/run.py).
 
-- [ ] Test recorded candidate pairs covering no intersection, touching bounds, identical bounds, a nested short clip, exactly 0.35, and just over 0.35. Include an invalid or zero-length span that cannot cause division by zero. Assert rejection is symmetric and the stronger valid candidate wins.
-- [ ] Use intersection length divided by the shorter positive duration. Allow exactly 0.35. Apply the rule after snapping bounds, while candidates are ranked and before committing a duplicate to render. Check where the existing AI and loudness paths converge. `brain._overlaps` has other callers, so protect live behavior with a regression check if you change the shared predicate.
-- [ ] Test candidates from distinct selection windows and around recorded block boundaries. Confirm final displayed timestamps and clip count remain correct. Run `python tests/test_clip_overlap.py`, `python tests/run.py`, and one recorded upload through the dashboard.
+- [x] Test recorded candidate pairs covering no intersection, touching bounds, identical bounds, a nested short clip, exactly 0.35, and just over 0.35. Include an invalid or zero-length span that cannot cause division by zero. Assert rejection is symmetric and the stronger valid candidate wins.
+- [x] Use intersection length divided by the shorter positive duration. Allow exactly 0.35. Apply the rule after snapping bounds in the AI and loudness paths, while candidates are ranked and before submitting to render. Compare against clips already saved by an interrupted job.
+- [x] Test candidates from distinct selection windows and around recorded block boundaries. Confirm final displayed timestamps and clip count. Run `python tests/test_clip_overlap.py`, `python tests/run.py`, and one recorded upload through the dashboard. See the [progress log](PROGRESS.md#completed) for the observed results.
 
 ### 0.4 — Place captions clear of source captions
 
 **Files** — [studio/quality.py](../studio/quality.py) or a focused detector beside it, [studio/recorded.py](../studio/recorded.py) for source and clip metadata, and [studio/render.py](../studio/render.py) for caption geometry. Add `tests/test_source_caption_bands.py`.
 
-- [ ] Build repeatable fixtures for captioned and clean footage, gameplay HUD and persistent lower-thirds, and an uncertain or unreadable source. Use synthetic media or a clip you have permission to use.
-- [ ] Sample representative frames with bounded work. Return a band only when evidence recurs confidently. Keep source-space detection separate from layout-specific output coordinates. Apply placement in the renderer and preserve the caption-off setting and fallback placement.
-- [ ] Confirm preview and export stay readable in crop, blur, and gameplay layouts. Run focused detector and caption tests plus `python tests/run.py`. Save fixture details and the observed placement with the task outcome.
+- [x] Build repeatable fixtures for captioned and clean footage, a changing gameplay HUD, persistent lower-thirds, sparse text, and unreadable input.
+- [x] Sample up to five frames per recorded clip. Keep the detected band in source coordinates until rendering. Move captions away from the band when there is a clear slot, and respect the caption-off setting.
+- [x] Check the gap between the source and generated text in decoded crop, blur, gameplay overlay, and gameplay split frames. Check dashboard playback on a normal upload. Run `python tests/test_source_caption_bands.py` and `python tests/run.py`, which also runs `tests/test_captions.py`. See the [progress log](PROGRESS.md#phase-0-exit-verification) for fixture and playback results.
 
 ### Phase 0 exit check
 
-- [ ] Run the full regression suite.
-- [ ] Generate a playable MP4 through the normal local upload route. Check decoding and caption placement using a known short sample.
-- [ ] Record the commit, source class, elapsed time, output dimensions, and observed result.
+- [x] Run the full regression suite.
+- [x] Generate a playable MP4 through the normal local upload route. Check decoding and caption placement using a known short sample.
+- [x] Record the base commit and local engine diff, source class, elapsed time, output dimensions, and observed result. [Verification record](PROGRESS.md#phase-0-exit-verification)
 
 Phase 0 uses local tools and fixtures. Provider credentials enter the work when Phase 1 reaches staging.
 
@@ -96,31 +96,65 @@ Start with one working vertical slice. Keep proposed entry points under the dire
 
 ### 1.1a Identity and workspace
 
-- [ ] FastAPI entry point, Google sign-in using Supabase Auth, authenticated user lookup, workspace membership, and migrations in the hosted API and data modules.
-- [ ] Test expired or invalid sessions and cross-workspace access. Confirm the server determines the owner and workspaces cannot read each other's data.
+- [x] Add a PostgreSQL migration for personal workspaces and membership in `saas/data/migrations/`. Test a clean database and an upgrade alongside existing data.
+- [x] Add the hosted FastAPI entry point in `saas/api/`. Verify bearer tokens with the configured Supabase project and derive identity from the verified user. Provide a user lookup, idempotent personal workspace creation, and membership-scoped workspace lookup.
+- [x] Test invalid and expired bearer tokens, authentication service failure, simultaneous workspace creation, and cross-workspace reads against PostgreSQL with a Supabase HTTP fixture.
+- [ ] In staging, configure Supabase Google OAuth and verify a real Google sign-in and bearer request. The staging settings and browser sign-in flow are pending. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+
+Run `python -m pip install -r saas/api/requirements.txt` in the hosted API environment. Set `XOCLIP_HOSTED_DATABASE_URL`, `XOCLIP_SUPABASE_URL`, and `XOCLIP_SUPABASE_PUBLISHABLE_KEY` through environment settings. Apply [the migration](../saas/data/migrations/0001_identity.sql) once with `psql -X -v ON_ERROR_STOP=1 -1` using the migration role. Give the API role schema `USAGE` and table `SELECT` and `INSERT` on the two hosted tables. Keep the schema out of Supabase's exposed Data API schemas. Start with `python -m uvicorn saas.api.app:create_app --factory`.
+
+The [hosted CI job](../.github/workflows/ci.yml) runs `python tests/test_hosted_identity.py` against a disposable migrated PostgreSQL database. The test substitutes the Supabase HTTP endpoint. The migration is additive. On code rollback, retain the two tables and their memberships.
 
 ### 1.1b Upload session
 
-- [ ] Issue scoped, short-lived R2 upload URLs. Add finalize and expiry. Verify object ownership, upload size, and approved media before marking the source ready.
-- [ ] Interrupt and resume an upload. Finalize twice and get one usable source. Reject an oversized file, wrong key, and finalized object from another account.
+- [x] Add PostgreSQL upload session records and workspace-scoped endpoints to create a session, inspect received parts, sign individual parts, and finalize.
+- [x] Use private R2 multipart storage. Bind each URL to the generated key, upload ID, part number and expected size. Verify committed object ownership, exact byte count, video and audio streams before a source is ready.
+- [x] Test resuming with received parts, repeated finalization, recovery after completion, expiry, oversized or unapproved media, and cross-workspace access. Include the checks in the hosted CI job.
+- [ ] Verify a browser upload and retry against the staging R2 bucket after its endpoint, scoped credentials, CORS policy, and upload screen are configured.
+
+Apply [the upload migration](../saas/data/migrations/0002_upload_sessions.sql) with the migration role. Grant the API role `SELECT` and `INSERT` on `xoclip.upload_sessions` and `UPDATE` on `status` and `object_etag`. Install FFmpeg so the hosted API can use `ffprobe` for stream inspection. Reverting API code leaves existing sessions and the migration in place.
+
+Set `XOCLIP_R2_ENDPOINT` to the R2 account's HTTPS S3 endpoint and `XOCLIP_R2_BUCKET` to the private bucket. Put the bucket-scoped credentials in `XOCLIP_R2_ACCESS_KEY_ID` and `XOCLIP_R2_SECRET_ACCESS_KEY`. Allow `PUT` from the exact staging dashboard origin in the bucket CORS policy. Configure expiration for incomplete multipart uploads. If finalization returns HTTP 503 after R2 commits the object, retry the same session before it expires. For an expired session whose object was already committed, check its upload ID metadata before removing the orphan, so a ready source is preserved. [R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/) · [R2 object lifecycle](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)
 
 ### 1.1c Durable admission
 
-- [ ] Add PostgreSQL job and attempt records, idempotent submission, quotas, stages, and cancellation state. Record admission durably before dispatch.
-- [ ] Retry the same submission, fail dispatch after acceptance, and recover the queued record. Verify a rejected request leaves no admitted job and no consumed quota.
+- [x] Add `0003_job_admission.sql` and `saas/data/jobs.py` for jobs and attempts. Reference a ready upload in the same workspace and create the job and its first attempt in one transaction. Expose a database query for queued attempts that can be dispatched again.
+- [x] Add `POST /v1/workspaces/{workspace_id}/jobs` with a UUID `Idempotency-Key`, plus status and cancellation endpoints. Serialize admission per workspace and count only queued or running jobs toward the active limit. A repeated key for the same source returns the original job. Reusing the key for a different source returns HTTP 409.
+- [x] Verify duplicate submissions, concurrent quota enforcement, cross-workspace isolation, dispatch failure after commit, and queued and running cancellation in `tests/test_hosted_jobs.py`. Test the migration from clean and existing databases and add the tests to hosted CI.
+
+The pilot default is three active jobs per workspace. Set `XOCLIP_HOSTED_MAX_ACTIVE_JOBS` to adjust it. Apply [the admission migration](../saas/data/migrations/0003_job_admission.sql) before starting this API version. Grant the API role `SELECT` and `INSERT` on both job tables, `UPDATE` on `jobs.status`, `jobs.stage`, `jobs.cancel_requested_at`, and `job_attempts.status`.
+
+A dispatch timeout leaves the accepted job queued. Use the job and attempt IDs from the API log to find the records. The Phase 1.2a dispatcher uses `saas.data.jobs.pending_attempts()` to find work. The worker claims the attempt atomically before processing. Claim and cancellation lock the job before the attempt. For a code rollback, keep the job and attempt tables and the upload constraint so queued jobs can be recovered after restoring a compatible API and worker.
 
 ### 1.2a Worker claim
 
-- [ ] Add a Modal worker that claims the attempt, stages the source, calls the shared engine, and reports checkpoints and progress.
-- [ ] Run a prepared upload through a real worker. Interrupt it and verify an expired claim is recoverable. A stale attempt cannot overwrite the current job.
+- [x] Add `0004_worker_leases.sql` and `saas/data/attempts.py` for atomic claims, heartbeats, progress, and expiry recovery. All worker writes must verify the live lease. Recovery cancels a cancelled job or creates a replacement attempt, up to three attempts.
+- [x] Add the worker runner and on-demand Modal entry point in `saas/workers/`. Stage the verified R2 source by its saved ETag and byte count. Run the shared engine in workspace context and report checkpoint summaries. Keep scratch files until the run ends so Phase 1.2b can deliver them.
+- [x] Test simultaneous claims, an expired lease, stale progress and completion, cancellation, and a real local render using the worker runner in Docker. Add the reproducible lease and runner checks to hosted CI.
+- [x] Run one prepared upload through Modal staging and interrupt the first attempt to exercise expiry recovery. Verified that the replacement read the R2 upload, rendered one clip, and completed the same job. [Staging record](PROGRESS.md#hosted-staging)
+
+Apply [the worker lease migration](../saas/data/migrations/0004_worker_leases.sql) before deploying the worker or enabling the new API job response. The worker role needs schema `USAGE`, `SELECT` on `upload_sessions`, `jobs`, and `job_attempts`, `INSERT` on `job_attempts`, and `UPDATE` on `jobs.status`, `jobs.stage`, `jobs.progress`, `job_attempts.status`, `job_attempts.lease_token`, `job_attempts.lease_expires_at`, and `job_attempts.checkpoint`.
+
+The Modal app reads `XOCLIP_HOSTED_DATABASE_URL` from the `xoclip-worker-db` secret and the four R2 settings from `xoclip-worker-r2`. For Phase 1.2a, use a bucket-scoped read credential for the worker. From the repository root, `modal deploy -m saas.workers.modal_app` registers the worker. Invoke `render_attempt` for a known staging job or `dispatch_pending` to recover expired leases and dispatch up to two queued attempts. The worker has no automatic schedule in this phase. Keep queued records and migrations during rollback. Stop new dispatch and let leases expire before restoring a worker that knows how to recover them. [Modal functions](https://modal.com/docs/guide/functions)
+
+For Supabase, use a session-pooler connection URL with `sslmode=verify-full`. Before running or deploying the Modal app, set `XOCLIP_HOSTED_DB_CA_FILE` locally to the downloaded Supabase database CA certificate. The app copies it into the Modal database and render images and sets `PGSSLROOTCERT` for both. [Supabase SSL configuration](https://supabase.com/docs/guides/platform/ssl-enforcement)
 
 ### 1.2b Deliver output
 
-- [ ] Upload artifacts to attempt-scoped keys. Publish clip metadata only for the current attempt. Issue signed preview and download URLs after checking access.
-- [ ] Retry artifact delivery and verify exactly one visible result. Test failed staging, playback, download, URL expiry, and independent access by two workspaces.
+- [x] Store rendered MP4s in private, attempt-scoped R2 keys. Retry a lost storage response without overwriting existing bytes. Publish clip metadata in the same PostgreSQL transaction that finishes the live attempt.
+- [x] Expose clips and short-lived preview and download links to workspace members. Verify cancellation, expired leases, failed staging, duplicate delivery, playback, download, URL expiry, and workspace isolation.
+- [x] Log admission, claim, staging, render stages, delivery retry, publication, and link issuance with job and attempt IDs. Verify the logs and record the commands and results.
+- [x] Run the linked job against staging R2 and Supabase, then fetch the published clip through the signed links. Verify matching object metadata, ranged playback, the download checksum, FFmpeg decode, private access, and link expiry. [Staging record](PROGRESS.md#hosted-staging)
+
+Apply [the clip artifact migration](../saas/data/migrations/0005_clip_artifacts.sql). Grant the worker `INSERT` and the API role `SELECT` on `xoclip.clip_artifacts`. The worker now needs bucket-scoped R2 write access. For rollback, retain the metadata and files and stop running the new worker before restoring an earlier API. A stopped attempt can leave private objects under its attempt prefix. Check the attempt row and its published metadata before any cleanup.
 
 ### 1.3a Creator dashboard
 
+Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services.
+
+- [x] Stage A implementation and checks. Serve the static prototype with sample projects, processing, failure, empty, upload selection, and playable results.
+- [ ] Stage A owner review. Approve navigation, upload placement, status wording, and clip review on desktop and mobile before beginning Stage B.
+- [ ] Review the [Sano brand studies](SANO-MASCOT.md#workflow-and-review-gates). After visual approval, build and test the shared component, then wire welcome and project reactions alongside the relevant dashboard stages.
 - [ ] Create the single Next.js sign-in, upload, progress, preview, and download flow. Reuse typed FastAPI contracts.
 - [ ] Open a fresh session and complete the flow. Test upload retries, pending and failed states, and a playable result on desktop and a mobile viewport.
 
@@ -154,12 +188,13 @@ Run these commands from the machine hosting the preview. The foundation containe
 ```bash
 docker ps --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
 docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' xoclip-saas-foundation-preview
+docker inspect --format '{{.Config.Image}} {{index .Config.Labels "io.xoclip.preview.source-digest"}} {{.State.Health.Status}}' xoclip-saas-foundation-preview
 git rev-parse --short HEAD
 curl -fsS --max-time 5 http://127.0.0.1:8768/healthz
 docker logs --since 15m --tail 150 xoclip-saas-foundation-preview
 ```
 
-A direct `/healthz` response proves the listening app responded. Compare the image revision with Git before assuming a preview shows a new change. The historical [Dockerfile](../Dockerfile) probes port 8765. A host-network preview on 8768 can respond successfully while Docker reports it unhealthy. Check the configured health check and the app port separately.
+A direct `/healthz` response proves the listening app responded. Compare the image revision with Git before assuming a preview shows a new change. For a build from local changes, check the image tag and source digest against the [deployment log](PROGRESS.md#preview-deployment) as well. The [Dockerfile](../Dockerfile) defaults to a health probe on port 8765. The host-network preview uses a probe that reads `XOCLIP_PORT`, currently 8768.
 
 For a failed local job, start with the stage and error on the dashboard. Use the job ID to locate its record under the data directory. With the Docker data mount, both account and creator job records can be found under `/data/users`.
 
@@ -196,11 +231,15 @@ First reproduce the symptom and record the expected result. Isolate the first fa
 
 ### Add hosted observability as part of the pilot
 
-At the hosted boundary, emit a small structured event on admission, claim, stage change, clip delivery, retry, and failure. Keep the same request ID, job ID, attempt ID, and revision across FastAPI and Modal. Use a short error category and an elapsed duration. Persist creator-facing status and progress in PostgreSQL so reconnecting to the dashboard still works.
+FastAPI and Modal emit JSON events correlated by `job_id` and `attempt_id`. Set `XOCLIP_REVISION` in the API environment and when building the Modal app to attach the deployed revision. Find the first missing event in the sequence below, then check the corresponding database row and provider operation.
 
 ```json
-{"event":"job.stage","request_id":"req_example","job_id":"job_example","attempt":1,"component":"worker","revision":"example-sha","stage":"render","status":"failed","duration_ms":1430,"error_code":"render_failed"}
+{"event":"job.failed","job_id":"job_example","attempt_id":"attempt_example","component":"worker","revision":"example-sha","stage":"delivery","elapsed_ms":1430,"error_code":"StorageUnavailable"}
 ```
+
+1. `job.admitted` confirms admission committed. `job.dispatched` confirms the dispatcher submitted the attempt. `job.dispatch_failed` leaves the attempt queued.
+2. `job.claimed`, `source.staging`, `source.staged`, and `job.stage` track preparation and rendering. `job.failed` identifies the stage and a safe error category.
+3. `delivery.started`, `delivery.retry`, and `clip.stored` describe R2 writes. `delivery.published` confirms the database transaction committed. `clip.links_issued` confirms the API authorized a link request.
 
 Use Modal logs for worker execution and add Sentry to the API and worker for grouped exceptions once those components ship. Link errors to the job and revision. Keep raw transcripts, media URLs, OAuth tokens, API keys, and unredacted stderr out of routine logs. Add log retention and sampling before widening the pilot, with enough detail to diagnose job failures.
 

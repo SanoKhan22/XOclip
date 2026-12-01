@@ -7,14 +7,19 @@ XOclip helps creators turn long videos and live streams into captioned short cli
 | Component | Location | Responsibility |
 |---|---|---|
 | Shared Python engine | `studio/` | Transcription, selection, framing, rendering, and the current local application entry point. Extract responsibilities within this package as their boundaries become clear. |
-| Local dashboard | `web/` | The existing HTML interface, its styles and browser code, and local assets. Move to the shared web build after it covers the workflows people use. |
-| Hosted API | `saas/api/` when implemented | FastAPI entry point, identity, workspace access, upload sessions, job status, and credit admission. |
-| Hosted workers | `saas/workers/` when implemented | Modal entry points that claim jobs, call the engine, report progress, and save completed media. |
+| Local dashboard | `web/` | Design and behavior baseline for creator workflows. Contains the existing HTML interface, browser code, and local assets. Move to the shared web build after it covers the workflows people use. |
+| Hosted API | `saas/api/` | FastAPI entry point, identity, workspace access, and future upload sessions, job status, and credit admission. |
+| Hosted data | `saas/data/` | PostgreSQL migrations and workspace storage. |
+| Hosted workers | `saas/workers/` | Modal entry points that claim jobs, call the engine, report progress, and publish finished clips. |
 | Shared hosted rules | `saas/` when implemented | Hosted data model and business rules for jobs, entitlements, and billing. |
-| Hosted web | `saas/web/` when implemented | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. |
+| Hosted web | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. The Stage A preview uses sample projects. |
 | Verification and delivery | `tests/`, `.github/workflows/`, `deploy/` | Tests, CI and deployment configuration. |
 
 Keep the dependency direction from hosted Python services to the shared engine. Clients depend on typed API contracts. Put provider integration at the boundary that uses it. Review moves separately from behavior changes so regressions are easy to attribute and undo.
+
+See the [creator dashboard plan](CREATOR-DASHBOARD.md) for the Phase 1.3a screen flow, competitor research, proposed API changes, and acceptance checks.
+
+Use the owner-supplied XO-face artwork as the source for the XOclip logo and Sano, a programmable 2.5D liquid mascot. The logo has a fixed pose. Sano uses deliberate reactions in onboarding and project states, with a still alternative. See the [Sano logo and mascot plan](SANO-MASCOT.md) for approved scope and review gates.
 
 ## Hosted pilot
 
@@ -35,8 +40,8 @@ Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the 
 |---|---|---|
 | 0.1 Engine entry point | Move "run a recorded video" out of the local scheduler. Pass the job, creator's game when known, progress and checkpoint functions, and clip-ready callback. Keep queueing, local notifications, and publishing callbacks in the local adapter. | The local worker uses the entry point. A caller can run a prepared upload with its own checkpoint callback and receive the finished clip. The existing regression suite stays green. |
 | 0.2 Transcript reuse | Cache word timestamps per owner by audio-block hash and recognizer fingerprint. Define the cache's lifetime and eviction path. | Reprocessing the same audio block reuses words, changes to audio or model miss, and an interrupted write can be retried. Verify owner isolation. |
-| 0.3 Clip overlap | Reject redundant candidates using timestamp intersection divided by the length of the shorter clip. Keep the strongest-ranked candidate when the ratio exceeds 0.35. | Test equal bounds, nested clips, exactly 0.35, just above it, and separate moments. Check real examples so similar timestamps still yield the most useful cut. |
-| 0.4 Source captions | Detect a recurring burned-in caption band from sampled source frames. Use it to adjust generated caption positions when confidence is high. | Verify captioned and clean sources plus gameplay and lower-thirds. Keep the default placement for uncertain detections. |
+| 0.3 Clip overlap | After snapping recorded timestamps, reject redundant AI and loudness candidates using timestamp intersection divided by the length of the shorter clip. Keep the strongest-ranked new candidate when the ratio exceeds 0.35. Preserve clips already saved in a job checkpoint. | Test equal bounds, nested clips, exactly 0.35, just above it, separate moments, and resuming a job. Verify a recorded upload through the dashboard. |
+| 0.4 Source captions | Look for a recurring band of changing, centered, high-contrast subtitles in the lower part of each recorded clip. Map the source band through the output layout and move generated captions only if their default position collides and there is a clear slot. | Verify captioned and clean sources plus gameplay and lower-thirds. Keep the default placement for uncertain detections and respect the caption setting. |
 | 1.1 Hosted job contract | Add a FastAPI entry point, Supabase sign-in and workspace checks, private R2 upload sessions, and PostgreSQL job state. Add idempotent submission and server-side quota checks. | Pause for interrupted uploads and resume, reject cross-workspace access, and prove that retrying admission creates one job. |
 | 1.2 Worker and delivery | Stage the authorized source into a Modal worker, claim a job with a lease, call the shared engine, and publish playable artifacts and progress. | Kill a worker mid-job. A replacement claims it, stale attempts cannot publish results, and exactly one result is visible to the creator. |
 | 1.3 Web and staging | Build the Next.js sign-in, upload, status, playback, download, and minimum admin views. Wire separate CI build checks and one staging smoke test. | A creator can reach one playable clip in a fresh session. An operator can find a failed job and pause admission. Measure first-playable time and compute cost. |
@@ -44,6 +49,53 @@ Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the 
 | 3. Paid and expanded use | Introduce the verified credit ledger and paid plans. Add requested editing, live, publishing, or integration features in separate releases. | Verify payment replay, refunds, restore, and sustained concurrency before increasing capacity or making speed promises. |
 
 Keep Postgres migrations and API compatibility part of each hosted change. Record the checks run and revise the rollout or rollback plan when a change affects data or deployment.
+
+### Hosted identity contract
+
+The web sign-in flow uses Google OAuth through Supabase Auth with PKCE. The API accepts the Supabase session's access token as `Authorization: Bearer <access-token>` and asks the configured project for the authenticated user. It requires a Google-linked user. The returned user UUID determines identity, and PostgreSQL membership determines workspace access. Keep the `xoclip` schema private to the server.
+
+| Route | Result |
+|---|---|
+| `GET /healthz` | Liveness of the API process. |
+| `GET /v1/me` | The verified user ID and a list of workspace IDs with that user's roles. |
+| `POST /v1/workspaces/personal` | Create or return the caller's personal workspace and owner membership in one transaction. |
+| `GET /v1/workspaces/{workspace_id}` | Return the ID and the caller's role. Missing and foreign workspaces both return HTTP 404. |
+
+Migration `0001_identity.sql` defines `xoclip.workspaces` with one personal workspace per user and `xoclip.workspace_members` with one role per workspace and user pair. Use the same membership check when adding the workspace-scoped upload endpoints.
+
+### Hosted upload contract
+
+The pilot accepts MP4 files up to 512 MiB with video and audio streams. It uses 16 MiB multipart chunks, a 24-hour session, and part URLs valid for up to 15 minutes. A short last part is allowed. The same workspace membership rule applies to all routes below.
+
+| Route relative to `/v1/workspaces/{workspace_id}/uploads` | Result |
+|---|---|
+| `POST /` | Create an upload from `filename` and byte `size`. Return its ID, deadline, and part size. |
+| `GET /{upload_id}` | Return status and the part numbers received at the expected size. Use this to resume. |
+| `POST /{upload_id}/parts/{number}` | Return a signed PUT URL with the expected byte length and lifetime. Part numbers start at 1. |
+| `POST /{upload_id}/finalize` | Verify exact part and object sizes, object ownership, and MP4 streams. Return the same ready source ID on retry. |
+
+Migration `0002_upload_sessions.sql` stores the R2 key, multipart ID, expected size, deadline, and final ETag in the private `xoclip.upload_sessions` table. The ready upload ID is the source reference for job admission. The API derives storage identifiers and parts from its database and R2, so the client submits bytes and uses XOclip IDs to request changes.
+
+### Hosted job admission contract
+
+The API admits only ready sources in the authenticated workspace. It commits the job and first attempt atomically before notifying a dispatcher. The database enforces the workspace and source relationship. Admission allows three active jobs per workspace by default, configurable via `XOCLIP_HOSTED_MAX_ACTIVE_JOBS`.
+
+| Route | Result |
+|---|---|
+| `POST /v1/workspaces/{workspace_id}/jobs` | Accept a `source_id` and UUID `Idempotency-Key`. Return HTTP 202 and the job. Reusing the key with the same source returns the existing job and its current status. Reusing it for a different source returns HTTP 409. A new job over the active limit returns HTTP 429. |
+| `GET /v1/workspaces/{workspace_id}/jobs/{job_id}` | Return the job ID, source ID, timestamp, status, stage, progress from 0 to 1, and cancellation flag. |
+| `POST /v1/workspaces/{workspace_id}/jobs/{job_id}/cancel` | Cancel a queued job and free its active slot. For a running job, record the request and keep it active until the worker stops. |
+
+Queued attempts survive dispatch timeouts. The worker claims an attempt using a 120-second PostgreSQL lease, renewed every 30 seconds. Progress and completion require the current lease token. The dispatcher can replace expired attempts up to three total attempts, or cancel the job if cancellation was requested. The replacement restarts from the verified source. Checkpoint summaries retain stage, progress, and counts without storing transcript text. Charging credits remains a separate billing step.
+
+The worker downloads the stored R2 object using its saved ETag and byte count, then invokes the recorded engine in the workspace's context. It writes finished MP4 clips under `workspaces/{workspace_id}/jobs/{job_id}/attempts/{attempt_id}/clips/`. Repeated delivery verifies the existing bytes by size and SHA-256 metadata. One transaction publishes the metadata and marks the current leased attempt and job complete. A cancelled or expired attempt leaves no visible clips.
+
+| Route below `/v1/workspaces/{workspace_id}/jobs/{job_id}` | Result |
+|---|---|
+| `GET /clips` | List published clip IDs, titles, file sizes, and start and end times in the source video. |
+| `GET /clips/{clip_id}/links` | For a workspace member, return preview and download URLs that expire in five minutes. The preview supports byte ranges and the download returns an attachment. |
+
+Both responses prevent caching. R2 remains private, and FastAPI checks current workspace membership before it signs the links. The API signs direct R2 access so video bytes stay off the API server.
 
 ### Recorded engine contract
 

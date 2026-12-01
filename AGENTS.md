@@ -14,7 +14,18 @@ creators, code, data, and cost. Update the PRD and record the dated reason in th
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
 
+Migrate creator and admin workflows into the Next.js, TypeScript, Tailwind, and shadcn/ui app in `saas/web/`
+in reviewable slices. Each slice should map the legacy workflow, verify the new flow, and pause for the owner's
+review before starting the next slice. Retire a legacy screen only after its replacement passes the relevant
+checks and the owner approves the cutover.
+
 ## Marking work done
+
+- Commit each verified, coherent change on the working branch before handing it over for review. Give each
+  commit a descriptive subject and a body explaining what changed, why, the checks run and their results,
+  and any outstanding work. When a calculation changes, include the formula or threshold, units, and a
+  representative result. Identify estimates and distinguish earlier staging evidence from tests run now.
+  Record useful log references in the progress log and keep secrets and raw private logs out of Git.
 
 - Use Markdown checkboxes for implementation tasks and their verification steps in [docs/EXECUTION.md](docs/EXECUTION.md).
 - Mark a check `[x]` only after running the relevant command or manual check and confirming the expected result.
@@ -22,6 +33,9 @@ and describe any effect on deployment, upgrades, or rollback.
   commands, results, and environment so the next agent can verify the handoff.
 - Leave failing, skipped, or blocked checks unchecked. Record the reason and the next concrete action. Apply these
   rules in every coding agent, including after switching tools or sessions.
+- For hosted workflows, test and log each meaningful state transition with the job and attempt IDs. When
+  debugging, reproduce the failure, use the logs to find the first failing stage, and record the check and result
+  in the execution guide or progress log. Keep credentials, signed URLs, and private media content out of logs.
 
 ## Installing or updating XOclip for someone
 
@@ -65,6 +79,9 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py`, `studio/admin.py` | Sign-in, deleting things, the admin dashboard |
 | `studio/db.py` | Database tables (SQLAlchemy core; SQLite or PostgreSQL) |
+| `saas/api/` | Hosted FastAPI entry point and Supabase user verification |
+| `saas/data/` | Hosted PostgreSQL migrations and workspace membership |
+| `saas/web/` | Shared hosted Next.js dashboard for creators and operators |
 | `web/index.html` | The signed-in dashboard shell |
 | `web/dashboard.css`, `web/dashboard.js` | Dashboard styles and behavior, with no build step |
 
@@ -83,6 +100,6 @@ are there, and only then offer to delete the old folder. Never delete anything w
   step cannot open paths longer than 260 characters on Windows.
 - **Secrets** are read from the environment or from files named by `*_FILE` settings. Never write a key, a real
   address or a personal path into a tracked file.
-- **Pages** are plain HTML, CSS and JavaScript. Keep the existing palette, no shadows, and hover states that
-  change colour only.
+- **Local legacy pages** in `web/` use HTML, CSS, and JavaScript. Keep the existing palette, no shadows, and
+  hover states that change colour only when maintaining those pages. New dashboard work belongs in `saas/web/`.
 - Comments and messages are written in plain language for people who do not program. Keep that tone.
