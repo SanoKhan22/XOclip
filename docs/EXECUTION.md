@@ -220,6 +220,7 @@ On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJ
 - [x] Restore recent hosted jobs after reload. Verify desktop and phone reload without a duplicate admission, plus workspace isolation and cache controls. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
 - [x] Reopen the prior real job as the invited creator after staging deployment. [Owner confirmation](HOSTED-STAGING.md#reopen-recent-jobs)
 - [x] Add an operator-only job lookup and pause/resume switch. Verify ordinary and anonymous accounts are denied and accepted jobs remain available while paused.
+- [x] Deploy the operator page, record correlated logs, and add GitHub Actions checks for both hosted entry points. The checks passed locally and in browser fixtures against staging. The GitHub workflow has not run on the remote branch yet.
 - [ ] Verify the operator page with the invited operator on staging. Record the deployment revision and correlated logs.
 - [ ] Start an invited job, inject a failure, and locate its ID and failed stage from the ops view. Verify a release can be rolled back and the admission switch works.
 

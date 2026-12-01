@@ -54,5 +54,6 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 - An older API revision predating the pause check can accept new jobs during rollback. If admission must remain paused, stop new traffic before switching revisions. Keep the additive table and verify its saved state after restoring a compatible release.
 
 - [x] Verify access control and pause/replay behavior against disposable PostgreSQL. Verify the operator controls and safe failed-job lookup in desktop and phone Chromium fixtures.
+- [x] Deploy the page and verify live health, anonymous API denial and a read-only smoke against staging PostgreSQL. Run hosted browser fixture coverage against the live export. [Progress record](PROGRESS.md#hosted-staging)
 - [ ] Confirm the invited operator can open the deployed page and read an existing job.
 - [ ] Rehearse a failed job, pause/resume and rollback on staging.

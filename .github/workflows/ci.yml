@@ -131,3 +131,24 @@ jobs:
           python tests/test_hosted_worker.py
           python tests/test_hosted_artifacts.py
           python -c "from saas.workers.modal_app import app; assert app.name == 'xoclip-recorded-worker'"
+
+  hosted-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: saas/web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: saas/web/package-lock.json
+      - run: npm ci
+      - run: npm run build -- --webpack
+      - run: npm run typecheck
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- hosted-staging.spec.ts hosted-ops.spec.ts --workers=2
