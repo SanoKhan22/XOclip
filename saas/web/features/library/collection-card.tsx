@@ -47,10 +47,10 @@ export function CollectionCard({ name, saved, pictures, onOpen, onRename, onDele
           <span>{saved}</span>
         </div>
         <div className="colcard-menu" ref={menu}>
-          <Button type="button" variant="quiet" className="px-2" aria-label="More for this collection"
+          <button type="button" className="vmore" aria-label="More for this collection"
             aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
             <MoreHorizontal size={16} aria-hidden="true" />
-          </Button>
+          </button>
           {open && (
             <div className="vmenu vmenu-card" role="menu">
               <button type="button" role="menuitem" onClick={() => { setOpen(false); onOpen(); }}>

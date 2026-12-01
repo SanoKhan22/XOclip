@@ -28,6 +28,14 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
     try { localStorage.setItem("xoclip.clipView", next); } catch { /* Keep this choice in memory. */ }
   }
 
+  const clipFilterFields = [
+    { key: "score", label: "Score", options: [["", "Any"], ["60", "60 or more"], ["70", "70 or more"], ["80", "80 or more"]] },
+    { key: "len", label: "Length", options: [["", "Any"], ["15", "Up to 15s"], ["30", "Up to 30s"], ["60", "Up to 60s"]] },
+    { key: "posted", label: "Posted", options: [["", "Any"], ["yes", "Posted"], ["no", "Not posted"]] },
+    { key: "caps", label: "Captions", options: [["", "Any"], ["on", "On"], ["off", "Off"]] },
+  ] as const;
+  const clipSorts = [["score", "Best score first"], ["new", "Newest first"], ["longest", "Longest"], ["title", "Title A–Z"]] as const;
+
   const selectedId = useSearchParams().get("clip");
   const selected = clips.find((clip) => clip.id === selectedId);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,6 +43,9 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   const lastCard = useRef<HTMLButtonElement | null>(null);
   const [message, setMessage] = useState("");
   const [selecting, setSelecting] = useState(false);
+  const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
+  const [clipFilters, setClipFilters] = useState({ score: "", len: "", posted: "", caps: "" });
+  const [clipSort, setClipSort] = useState("score");
   const [selection, setSelection] = useState<Selection>(() => new Set());
   const [library, setLibrary] = useState<{ favourites: string[]; collections: { id: string; name: string; clips: string[] }[] }>(
     { favourites: [], collections: [] },
@@ -44,6 +55,26 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   const eligibleKeys: SelKey[] = localId
     ? clips.flatMap((clip) => (clip.local ? eligibleClipKeys({ id: localId, status: "done", clips: [clip.local] } as never) : []))
     : [];
+
+  // The built-in applies these before drawing the grid; an empty option means "no restriction".
+  const shownClips = clips.filter((clip) => {
+    const { score, len, posted, caps } = clipFilters;
+    const length = clip.local ? clip.local.end - clip.local.start : Number(clip.duration ?? 0);
+    if (score && (clip.score ?? 0) < Number(score)) return false;
+    if (len && length > Number(len)) return false;
+    if (posted === "yes" && !clip.local?.posts) return false;
+    if (posted === "no" && clip.local?.posts) return false;
+    if (caps === "on" && clip.local?.captions === false) return false;
+    if (caps === "off" && clip.local?.captions !== false) return false;
+    return true;
+  }).sort((a, b) => {
+    if (clipSort === "longest") return Number(b.local?.end ?? 0) - Number(b.local?.start ?? 0) - (Number(a.local?.end ?? 0) - Number(a.local?.start ?? 0));
+    if (clipSort === "title") return a.title.localeCompare(b.title);
+    if (clipSort === "new") return 0;
+    return (b.score ?? 0) - (a.score ?? 0);
+  });
+  const activeClipFilters = Object.values(clipFilters).filter(Boolean).length;
+
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -168,8 +199,9 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
             }}
             onDelete={() => setMessage("Delete is wired in the next step.")}
             onCancel={() => { setSelecting(false); setSelection(new Set()); }}
-            onFilter={() => setMessage("")} onSort={() => setMessage("")}
-            filterCount={0} filterOpen={false} sortOpen={false} />
+            onFilter={() => setPanel(panel === "filter" ? null : "filter")}
+            onSort={() => setPanel(panel === "sort" ? null : "sort")}
+            filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
           <div className="clip-switch" role="group" aria-label="Clip layout">
             <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
               <LayoutGrid size={18} aria-hidden="true" />
@@ -181,7 +213,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
         </div>
         {clips.length === 0 && <p>No finished clips in this video.</p>}
         <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
-          {clips.filter((clip) => marked(clip.id)).map((clip) => (
+          {shownClips.filter((clip) => marked(clip.id)).map((clip) => (
             <li key={clip.id}>
               <article className="clip-card">
                 {selecting && clip.local && clip.local.status === "done" && (

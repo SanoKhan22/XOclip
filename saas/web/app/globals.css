@@ -555,3 +555,27 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .collection-dialog label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
 .collection-dialog input { padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; }
 .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* The library toolbar keeps its controls together on the left, as the built-in vbar does. */
+.video-library-tools { justify-content: flex-start; }
+.selection-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.selection-tools button, .selection-group button { min-height: 36px; border-radius: 12px; padding: 6px 12px; font-size: 13px; }
+/* The card's "more" mark is a plain icon, matching the built-in vmore rather than a padded button. */
+button.vmore { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--secondary); }
+button.vmore:hover { background: var(--surface); color: var(--ink); }
+
+/* Filter and sort panels, as the built-in vpanel: a row of groups with every choice visible. */
+.video-library-panel { margin: 8px 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.vgroup { display: grid; gap: 6px; margin-bottom: 10px; }
+.vgroup > span { font-size: 12px; font-weight: 600; color: var(--secondary); }
+.vopts { display: flex; flex-wrap: wrap; gap: 6px; }
+.vopt { padding: 5px 11px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 13px; background: #fff; }
+.vopt[aria-pressed="true"] { border-color: var(--orange); background: var(--orange); color: #fff; }
+.vpanel-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 4px; }
+.vmenu-panel { display: grid; gap: 2px; padding: 6px; }
+.vmenu-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13px; text-align: left; }
+.vmenu-item:hover { background: #fff; }
+.vmenu-item .tick { width: 14px; color: var(--orange); }
+.vchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.vchip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: #fff; font-size: 12px; }
+.vchip.clear { border-style: dashed; color: var(--secondary); }

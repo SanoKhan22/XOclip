@@ -16,11 +16,13 @@ import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./l
 
 const studio = "http://127.0.0.1:8768/app";
 const preferenceKey = "xoclip.videoLibrary";
+// Every order the built-in offers for videos (`SORTS.videos`).
 const sorts = [
   ["new", "Newest first"], ["old", "Oldest first"], ["clips", "Most clips"],
   ["longest", "Longest"], ["title", "Title A–Z"],
 ] as const;
 type Sort = typeof sorts[number][0];
+// `FILTERS.videos` in the built-in page, in the same order and with the same options.
 const defaultFilters = { creator: "", age: "", clips: "", state: "" };
 const defaults = { layout: "grid" as "grid" | "list", filters: defaultFilters, sort: "new" as Sort };
 
@@ -257,7 +259,7 @@ export function LocalVideos() {
           <button type="button" aria-label="List view" title="List view" aria-pressed={preferences.layout === "list"}
             onClick={() => update({ ...preferences, layout: "list" })}><List size={16} aria-hidden="true" /></button>
         </div>
-        <span className="mr-auto text-sm">{data ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
+        <span className="text-sm">{data ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
         <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
           canDownload={data ? selectedClips(selection, data.jobs).length > 0 : false}
           canDelete={selection.size > 0}
@@ -297,27 +299,48 @@ export function LocalVideos() {
           onSort={() => setPanel(panel === "sort" ? null : "sort")}
           filterCount={activeFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
       </div>
-      <div id="video-filters" hidden={panel !== "filter"} className="video-library-panel">
-        <div className="video-filter-fields">
+      </div>
+      {/* The built-in panels are button groups, not dropdowns: every choice is visible and one tap away. */}
+      {panel === "filter" && section === "videos" && (
+        <div id="video-filters" className="video-library-panel" role="dialog" aria-label="Filters">
           {filterFields.map(({ key, label, options }) => (
-            <label key={key}>{label}
-              <select value={preferences.filters[key]} onChange={(event) => update({
-                ...preferences, filters: { ...preferences.filters, [key]: event.target.value },
-              })}>
-                {options.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
-              </select>
-            </label>
+            <div className="vgroup" key={key}>
+              <span>{label}</span>
+              <div className="vopts">
+                {options.map(([value, name]) => (
+                  <button type="button" key={value} className="vopt" aria-pressed={preferences.filters[key] === value}
+                    onClick={() => update({ ...preferences, filters: { ...preferences.filters, [key]: value } })}>{name}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="vpanel-foot">
+            <Button type="button" variant="quiet" className="px-2" onClick={() => update({ ...preferences, filters: defaultFilters })}>Clear all</Button>
+            <Button type="button" className="px-2" onClick={() => setPanel(null)}>Done</Button>
+          </div>
+        </div>
+      )}
+      {panel === "sort" && section === "videos" && (
+        <div id="video-sort" className="video-library-panel vmenu-panel" role="menu" aria-label="Order">
+          {sorts.map(([value, label]) => (
+            <button type="button" key={value} role="menuitem" className="vmenu-item" aria-checked={preferences.sort === value}
+              onClick={() => { update({ ...preferences, sort: value }); setPanel(null); }}>
+              <span className="tick">{preferences.sort === value ? "✓" : ""}</span>{label}
+            </button>
           ))}
         </div>
-      </div>
-      <div id="video-sort" hidden={panel !== "sort"} className="video-library-panel">
-        <label>Sort by
-          <select value={preferences.sort} onChange={(event) => update({ ...preferences, sort: event.target.value as Sort })}>
-            {sorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      </div>
+      )}
+      {activeFilters > 0 && section === "videos" && (
+        <div className="vchips">
+          {filterFields.filter(({ key }) => preferences.filters[key]).map(({ key, options }) => (
+            <button type="button" key={key} className="vchip" title="Remove this filter"
+              onClick={() => update({ ...preferences, filters: { ...preferences.filters, [key]: "" } })}>
+              {options.find(([value]) => value === preferences.filters[key])?.[1]} ×
+            </button>
+          ))}
+          <button type="button" className="vchip clear" onClick={() => update({ ...preferences, filters: defaultFilters })}>Clear all</button>
+        </div>
+      )}
       {data === undefined && <p role="status">Loading videos…</p>}
       {data === null && <div className="empty">
         <p role="alert">Couldn’t load your videos.</p>

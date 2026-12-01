@@ -31,11 +31,11 @@ test("All videos can filter, sort, and reset a no-match view", async ({ page }) 
   await page.goto("/videos/");
   const cards = page.locator(".saved-video-card");
   await expect(cards.first()).toContainText("Short recording");
-  await page.getByRole("button", { name: "Sort", exact: true }).click();
-  await page.getByLabel("Sort by").selectOption("longest");
+  await page.getByRole("button", { name: /^Sort/ }).click();
+  await page.getByRole("menuitem", { name: "Longest" }).click();
   await expect(cards.first()).toContainText("Long recording");
-  await page.getByRole("button", { name: "Filter", exact: true }).click();
-  await page.getByRole("combobox", { name: "Clips", exact: true }).selectOption("none");
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.locator(".vopt", { hasText: "No clips yet" }).click();
   await expect(page.getByText("Nothing matches those filters")).toBeVisible();
   await page.getByRole("button", { name: "Show everything" }).click();
   await expect(cards).toHaveCount(2);

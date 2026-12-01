@@ -27,7 +27,7 @@ export function SelectionBar({ mode, selection, allPicked, canDownload, canDelet
 }) {
   if (mode) {
     return (
-      <div className="selection-bar" role="group" aria-label="Selection">
+      <div className="selection-bar selection-group" role="group" aria-label="Selection">
         <span className="selection-count"><b>{selection.size}</b> selected</span>
         <Button type="button" variant="secondary" className="px-2" onClick={allPicked ? onUnselectAll : onSelectAll}>
           {allPicked ? "Unselect all" : "Select all"}
@@ -43,7 +43,7 @@ export function SelectionBar({ mode, selection, allPicked, canDownload, canDelet
     );
   }
   return (
-    <>
+    <div className="selection-tools" role="group" aria-label="Library actions">
       <Button type="button" variant="secondary" className="px-2" onClick={onSelect}>
         <Check size={15} aria-hidden="true" /> Select
       </Button>
@@ -53,7 +53,7 @@ export function SelectionBar({ mode, selection, allPicked, canDownload, canDelet
       <Button type="button" variant="secondary" aria-expanded={sortOpen} aria-controls="video-sort" onClick={onSort}>
         <ArrowDownWideNarrow size={15} aria-hidden="true" /> Sort
       </Button>
-    </>
+    </div>
   );
 }
 

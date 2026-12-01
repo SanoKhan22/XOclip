@@ -34,8 +34,8 @@ async function stub(page: Page) {
 test("Select all applies to the filtered list only", async ({ page }) => {
   await stub(page);
   await page.goto("/videos/");
-  await page.getByRole("button", { name: "Filter" }).click();
-  await page.locator("#video-filters").getByLabel("Creator").selectOption("sample-one");
+  await page.getByRole("button", { name: /^Filter/ }).click();
+  await page.locator(".vopt", { hasText: "Sample one" }).click();
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("button", { name: "Select all" }).click();
   // Two finished videos belong to sample-one; the queued and running ones can never be picked.

@@ -136,10 +136,10 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
         <Trash2 size={16} aria-hidden="true" />
       </Button>
       <div className="colcard-menu" ref={menuBox}>
-        <Button type="button" variant="quiet" className="px-2" aria-label="More for this video" title="More for this video"
+        <button type="button" className="vmore" aria-label="More for this video" title="More for this video"
           aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <MoreHorizontal size={16} aria-hidden="true" />
-        </Button>
+        </button>
         {menu && (
           <div className="vmenu vmenu-card" role="menu">
             <button type="button" role="menuitem" onClick={() => { setMenu(false); onOpen(); }}>
