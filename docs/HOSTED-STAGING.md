@@ -67,4 +67,4 @@ Hosted Home uses the shared workspace layout and the verified cloud upload, rece
 
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
 - [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)
-- [ ] Verify a real invited Google sign-in and reopen an existing clip from the deployed Home route.
+- [x] Verify access with an invited Google session and replay an existing clip on the deployed Home route. The owner confirmed playback from Recent jobs.
