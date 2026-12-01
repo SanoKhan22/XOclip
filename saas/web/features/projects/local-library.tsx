@@ -2,11 +2,12 @@
 
 import { Folder, Heart, Link2, Plus, Scissors, SlidersHorizontal, Upload, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
 import { clipOptions, LocalClipOptions } from "./local-clip-options";
-import { issueForLink, linkDelay, previewLink, type LinkPreview } from "./local-link-preview";
+import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
+import { composerDrafts, type Attachment, type ComposerScope, type LinkAttachment } from "./local-composer-draft";
 import { bytesPerMiB, uploadLocalFile, type UploadLimits } from "./local-upload";
 
 export type LocalLibrary = {
@@ -25,9 +26,6 @@ export async function postLocal<T>(path: string, payload: object): Promise<T> {
   return result;
 }
 
-type LinkAttachment = { url: string; preview?: LinkPreview; error?: string; sending?: boolean };
-
-type Attachment = { file: File; progress?: number; error?: string };
 const allowedVideo = /\.(mp4|mov|mkv|webm|m4v|ts|flv)$/i;
 
 function VideoPreview({ file }: { file: File }) {
@@ -47,28 +45,31 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ creators, limits, onQueued }: {
+export function LinkComposer({ scope, creators, limits, onQueued, onBatchQueued }: {
+  scope: ComposerScope;
   creators: { id: string; name: string }[];
   limits: UploadLimits;
-  onQueued: (job: LocalJob) => void;
+  onQueued?: (job: LocalJob) => void;
+  onBatchQueued?: (creator: string) => void;
 }) {
   const [url, setUrl] = useState("");
   const [creator, setCreator] = useState("");
-  const [files, setFiles] = useState<Attachment[]>([]);
-  const [links, setLinks] = useState<LinkAttachment[]>([]);
-  const tasks = useRef(new Map<string, Promise<LinkAttachment>>());
+  const draft = composerDrafts[scope];
+  const { files, links, sending, queueing, feedback } = useSyncExternalStore(draft.subscribe, draft.snapshot, draft.serverSnapshot);
+  const { tasks, setFiles, setLinks, setSending, setQueueing, setFeedback } = draft;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsOpened, setOptionsOpened] = useState(false);
-  const [queueing, setQueueing] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const busy = useRef(false);
-  const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const limit = limits.max_batch;
   const activeLinks = links.filter((link) => link.preview || !link.error).length;
-  const count = files.length + activeLinks + Number(!!url.trim() && !tasks.current.has(url.trim()));
+  const count = files.length + activeLinks + Number(!!url.trim() && !tasks.has(url.trim()));
 
   const stageLink = useCallback((value: string) => {
     const linkError = issueForLink(value);
@@ -76,7 +77,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
       setFeedback({ text: linkError, error: true });
       return null;
     }
-    const existing = tasks.current.get(value);
+    const existing = tasks.get(value);
     if (existing) { setUrl(""); return existing; }
     if (files.length + activeLinks >= limit) {
       setFeedback({ text: `You can send up to ${limit} videos at a time. Remove one first.`, error: true });
@@ -89,29 +90,29 @@ export function LinkComposer({ creators, limits, onQueued }: {
       (preview): LinkAttachment => ({ url: value, preview }),
       (error): LinkAttachment => ({ url: value, error: error instanceof Error ? error.message : "Couldn’t open that video." }),
     ).then((result) => {
-      if (tasks.current.get(value) === task) {
+      if (tasks.get(value) === task) {
         setLinks((current) => current.map((item) => item.url === value ? result : item));
       }
       return result;
     });
-    tasks.current.set(value, task);
+    tasks.set(value, task);
     return task;
-  }, [activeLinks, files.length, limit]);
+  }, [activeLinks, files.length, limit, setFeedback, setLinks, tasks]);
 
   useEffect(() => {
     const value = url.trim();
     if (!value || sending || issueForLink(value)) return;
-    const timer = window.setTimeout(() => { if (!busy.current) stageLink(value); }, linkDelay(value));
+    const timer = window.setTimeout(() => { if (!draft.busy) stageLink(value); }, linkDelay(value));
     return () => window.clearTimeout(timer);
-  }, [url, stageLink, sending]);
+  }, [draft, url, stageLink, sending]);
 
   function removeLink(value: string) {
-    tasks.current.delete(value);
+    tasks.delete(value);
     setLinks((items) => items.filter((item) => item.url !== value));
   }
 
   const attach = useCallback((selected: FileList | null) => {
-    if (!selected || busy.current) return;
+    if (!selected || draft.busy) return;
     const updated = [...files];
     const errors: string[] = [];
     for (const file of selected) {
@@ -132,13 +133,13 @@ export function LinkComposer({ creators, limits, onQueued }: {
     }
     setFiles(updated);
     setFeedback(errors.length ? { text: errors.join(" "), error: true } : undefined);
-  }, [activeLinks, files, limit, limits.max_upload_mb, url]);
+  }, [activeLinks, draft, files, limit, limits.max_upload_mb, setFeedback, setFiles, url]);
 
   useEffect(() => {
     function dragOver(event: DragEvent) {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
-      if (!busy.current) setDragging(true);
+      if (!draft.busy) setDragging(true);
     }
     function dragLeave(event: DragEvent) {
       if (!event.relatedTarget) setDragging(false);
@@ -158,7 +159,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
       document.removeEventListener("dragleave", dragLeave);
       document.removeEventListener("drop", drop);
     };
-  }, [attach]);
+  }, [attach, draft]);
 
   function updateFile(file: File, change: Partial<Attachment>) {
     setFiles((items) => items.map((item) => item.file === file ? { ...item, ...change } : item));
@@ -166,7 +167,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current) return;
+    if (draft.busy) return;
     if (!count || count > limit) {
       setFeedback({ text: count ? `You can send up to ${limit} videos at a time.` : "Paste a video link or upload a file first.", error: true });
       return;
@@ -174,7 +175,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
     const options = clipOptions(event.currentTarget);
     const typed = url.trim();
     if (typed) stageLink(typed);
-    busy.current = true;
+    draft.busy = true;
     setSending(true);
     setFeedback(undefined);
     setQueueing(links.some((item) => !item.preview && !item.error) || Boolean(typed && !issueForLink(typed)));
@@ -185,7 +186,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
         const problem = issueForLink(typed);
         if (problem) errors.push(problem);
       }
-      const resolved = await Promise.all(tasks.current.values());
+      const resolved = await Promise.all(tasks.values());
       setQueueing(false);
       for (const item of resolved) {
         if (!item.preview) continue;
@@ -194,7 +195,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
           const job = await postLocal<LocalJob>("/api/jobs", {
             url: item.url, creator, ...(Object.keys(options).length ? { options } : {}),
           });
-          onQueued(job);
+          if (mounted.current) onQueued?.(job);
           removeLink(item.url);
           queued++;
         } catch (error) {
@@ -209,7 +210,8 @@ export function LinkComposer({ creators, limits, onQueued }: {
       for (const { file } of files) {
         updateFile(file, { progress: 0, error: undefined });
         try {
-          onQueued(await uploadLocalFile(file, creator, limits.upload_part_mb, options, (progress) => updateFile(file, { progress })));
+          const job = await uploadLocalFile(file, creator, limits.upload_part_mb, options, (progress) => updateFile(file, { progress }));
+          if (mounted.current) onQueued?.(job);
           setFiles((items) => items.filter((item) => item.file !== file));
           queued++;
         } catch (error) {
@@ -221,8 +223,9 @@ export function LinkComposer({ creators, limits, onQueued }: {
       const message = queued === 1 ? "Video queued. Follow its progress in Videos." :
         queued > 1 ? `${queued} videos queued. Follow their progress in Videos.` : "";
       setFeedback({ text: [message, ...errors].filter(Boolean).join(" "), error: !!errors.length });
+      if (queued > 0 && !errors.length && mounted.current) onBatchQueued?.(creator);
     } finally {
-      busy.current = false;
+      draft.busy = false;
       setQueueing(false);
       setSending(false);
     }

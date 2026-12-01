@@ -2,8 +2,11 @@
 
 import { ArrowRight, Clock, Radio, Scissors, Send } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import { LinkComposer } from "@/features/projects/local-library";
+import type { UploadLimits } from "@/features/projects/local-upload";
 
 const studio = "http://127.0.0.1:8768/app";
 
@@ -23,7 +26,7 @@ type Overview = {
   daily: { day: string; clips: number; posted: number }[];
 };
 
-type StudioStatus = {
+type StudioStatus = UploadLimits & {
   ai: { ready: boolean; provider?: string; model?: string; today_calls: number; today_tokens: number };
   user?: { is_admin: boolean };
 };
@@ -34,7 +37,13 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json();
 }
 
+type Creator = { id: string; name: string };
+type ComposerData = { limits: UploadLimits; creators: Creator[] };
+
 export function LocalHome() {
+  const router = useRouter();
+  const [composer, setComposer] = useState<ComposerData | null>();
+  const [composerAttempt, setComposerAttempt] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ activity: Overview; status: StudioStatus } | null>();
   useEffect(() => {
@@ -48,14 +57,32 @@ export function LocalHome() {
     return () => controller.abort();
   }, [attempt]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    Promise.all([read<UploadLimits>("/api/status", signal), read<Creator[]>("/api/creators", signal)])
+      .then(([limits, creators]) => {
+        if (!signal.aborted) setComposer({ limits, creators });
+      }, () => {
+        if (!signal.aborted) setComposer(null);
+      });
+    return () => controller.abort();
+  }, [composerAttempt]);
+
   return (
     <div className="creator-home">
       <section className="home-composer">
         <h1>What do you want to clip today?</h1>
         <p>Paste a link or drop in videos. You get captioned shorts back.</p>
-        <div className="home-composer-actions">
-          <Link className={buttonClass()} href="/videos/"><Scissors size={17} aria-hidden="true" /> Make clips</Link>
-        </div>
+        {composer ? <LinkComposer scope="home" creators={composer.creators} limits={composer.limits} onBatchQueued={(creator) => {
+          if (creator) window.location.assign(`${studio}/creators/${encodeURIComponent(creator)}`);
+          else router.push("/videos/");
+        }} /> : composer === null ? (
+          <div className="home-composer-actions">
+            <p role="alert">Couldn’t load the clip composer.</p>
+            <Button type="button" onClick={() => { setComposer(undefined); setComposerAttempt(composerAttempt + 1); }}>Reload composer</Button>
+          </div>
+        ) : <p role="status">Loading clip composer…</p>}
       </section>
       {data === undefined && <p role="status">Loading Home…</p>}
       {data === null && (

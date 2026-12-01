@@ -152,7 +152,7 @@ export function LocalVideos() {
         <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
         <a className="back-link" href={studio + "/videos"}>Open full library</a>
       </div>
-      {data && <LinkComposer creators={data.creators} limits={data.limits} onQueued={(job) => {
+      {data && <LinkComposer scope="videos" creators={data.creators} limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
       }} />}
