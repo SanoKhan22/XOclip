@@ -52,6 +52,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   const olderRequest = useRef<AbortController | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const previewRequest = useRef<AbortController | null>(null);
+  const results = useRef<HTMLElement>(null);
   const user = session?.user.id;
   const token = session?.access_token ?? "";
   const endpoint = user && workspace ? `/v1/workspaces/${workspace}` : "";
@@ -315,6 +316,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   }
 
   function selectJob(row: RecentJob) {
+    if (library) results.current?.focus();
     if (row.id === jobId) return;
     setJob(row);
     setClips([]);
@@ -436,7 +438,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
       )}
       {error && <p role="alert" className="rounded-lg border p-3">{error}</p>}
       {session && job && !hostedOnly && (
-        <section className="space-y-3 rounded-xl border p-5" aria-label="Clip job">
+        <section ref={results} tabIndex={library ? -1 : undefined} className="space-y-3 rounded-xl border p-5" aria-label="Clip job">
           <h2 className="text-xl font-semibold break-all">
             {library ? recentJobs?.find((row) => row.id === job.id)?.filename ?? "Clip job" : "Clip job"}
           </h2>

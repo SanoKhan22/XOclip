@@ -184,10 +184,15 @@ test("All videos loads older history without creating a job", async ({ page }) =
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
     return route.fulfill({ json: [{ ...job, id: "older-video", filename: "Older video.mp4", status: "failed" }] });
   });
+  await page.route(`**${jobs}/older-video`, (route) => route.fulfill({
+    json: { ...job, id: "older-video", status: "failed" },
+  }));
   await page.goto("/videos/");
   await expect(page.getByRole("button", { name: /Video 9\.mp4/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Older video/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Load more videos" }).click();
   await expect(page.getByRole("button", { name: /Older video/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more videos" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Older video/ }).click();
+  await expect(page.getByRole("region", { name: "Clip job" })).toBeFocused();
 });
