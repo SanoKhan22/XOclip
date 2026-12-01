@@ -398,7 +398,7 @@ Source: `pause`, `pcancel`, `pretry`; payload from `GET /api/overview` (`posts`,
 
 Source: `drawUsage`, `tokenChart`, `hbars`; payload from `GET /api/usage`.
 
-### Task 7: Usage route
+### Task 7: Usage route — DONE
 
 **Files:**
 - Create: `saas/web/app/usage/page.tsx`
@@ -410,7 +410,7 @@ Source: `drawUsage`, `tokenChart`, `hbars`; payload from `GET /api/usage`.
 - Consumes: `{ ready, provider, model, today_calls, today_tokens, calls_total, tokens_total, daily: {day,tokens,calls}[], by_purpose: [name, tokens, calls][], by_creator: [name, tokens, calls][], recent: {t,tokens,purpose,where,creator_name}[] }`.
 
 - [x] **Step 1: Write the failing tests** — five tiles, the 30-day chart with the "No AI used in the last 30 days" empty text, both breakdown lists with `fmtK` formatting (1.2K/2M), recent calls, and the not-set-up note.
-- [ ] **Steps 2–5:** implement the chart as a scaled `svg` like `barChart`/`tokenChart`, run.
+- [x] **Steps 2–5:** implement the chart as a scaled `svg` like `barChart`/`tokenChart`, run.
 - [x] **Step 6: Commit.**
 
 ---
