@@ -375,3 +375,32 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   .clip-editor:has(.local-clip-controls) { max-height: calc(100dvh - 34px); }
   .clip-editor:has(.local-clip-controls) .clip-editor-panel { overflow-y: auto; }
 }
+
+.creator-nav { display: grid; gap: 3px; min-width: 0; }
+.creator-nav h2 { margin: 4px 10px; color: #cabbaf; font-size: 12px; }
+.creator-nav-name, .creator-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creator-nav-badge { margin-left: auto; padding: 2px 6px; border-radius: 6px; color: #17110e; background: #ffb47c; font-size: 10px; }
+.creator-avatar { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #342016; background: #f5d6be; object-fit: cover; font-size: 12px; font-weight: 650; }
+.creator-picker { position: relative; min-width: 0; max-width: 100%; }
+.creator-picker > button { max-width: 100%; min-height: 36px; }
+.creator-picker-pop { position: absolute; z-index: 4; width: min(230px, calc(100vw - 46px)); max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+.creator-picker-pop button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 6px 8px; border-radius: 6px; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+.creator-picker-pop button:hover, .creator-picker-pop [aria-checked="true"] { background: var(--surface); }
+.creator-picker-pop button:focus-visible { outline-offset: -2px; }
+.creator-picker-pop p { padding: 4px 8px; font-size: 12px; color: var(--secondary); }
+.creator-channel-preview, .creator-workspace-header { display: flex; align-items: center; gap: 10px; }
+.creator-channel-preview img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.creator-workspace-header h1 { font-size: 23px; font-weight: 700; }
+.creator-workspace-header p { color: var(--secondary); font-size: 13px; }
+.creator-workspace-header .creator-avatar { width: 40px; height: 40px; font-size: 18px; }
+.creator-workspace-tabs { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 16px; border-bottom: 1px solid var(--line); }
+.creator-workspace-tabs a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; font-size: 14px; }
+.creator-workspace-tabs a:hover { color: #a9480a; }
+@media (max-width: 900px) {
+  .creator-nav { display: flex; align-items: center; flex: 1 1 100%; min-height: 36px; overflow-x: auto; }
+}
+@media (max-width: 640px) {
+  .library-composer { position: relative; }
+  .creator-picker { position: static; }
+  .creator-picker-pop { left: 10px; right: 10px; width: auto; }
+}

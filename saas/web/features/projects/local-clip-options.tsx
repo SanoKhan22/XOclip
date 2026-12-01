@@ -52,10 +52,10 @@ function Stepper({ name, label, initial, min, max, step, unit }: {
   );
 }
 
-export function LocalClipOptions({ visible, busy, styles, layouts }: {
+export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions }: {
   visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
+  captions: boolean; setCaptions: (value: boolean) => void;
 }) {
-  const [captions, setCaptions] = useState(true);
   const [style, setStyle] = useState("bounce");
   const [layout, setLayout] = useState("blur");
   const [mode, setMode] = useState("overlay");

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import { creatorHref, useLocalCreators } from "@/features/creators/local-creators";
 import { LinkComposer } from "@/features/projects/local-library";
 import type { UploadLimits } from "@/features/projects/local-upload";
 
@@ -37,12 +38,9 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json();
 }
 
-type Creator = { id: string; name: string };
-type ComposerData = { limits: UploadLimits; creators: Creator[] };
-
 export function LocalHome() {
   const router = useRouter();
-  const [composer, setComposer] = useState<ComposerData | null>();
+  const [composer, setComposer] = useState<UploadLimits | null>();
   const [composerAttempt, setComposerAttempt] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ activity: Overview; status: StudioStatus } | null>();
@@ -60,9 +58,9 @@ export function LocalHome() {
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    Promise.all([read<UploadLimits>("/api/status", signal), read<Creator[]>("/api/creators", signal)])
-      .then(([limits, creators]) => {
-        if (!signal.aborted) setComposer({ limits, creators });
+    read<UploadLimits>("/api/status", signal)
+      .then((limits) => {
+        if (!signal.aborted) setComposer(limits);
       }, () => {
         if (!signal.aborted) setComposer(null);
       });
@@ -74,7 +72,7 @@ export function LocalHome() {
       <section className="home-composer">
         <h1>What do you want to clip today?</h1>
         <p>Paste a link or drop in videos. You get captioned shorts back.</p>
-        {composer ? <LinkComposer scope="home" creators={composer.creators} limits={composer.limits} onBatchQueued={(creator) => {
+        {composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {
           if (creator) window.location.assign(`${studio}/creators/${encodeURIComponent(creator)}`);
           else router.push("/videos/");
         }} /> : composer === null ? (
@@ -100,6 +98,7 @@ export function LocalHome() {
 }
 
 function HomeActivity({ activity, status }: { activity: Overview; status: StudioStatus }) {
+  const { openNew } = useLocalCreators();
   const sum = (key: "clips_today" | "posted_today" | "queued" | "failed" | "views" | "earnings") =>
     activity.creators.reduce((total, creator) => total + creator[key], 0);
   const clips = activity.daily.reduce((total, day) => total + day.clips, 0);
@@ -168,10 +167,10 @@ function HomeActivity({ activity, status }: { activity: Overview; status: Studio
           <h2>Creators</h2>
           {activity.creators.length ? <ul className="my-2 space-y-2">
             {activity.creators.map((creator) => (
-              <li key={creator.id}><a className="underline" href={`${studio}/creators/${encodeURIComponent(creator.id)}`}>{creator.name}</a> · {creator.state}</li>
+              <li key={creator.id}><Link className="underline" href={creatorHref(creator.id)}>{creator.name}</Link> · {creator.state}</li>
             ))}
           </ul> : <p>No creators yet</p>}
-          <a className={buttonClass("quiet", "px-0")} href={studio}>Manage creators <ArrowRight size={16} aria-hidden="true" /></a>
+          <Button type="button" variant="quiet" className="px-0" onClick={openNew}>New creator <ArrowRight size={16} aria-hidden="true" /></Button>
         </section>
         <section className="home-card">
           <h2>Post queue</h2>

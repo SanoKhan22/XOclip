@@ -3,6 +3,7 @@
 import { Folder, Heart, Link2, Plus, Scissors, SlidersHorizontal, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creators";
 import { Button, buttonClass } from "@/components/ui/button";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
 import { clipOptions, LocalClipOptions } from "./local-clip-options";
@@ -45,15 +46,17 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ scope, creators, limits, onQueued, onBatchQueued }: {
+export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
   scope: ComposerScope;
-  creators: { id: string; name: string }[];
   limits: UploadLimits;
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
 }) {
   const [url, setUrl] = useState("");
   const [creator, setCreator] = useState("");
+  const [captionOverride, setCaptionOverride] = useState<boolean>();
+  const { creators } = useLocalCreators();
+  const captions = captionOverride ?? (creators?.find(({ id }) => id === creator)?.captions !== false);
   const draft = composerDrafts[scope];
   const { files, links, sending, queueing, feedback } = useSyncExternalStore(draft.subscribe, draft.snapshot, draft.serverSnapshot);
   const { tasks, setFiles, setLinks, setSending, setQueueing, setFeedback } = draft;
@@ -173,6 +176,7 @@ export function LinkComposer({ scope, creators, limits, onQueued, onBatchQueued 
       return;
     }
     const options = clipOptions(event.currentTarget);
+    if (!captions || captionOverride !== undefined) options.captions = captions;
     const typed = url.trim();
     if (typed) stageLink(typed);
     draft.busy = true;
@@ -291,13 +295,7 @@ export function LinkComposer({ scope, creators, limits, onQueued, onBatchQueued 
         <Button type="button" variant="quiet" className="px-2" disabled={sending} onClick={() => picker.current?.click()}>
           <Upload size={15} aria-hidden="true" /> Upload video
         </Button>
-        <label>
-          <span className="sr-only">File under creator</span>
-          <select value={creator} disabled={sending} onChange={(event) => setCreator(event.target.value)}>
-            <option value="">No creator</option>
-            {creators.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
-        </label>
+        <CreatorPicker value={creator} disabled={sending} onChange={setCreator} />
         <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
           disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
@@ -307,7 +305,7 @@ export function LinkComposer({ scope, creators, limits, onQueued, onBatchQueued 
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>
-      {optionsOpened && <LocalClipOptions visible={optionsOpen} busy={sending} styles={limits.styles} layouts={limits.layouts} />}
+      {optionsOpened && <LocalClipOptions visible={optionsOpen} busy={sending} styles={limits.styles} layouts={limits.layouts} captions={captions} setCaptions={setCaptionOverride} />}
       {feedback && <p className="mt-2 text-sm" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>
   );

@@ -11,7 +11,7 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] Work through the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) after the creator workspace, with separate checks for project actions, batch controls, operational panels, auth, and owner admin. The audit identifies scope. Feature parity remains open.
 
-- [ ] Start C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md). The legacy HTML, JavaScript and API inventory is documented. Creator migration implementation and checks remain open.
+- [ ] Review C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C2 for creator-scoped clips and composition.
 
 - [ ] Finish Phase 1.1a with a Google sign-in on staging and a bearer request from the browser flow.
 - [ ] Verify Phase 1.1b against staging R2 with browser CORS and real multipart PUTs.
@@ -20,6 +20,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Run one authenticated upload through the hosted worker to a playable clip before expanding the hosted feature set.
 
 ## Phase 1 verification
+
+- 2026-12-01 — [x] Applied creator workspace C1. Sidebar and composer share the existing creator list. The picker preserves No creator, keyboard navigation, avatars and inherited captions until an explicit override. New creator uses the built-in channel preview and creation API, retains typed names and inputs after errors, and opens the correct section for channel-backed and name-only workspaces. Build, type check, nginx configuration, and 58 Chromium tests passed. Browser fixtures covered avatars, Live/Rec display, stale channel previews, quota errors, browser history and caption override. A separate Docker instance created two same-name workspaces with distinct IDs and reloaded both at 320 CSS pixels. Verified picker and dialog at 1440, 390 and 320, and that cross-origin creation returned 403. No real creator or remote channel was changed. Clips, Setup, Activity and recording still use the built-in workspace. C1 owner review remains open.
 
 - 2026-12-01 — [x] Migrated the completed-video clip editor, posting controls, and collection actions. Verified build, type check, nginx configuration, and 54 Chromium checks. Browser fixtures checked edited timing, caption style, layout and facecam fields, render polling, selected posting accounts, immediate-post confirmation, and a collection save. Isolated Docker job `parity-editor-job` extended the clip from 3.0 to 3.5 seconds, played media revision 2, and saved its collection membership. The first isolated render failed because the sample had no audio track. Adding an audio track to the test sample resolved it and the retry passed. Verified the live saved project opened and closed the editor at desktop and mobile widths without making edits, and verified cross-origin writes returned 403. No real social post was sent. Live provider posting, remaining card actions, batch operations, creator management, and owner review remain open.
 

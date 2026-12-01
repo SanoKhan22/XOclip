@@ -20,10 +20,10 @@ Use the built-in dashboard on port 8768 as the reference and the Next.js app on 
 
 ### C1. Creator entry, creation, and navigation
 
-- [ ] Add local creator API types in `saas/web/features/creators/` and a shared creator list for the sidebar, picker and filters. Use the existing `GET /api/creators` response and avatar route. Use creator IDs as keys and fall back to initials when the image is missing.
-- [ ] Add an addressable static-export route `/creators/?id=<id>&tab=clips|setup|activity`. Resolve runtime IDs from the local API. Keep old bookmarks on 8768 valid, and show a useful missing-creator state on 8769. Link any workspace tabs still in migration to their working built-in destinations.
-- [ ] Rebuild the New creator dialog and connect it to `GET /api/channel-preview` and `POST /api/creators`. Limit preview to deliberate channel entry, cancel or disregard superseded responses, and keep typed content after an error.
-- [ ] Test two creators, identical display names with different IDs, existing avatars, name-only and channel-backed creation, cancelled creation, stale preview and quota errors. Verify desktop and phone navigation, keyboard focus and browser history.
+- [x] Add local creator API types in `saas/web/features/creators/` and a shared creator list for the sidebar, picker and filters. Use the existing `GET /api/creators` response and avatar route. Use creator IDs as keys and fall back to initials when the image is missing.
+- [x] Add an addressable static-export route `/creators/?id=<id>&tab=clips|setup|activity`. Resolve runtime IDs from the local API. Keep old bookmarks on 8768 valid, and show a useful missing-creator state on 8769. Link any workspace tabs still in migration to their working built-in destinations.
+- [x] Rebuild the New creator dialog and connect it to `GET /api/channel-preview` and `POST /api/creators`. Limit preview to deliberate channel entry, cancel or disregard superseded responses, and keep typed content after an error.
+- [x] Test two creators, identical display names with different IDs, existing avatars, name-only and channel-backed creation, cancelled creation, stale preview and quota errors. Verify desktop and phone navigation, keyboard focus and browser history.
 - [ ] Review before switching more creator entry points.
 
 ### C2. Creator clips and composition

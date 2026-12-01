@@ -1,6 +1,6 @@
 # XOclip dashboard migration audit
 
-**Baseline** Built-in XOclip from `web/`, compared with the Next.js app from commit `ea261bd` on 2026-12-01. The migration concerns the existing local app first. Hosted identity, workspace data, worker dispatch and billing retain the separate requirements in the [PRD](PRD.md).
+**Baseline** Built-in XOclip from `web/`, compared with the Next.js app from commit `ea261bd` on 2026-12-01. Use the progress log for changes after the audit. The migration concerns the existing local app first. Hosted identity, workspace data, worker dispatch and billing retain the separate requirements in the [PRD](PRD.md).
 
 **Evidence** Reviewed all seven built-in HTML pages, delegated dashboard actions, dynamic and native form controls, responsive dashboard CSS, and the corresponding Next.js routes and API calls. Read-only browser checks used the same saved project at 1440 and 390 CSS pixels. Conditional screens such as account-enabled admin and remote provider authorization were inspected in source. Implementation and acceptance checks remain in [EXECUTION.md](EXECUTION.md).
 

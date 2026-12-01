@@ -3,12 +3,18 @@
 import { Film, FolderOpen, House, Settings, Upload } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/local-creators";
 import { buttonClass } from "@/components/ui/button";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
+  const shell = <Shell local={local}>{children}</Shell>;
+  return local ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
+}
+
+function Shell({ children, local }: { children: ReactNode; local: boolean }) {
+  const pathname = usePathname();
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
@@ -27,6 +33,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
             </nav>
+            <Suspense fallback={null}><CreatorNavigation /></Suspense>
             <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
           </>
         ) : (

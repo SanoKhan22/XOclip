@@ -188,7 +188,8 @@ Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavio
 
 Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and review each slice with the owner before advancing.
 
-- [ ] C1. Creator navigation, picker and New creator flow.
+- [x] C1. Creator navigation, picker and New creator flow. Verify browser and isolated data checks.
+- [ ] Review C1 before moving creator Clips, Setup, and Activity off the built-in routes.
 - [ ] C2. Creator Clips tab, composer, draft isolation and results navigation.
 - [ ] C3. Setup, Activity, posting defaults and typed deletion.
 - [ ] C4. Live recording and parity review. Exercise old data and rollback before any cutover.
