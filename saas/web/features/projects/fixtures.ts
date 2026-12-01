@@ -1,6 +1,6 @@
-export type Clip = { id: string; title: string; media: string; duration: string; hook?: string; score?: number };
+export type Clip = { id: string; title: string; media: string; duration: string; hook?: string; score?: number; description?: string; hashtags?: string[] };
 
-type ProjectSummary = { id: string; title: string; filename: string; date: string; dateTime: string };
+type ProjectSummary = { id: string; title: string; filename: string; date: string; dateTime: string; sourceCover?: string; sourceDuration?: string; sourceDetails?: string };
 
 export type Project = ProjectSummary & (
   | { status: "ready"; clips: Clip[] }
@@ -18,7 +18,7 @@ export const projects: Project[] = [
     status: "ready",
     clips: [
       { id: "the-turning-point", title: "The turning point", media: "clean", duration: "0:04" },
-      { id: "the-mistake-i-kept-making", title: "The mistake I kept making", media: "bounce", duration: "0:04" },
+      { id: "the-mistake-i-kept-making", title: "The mistake I kept making", media: "bounce", duration: "0:04", description: "What finally broke the pattern.", hashtags: ["creator", "editing"] },
       { id: "what-changed-my-mind", title: "What changed my mind", media: "hype", duration: "0:04" },
     ],
   },

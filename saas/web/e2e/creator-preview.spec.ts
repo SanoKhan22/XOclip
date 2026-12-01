@@ -23,22 +23,37 @@ test("clip selection controls the playable preview and download", async ({ page 
   await expect(page.getByRole("heading", { name: "Creator interview" })).toBeVisible();
   const player = page.locator("video");
   await expect(player).toHaveCount(0);
-  await page.getByRole("button", { name: /The turning point/ }).click();
-  const cards = page.getByRole("region", { name: "Project clips" });
-  if (page.viewportSize()!.width <= 640) await expect(cards).toBeHidden();
-  else await expect(cards).toBeVisible();
+  const firstClip = page.getByRole("button", { name: "Open clip: The turning point" });
+  await firstClip.click();
+  const dialog = page.getByRole("dialog", { name: "The turning point" });
+  await expect(dialog).toBeVisible();
   await expect(player).toHaveAttribute("src", /demo-clean\.mp4$/);
-
-  await page.getByRole("button", { name: "Back to clips" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(firstClip).toBeFocused();
   await expect(player).toHaveCount(0);
-  await page.getByRole("button", { name: /The mistake I kept making/ }).click();
+
+  const secondCard = page.getByRole("listitem").filter({ hasText: "The mistake I kept making" });
+  await secondCard.getByRole("button", { name: /Open clip/ }).click();
   await expect(player).toHaveAttribute("src", /demo-bounce\.mp4$/);
   await player.evaluate((video: HTMLVideoElement) => video.play());
   await expect.poll(() => player.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(0);
-  const link = page.getByRole("link", { name: "Download MP4" });
-  await expect(link).toHaveAttribute("href", /demo-bounce\.mp4$/);
-  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
-  expect(download.suggestedFilename()).toBe("xoclip-the-mistake-i-kept-making.mp4");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  for (const layout of ["Grid view", "List view"]) {
+    await page.getByRole("button", { name: layout }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      secondCard.getByRole("link", { name: "Download", exact: true }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("xoclip-the-mistake-i-kept-making.mp4");
+    await secondCard.getByRole("button", { name: "Copy post text" }).click();
+    await expect(page.getByRole("status")).toHaveText("Post text copied");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "The mistake I kept making\n\nWhat finally broke the pattern.\n\n#creator #editing",
+    );
+  }
 });
 
 test("empty account leads to the file picker without horizontal overflow", async ({ page }) => {
@@ -61,6 +76,7 @@ test("creators can change clip layout and return to it after previewing", async 
   const grid = page.getByRole("button", { name: "Grid view" });
   const list = page.getByRole("button", { name: "List view" });
   const cards = page.getByRole("region", { name: "Project clips" }).getByRole("listitem");
+  await expect(cards).toHaveCount(3);
   const titles = await cards.allTextContents();
   await expect(grid).toHaveAttribute("aria-pressed", "true");
   await list.click();
@@ -70,8 +86,8 @@ test("creators can change clip layout and return to it after previewing", async 
   const first = await cards.nth(0).boundingBox();
   const second = await cards.nth(1).boundingBox();
   expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
-  await cards.first().getByRole("button").click();
-  await page.getByRole("button", { name: "Back to clips" }).click();
+  await cards.first().getByRole("button", { name: /Open clip/ }).click();
+  await page.getByRole("button", { name: "Close" }).click();
   await expect(list).toHaveAttribute("aria-pressed", "true");
   await grid.click();
   await expect(grid).toHaveAttribute("aria-pressed", "true");

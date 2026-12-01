@@ -153,6 +153,10 @@ Apply [the clip artifact migration](../saas/data/migrations/0005_clip_artifacts.
 Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services.
 
 - [x] Stage A implementation and checks. Serve the static prototype with sample projects, processing, failure, empty, upload selection, and playable results.
+- [x] Port the built-in results read and playback flow into `saas/web`. Use the source summary, Geist, portrait cards, and separate clip dialog from the built-in dashboard.
+  - [x] Verify playback, Close and Escape, focus return, Grid and List, copy of title/description/hashtags, and direct MP4 downloads in both layouts.
+  - [x] Compare the running six-clip project on desktop and narrow mobile. Record the current limits of the port.
+  - [ ] Review the slice with the owner before porting editing, posting, organization, and batch actions.
 - [ ] Stage A owner review. Approve navigation, upload placement, status wording, and clip review on desktop and mobile before beginning Stage B.
 - [ ] Review the [Sano brand studies](SANO-MASCOT.md#workflow-and-review-gates). After visual approval, build and test the shared component, then wire welcome and project reactions alongside the relevant dashboard stages.
 - [ ] Create the single Next.js sign-in, upload, progress, preview, and download flow. Reuse typed FastAPI contracts.

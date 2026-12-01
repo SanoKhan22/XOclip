@@ -17,6 +17,9 @@ steps, verification, debugging, and agent handoffs.
 
 ## Phase 1 verification
 
+- 2026-12-01 — [x] Ported the built-in results browsing and playback slice to Next.js. The source summary, Geist, portrait cards, orange play control, direct downloads and Copy post text now follow the built-in screen. Clip playback opens as a dialog over the results. The legacy action map comes from `clipHtml`, `drawClipDlg` and the copy handler in `web/dashboard.js`. The built-in app on 8768 remains available for the full workflow.
+- On the loopback Docker fixture preview (8769), `npm run build`, `npm run typecheck`, and `XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 npm run test:e2e -- --workers=2` passed (eight Chromium checks). The first run exposed a test that read cards before navigation completed. Waiting for the three sample cards fixed it. Compared the same six-clip project at 1920, 390, and 320 CSS pixels and checked the source image, loaded Geist font, copy payload, playback, backdrop dismissal, and horizontal fit. Captures contain private media and stay local. Owner review, shell and Home parity, full list layout parity, editing and publishing, filter/sort, clip organization, and batch actions remain open. No schema or data migration is needed for this fixture slice.
+
 - 2026-12-01 — Added the existing Geist typography, icon treatments, and clip dialog to the creator migration acceptance checks. Playwright confirmed the built-in dialog opens on the six-clip project and that Close and Escape return to the same results route.
 
 - 2026-12-01 — Returned creator review to the built-in dashboard on port 8768 after owner feedback. Verified that Home and the six-clip project respond on their existing routes. The Next.js prototype checks below document functional experiments.

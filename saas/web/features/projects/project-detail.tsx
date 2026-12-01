@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Download, Film, LayoutGrid, List } from "lucide-react";
+import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { buttonClass } from "@/components/ui/button";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button, buttonClass } from "@/components/ui/button";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 
 function ClipReview({ clips }: { clips: Clip[] }) {
@@ -22,15 +22,39 @@ function ClipReview({ clips }: { clips: Clip[] }) {
 
   const selectedId = useSearchParams().get("clip");
   const selected = clips.find((clip) => clip.id === selectedId);
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const lastCard = useRef<HTMLButtonElement | null>(null);
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (selected) closeButton.current?.focus({ preventScroll: true });
-    else lastCard.current?.focus();
+    const element = dialog.current;
+    if (selected && element && !element.open) element.showModal();
+    if (!selected) lastCard.current?.focus({ preventScroll: true });
   }, [selected]);
 
+  async function copyPost(clip: Clip) {
+    setMessage("");
+    try {
+      const hashtags = (clip.hashtags ?? []).map((tag) => `#${tag}`).join(" ");
+      await navigator.clipboard.writeText(`${clip.title}\n\n${clip.description ?? ""}\n\n${hashtags}`);
+      setMessage("Post text copied");
+    } catch {
+      setMessage("Couldn’t copy post text. Open the clip to select the text.");
+    }
+  }
+
+  function downloadClip(clip: Clip, inDialog = false) {
+    return (
+      <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label="Download"
+        href={clipAsset(clip, "mp4")} download={`xoclip-${clip.id}.mp4`}>
+        <Download size={15} aria-hidden="true" />{inDialog && "Download"}
+      </a>
+    );
+  }
+
   function openClip(clip: Clip, card: HTMLButtonElement) {
+    setMessage("");
     lastCard.current = card;
     const url = new URL(window.location.href);
     url.searchParams.set("clip", clip.id);
@@ -49,10 +73,10 @@ function ClipReview({ clips }: { clips: Clip[] }) {
   }
 
   return (
-    <div className={selected ? "review-layout review-open" : "review-layout"}>
+    <div>
       <section className="clip-library" aria-label="Project clips">
         <div className="clip-heading">
-          <h2>Clips <small>{clips.length}</small></h2>
+          <h2>Clips of this video</h2>
           <div className="clip-switch" role="group" aria-label="Clip layout">
             <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
               <LayoutGrid size={18} aria-hidden="true" />
@@ -65,35 +89,64 @@ function ClipReview({ clips }: { clips: Clip[] }) {
         <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
           {clips.map((clip) => (
             <li key={clip.id}>
-              <button type="button" className="clip-card" aria-pressed={selected === clip}
-                onClick={(event) => openClip(clip, event.currentTarget)}>
-                <span className="clip-cover">
-                  <img alt="" src={clipAsset(clip, "jpg")} />
-                  <span>{clip.duration}</span>
-                  {clip.score !== undefined && <span className="clip-score" aria-label={`AI score ${clip.score}`}>{clip.score}</span>}
-                </span>
-                <span className="clip-description">
+              <article className="clip-card">
+                <button type="button" className="clip-cover" aria-label={`Open clip: ${clip.title}`}
+                  onClick={(event) => openClip(clip, event.currentTarget)}>
+                  <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" />
+                  <span className="clip-duration">{clip.duration}</span>
+                  <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
+                    {clip.score ?? "Hand"}
+                  </span>
+                  <span className="clip-play"><Play size={15} aria-hidden="true" /></span>
+                </button>
+                <div className="clip-description">
                   <strong>{clip.hook || clip.title}</strong>
-                  {clip.hook && <small className="clip-title">{clip.title}</small>}
-                </span>
-              </button>
+                  {clip.hook && <span className="clip-title">{clip.title}</span>}
+                  <div className="clip-actions">
+                    {downloadClip(clip)}
+                    <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
+                      onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
+                  </div>
+                </div>
+              </article>
             </li>
           ))}
         </ul>
       </section>
+      <p className={message ? "clip-feedback" : "sr-only"} role="status">{message}</p>
       {selected && (
-        <aside className="review-panel" aria-label="Selected clip">
-          <button type="button" ref={closeButton} className="back-link" onClick={closeClip}>
-            <ArrowLeft size={16} aria-hidden="true" /> Back to clips
-          </button>
-          <h2>{selected.title}</h2>
-          <video aria-label={`Preview ${selected.title}`} controls key={selected.id} playsInline
-            poster={clipAsset(selected, "jpg")} preload="metadata" src={clipAsset(selected, "mp4")} />
-          <a className={buttonClass("primary", "w-full")} href={clipAsset(selected, "mp4")}
-            download={`xoclip-${selected.id}.mp4`}>
-            <Download size={17} aria-hidden="true" /> Download MP4
-          </a>
-        </aside>
+        <dialog ref={dialog} className="clip-dialog" aria-labelledby={titleId}
+          onCancel={(event) => { event.preventDefault(); closeClip(); }}
+          onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
+          <div className="clip-editor">
+            <div className="clip-stage">
+              <video aria-label={`Preview ${selected.title}`} controls autoPlay key={selected.id} playsInline
+                poster={clipAsset(selected, "jpg")} preload="metadata" src={clipAsset(selected, "mp4")} />
+            </div>
+            <div className="clip-editor-panel">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  {selected.score !== undefined && <span className="clip-editor-score">Score {selected.score}</span>}
+                  <h2 id={titleId}>{selected.title}</h2>
+                </div>
+                <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
+                  <X size={18} aria-hidden="true" />
+                </Button>
+              </div>
+              <h3>Post text</h3>
+              {selected.description && <p>{selected.description}</p>}
+              {!!selected.hashtags?.length && <p>{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
+              <p className="sr-only" role="status">{message}</p>
+              <div className="clip-editor-actions">
+                {downloadClip(selected, true)}
+                <Button variant="secondary" type="button" onClick={() => void copyPost(selected)}>
+                  <Copy size={15} aria-hidden="true" /> Copy post text
+                </Button>
+              </div>
+              {message && <p>{message}</p>}
+            </div>
+          </div>
+        </dialog>
       )}
     </div>
   );
@@ -107,12 +160,20 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
       <Link className="back-link" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
       {project ? (
         <>
-          <div className="page-heading">
-            <div className="heading-line">
-              <h1>{project.title}</h1>
-              <span className={`status status--${project.status}`}>{statusLabel[project.status]}</span>
+          <div className={project.status === "ready" ? "source-summary" : "page-heading"}>
+            {project.status === "ready" && (
+              <div className="source-cover">
+                {project.sourceCover ? <img alt="" src={project.sourceCover} /> : <Film size={26} aria-hidden="true" />}
+                {project.sourceDuration && <span>{project.sourceDuration}</span>}
+              </div>
+            )}
+            <div>
+              <div className="heading-line">
+                <h1>{project.title}</h1>
+                {project.status !== "ready" && <span className={`status status--${project.status}`}>{statusLabel[project.status]}</span>}
+              </div>
+              <p>{project.sourceDetails ?? project.filename}</p>
             </div>
-            <p>{project.filename}</p>
           </div>
           {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} />}
           {project.status === "processing" && (
