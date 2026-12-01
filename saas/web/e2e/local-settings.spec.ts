@@ -68,3 +68,71 @@ test("AI stays in Next.js and distinguishes a saved setting from a failed provid
   await page.reload();
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("new-model");
 });
+
+test("Connected apps stays in Next.js and confirms a disconnect", async ({ page }) => {
+  const account = { id: "sample-account", platform: "youtube", name: "Sample channel", detail: "YouTube channel" };
+  let disconnected = false;
+  await page.route("**/api/accounts", (route) => route.fulfill({ json: disconnected ? [] : [account] }));
+  await page.route("**/api/accounts/sample-account", (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    disconnected = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/settings/");
+  const origin = new URL(page.url()).origin;
+  await page.getByRole("link", { name: /^Connected apps/ }).click();
+  await expect(page).toHaveURL(origin + "/settings/apps/");
+  await expect(page.getByText("Sample channel", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Disconnect Sample channel" }).click();
+  await expect(page.getByText("Posts still waiting for this account will fail.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(disconnected).toBe(false);
+  await page.getByRole("button", { name: "Disconnect Sample channel" }).click();
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.getByText("Sample channel disconnected.")).toBeVisible();
+  expect(disconnected).toBe(true);
+});
+
+test("Connected apps saves setup and uses the existing OAuth start link", async ({ page }) => {
+  const youtube = {
+    ready: false, id_label: "Client ID", secret_label: "Client secret", id_hint: "",
+    redirect: "http://127.0.0.1:8768/oauth/youtube/callback", https: false, via_facebook: false, mode: "",
+  };
+  await page.route("**/api/accounts", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/apps", (route) => {
+    if (route.request().method() === "PUT") {
+      expect(route.request().postDataJSON()).toEqual({
+        platform: "youtube", client_id: "example-client", client_secret: "fixture-only",
+      });
+      youtube.ready = true;
+    }
+    return route.fulfill({ json: { youtube } });
+  });
+  await page.goto("/settings/apps/");
+  const card = page.getByRole("region", { name: "YouTube" });
+  await card.getByRole("button", { name: "Set up", exact: true }).click();
+  await expect(card.getByText(youtube.redirect)).toBeVisible();
+  await card.getByLabel("Client ID", { exact: true }).fill("example-client");
+  await card.getByLabel("Client secret", { exact: true }).fill("fixture-only");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Setup saved.")).toBeVisible();
+  const connect = card.getByRole("link", { name: /^Connect YouTube/ });
+  await expect(connect).toHaveAttribute("href", /\/oauth\/youtube\/start$/);
+  await expect(connect).toHaveAttribute("target", "_blank");
+});
+
+test("TikTok posting mode is saved through the existing settings API", async ({ page }) => {
+  await page.route("**/api/apps", (route) => route.fulfill({ json: {
+    tiktok: { ready: false, via_facebook: false, mode: "inbox" },
+  } }));
+  await page.route("**/api/settings", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    expect(route.request().postDataJSON()).toEqual({ tt_mode: "auto" });
+    return route.fulfill({ json: { tt_mode: "auto" } });
+  });
+  await page.goto("/settings/apps/");
+  const card = page.getByRole("region", { name: "TikTok" });
+  await card.getByRole("button", { name: "Post automatically instead" }).click();
+  await expect(page.getByText("Posting mode saved. Connect TikTok again for the change to take effect.")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Send to my inbox instead" })).toBeVisible();
+});

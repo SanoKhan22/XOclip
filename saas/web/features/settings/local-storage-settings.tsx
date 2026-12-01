@@ -4,6 +4,7 @@ import { Folder, Lock, Plug, User, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { LocalConnectedApps } from "./local-connected-apps";
 import { LocalAiSettings } from "./local-ai-settings";
 import { request } from "./local-settings-request";
 
@@ -28,7 +29,7 @@ type Data = { status: Status; storage: StorageInfo | null };
 
 const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
 
-export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" }) {
+export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" | "apps" }) {
   const [data, setData] = useState<Data>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -53,7 +54,6 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
       { name: "Profile", route: "profile", icon: User, detail: "Your name, email and how you sign in" },
       { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
     ] : []),
-    { name: "Connected apps", route: "apps", icon: Plug, detail: "Where your clips get posted" },
   ];
 
   return (
@@ -79,6 +79,10 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
                 <span><strong>{name}</strong><small>{detail} · Built-in dashboard</small></span>
               </a>
             ))}
+            <Link href="/settings/apps/" aria-current={section === "apps" || (section === "storage" && !data.storage) ? "page" : undefined}>
+              <Plug size={17} aria-hidden="true" />
+              <span><strong>Connected apps</strong><small>Where your clips get posted</small></span>
+            </Link>
             {data.status.user?.is_admin && (
               <Link href="/settings/storage/" aria-current={section === "storage" ? "page" : undefined}>
                 <Folder size={17} aria-hidden="true" />
@@ -88,10 +92,8 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
           </nav>
           {section === "ai" ? (
             data.status.user?.is_admin ? <LocalAiSettings /> : <section className="settings-panel"><h2>AI</h2><p>An admin manages the AI service.</p></section>
-          ) : data.storage ? <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} /> :
-            <section className="settings-panel"><h2>Connected apps</h2><p>Manage where XOclip posts your clips.</p>
-              <a className="mt-3 inline-block underline" href={builtIn + "/apps"}>Open connected apps</a>
-            </section>}
+          ) : section === "apps" || !data.storage ? <LocalConnectedApps admin={Boolean(data.status.user?.is_admin)} />
+          : <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} />}
         </div>
       )}
     </section>

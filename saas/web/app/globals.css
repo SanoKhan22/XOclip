@@ -284,3 +284,15 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .ai-settings-form select, .ai-settings-form input[type="password"] { width: 100%; padding: 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: white; }
 .ai-settings-form #ai-model { width: auto; }
 .ai-settings-form small { margin-top: 4px; }
+
+.connected-apps { display: grid; gap: 12px; margin-top: 16px; }
+.connected-app { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.connected-app-header, .connected-account, .connected-account-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.connected-app-mark { display: grid; flex: none; place-items: center; width: 35px; height: 35px; border-radius: 9px; color: white; }
+.connected-app-header > div, .connected-account-name { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.connected-app h3 { font-weight: 650; }
+.connected-app-mode, .connected-accounts { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.connected-app-mode button { padding-inline: 8px; }
+.connected-accounts { display: grid; gap: 8px; }
+.connected-account-name img { border-radius: 50%; object-fit: cover; }
+.connected-app code { overflow-wrap: anywhere; }
