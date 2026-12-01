@@ -3,9 +3,10 @@
 import { Film, FolderOpen, House, Settings, Upload } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/local-creators";
 import { buttonClass } from "@/components/ui/button";
+import { NotificationBell } from "@/features/shell/notifications";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -22,6 +23,17 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
   const videos = pathname.replace(/\/$/, "") === "/videos";
   const BrandLink = hosted ? "a" : Link;
+  // The unread count comes from /api/status, which the whole page already loads.
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    if (!local) return;
+    const controller = new AbortController();
+    fetch("/api/status", { cache: "no-store", signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => { if (!controller.signal.aborted) setUnread(Number(status?.unread ?? 0)); })
+      .catch(() => { /* No badge beats a broken header. */ });
+    return () => controller.abort();
+  }, [local, pathname]);
 
   return (
     <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
@@ -61,6 +73,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
       <div className="workspace-body">
         <header className="topbar">
           <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
+          {local && <NotificationBell unread={unread} onCountChange={setUnread} />}
           {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}

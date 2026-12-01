@@ -419,12 +419,12 @@ Source: `drawUsage`, `tokenChart`, `hbars`; payload from `GET /api/usage`.
 
 Source: `bell`, `bellread`, `ntgo`, `acctmenu`, `collapse`, `menu`.
 
-### Task 8: Notifications bell
+### Task 8: Notifications bell — DONE
 
 **Files:** create `saas/web/features/shell/notifications.tsx`; modify `workspace-shell.tsx`; test `saas/web/e2e/local-notifications.spec.ts`
 
 - [x] **Step 1:** tests — unread badge shows the count (9+ above 9), opening loads the list, "Mark all as read" clears it, an item routes to its `link`, empty state reads "Nothing yet. Recordings, finished clips and posts that need a look show up here."
-- [ ] **Step 2–5:** implement against `GET /api/notifications` and `POST /api/notifications/read`; do not follow an arbitrary `link` — only allow a path that starts with `/` and not `//`.
+- [x] **Step 2–5:** implement against `GET /api/notifications` and `POST /api/notifications/read`; do not follow an arbitrary `link` — only allow a path that starts with `/` and not `//`.
 - [x] **Step 6: Commit.**
 
 ### Task 9: Account menu, collapse and mobile drawer
