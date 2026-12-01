@@ -36,3 +36,94 @@ jobs:
           XOCLIP_FETCH_MODEL: "0"
           XOCLIP_UPDATE_CHECK: "0"
         run: python tests/run.py
+
+  hosted-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: xoclip_identity_test
+          POSTGRES_PASSWORD: local_ci_only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d xoclip_identity_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            saas/api/requirements.txt
+            saas/workers/requirements.txt
+      - name: Install hosted API dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install -r requirements.txt -r saas/api/requirements.txt -r saas/workers/requirements.txt
+      - name: Test hosted migration on clean and existing databases
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          identity=saas/data/migrations/0001_identity.sql
+          uploads=saas/data/migrations/0002_upload_sessions.sql
+          jobs=saas/data/migrations/0003_job_admission.sql
+          leases=saas/data/migrations/0004_worker_leases.sql
+          artifacts=saas/data/migrations/0005_clip_artifacts.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts"; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
+          done
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
+            -c "CREATE ROLE xoclip_api_test LOGIN PASSWORD 'local_ci_only';
+                GRANT USAGE ON SCHEMA xoclip TO xoclip_api_test;
+                GRANT SELECT, INSERT ON xoclip.workspaces, xoclip.workspace_members, xoclip.upload_sessions TO xoclip_api_test;
+                GRANT UPDATE (status, object_etag) ON xoclip.upload_sessions TO xoclip_api_test;
+                GRANT SELECT, INSERT ON xoclip.jobs, xoclip.job_attempts TO xoclip_api_test;
+                GRANT UPDATE (status, stage, cancel_requested_at, progress) ON xoclip.jobs TO xoclip_api_test;
+                GRANT UPDATE (status, lease_token, lease_expires_at, checkpoint) ON xoclip.job_attempts TO xoclip_api_test;
+                GRANT SELECT, INSERT ON xoclip.clip_artifacts TO xoclip_api_test;"
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres xoclip_identity_upgrade
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
+            -c "CREATE TABLE public.existing_data (note text); INSERT INTO public.existing_data VALUES ('preserve me');"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$identity"
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
+            -c "INSERT INTO xoclip.workspaces (personal_owner_id) VALUES ('21212121-2121-4121-8121-212121212121');"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$uploads"
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
+            -c "INSERT INTO xoclip.upload_sessions
+                (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag)
+                SELECT '31313131-3131-4131-8131-313131313131', id, personal_owner_id, 'test.mp4', 100,
+                'fixture', 'fixture-upload', 'ready', 'fixture-etag' FROM xoclip.workspaces;"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$jobs"
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
+            -c "WITH new_job AS (
+                  INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key)
+                  SELECT workspace_id, id, created_by, '41414141-4141-4141-8141-414141414141'
+                  FROM xoclip.upload_sessions RETURNING id
+                )
+                INSERT INTO xoclip.job_attempts (job_id, attempt_no) SELECT id, 1 FROM new_job;"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$leases"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$artifacts"
+          test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"
+          test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.workspaces')" = 1
+          test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c "SELECT status FROM xoclip.upload_sessions WHERE object_key = 'fixture'")" = ready
+          test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT status FROM xoclip.job_attempts')" = queued
+      - name: Test hosted identity, uploads, jobs, and worker
+        env:
+          XOCLIP_HOSTED_DATABASE_URL: postgresql://xoclip_api_test:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xoclip_identity_test
+        run: |
+          python tests/test_hosted_identity.py
+          python tests/test_hosted_uploads.py
+          python tests/test_hosted_jobs.py
+          python tests/test_hosted_worker.py
+          python tests/test_hosted_artifacts.py
+          python -c "from saas.workers.modal_app import app; assert app.name == 'xoclip-recorded-worker'"

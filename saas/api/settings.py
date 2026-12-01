@@ -1,0 +1,32 @@
+"""Configuration for the hosted API."""
+
+import os
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str = field(repr=False)
+    supabase_url: str
+    supabase_publishable_key: str = field(repr=False)
+    max_active_jobs_per_workspace: int = 3
+
+    def __post_init__(self):
+        url = urlsplit(self.supabase_url)
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.path not in ("", "/") or url.query or url.fragment):
+            raise ValueError("XOCLIP_SUPABASE_URL must be the HTTPS origin of the Supabase project.")
+        if not self.database_url or not self.supabase_publishable_key:
+            raise ValueError("The hosted database URL and Supabase publishable key are required.")
+        if self.max_active_jobs_per_workspace < 1:
+            raise ValueError("XOCLIP_HOSTED_MAX_ACTIVE_JOBS must be positive.")
+
+    @classmethod
+    def from_env(cls):
+        return cls(
+            database_url=os.environ["XOCLIP_HOSTED_DATABASE_URL"],
+            supabase_url=os.environ["XOCLIP_SUPABASE_URL"],
+            supabase_publishable_key=os.environ["XOCLIP_SUPABASE_PUBLISHABLE_KEY"],
+            max_active_jobs_per_workspace=int(os.environ.get("XOCLIP_HOSTED_MAX_ACTIVE_JOBS", "3")),
+        )

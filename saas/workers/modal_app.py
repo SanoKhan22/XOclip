@@ -1,0 +1,86 @@
+"""On-demand Modal entry points for the hosted XOclip render worker."""
+
+import logging
+import os
+from pathlib import Path
+from uuid import UUID
+
+import modal
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASE_KEY = "XOCLIP_HOSTED_DATABASE_URL"
+
+app = modal.App("xoclip-recorded-worker")
+database_secret = modal.Secret.from_name("xoclip-worker-db", required_keys=[DATABASE_KEY])
+storage_secret = modal.Secret.from_name("xoclip-worker-r2", required_keys=[
+    "XOCLIP_R2_ENDPOINT", "XOCLIP_R2_BUCKET", "XOCLIP_R2_ACCESS_KEY_ID", "XOCLIP_R2_SECRET_ACCESS_KEY",
+])
+
+database_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install_from_requirements(str(ROOT / "saas/api/requirements.txt"))
+    .add_local_python_source("saas", copy=True)
+)
+database_ca = os.environ.get("XOCLIP_HOSTED_DB_CA_FILE")
+if database_ca:
+    certificate_path = "/usr/local/share/xoclip/postgres-ca.crt"
+    database_image = (
+        database_image.add_local_file(database_ca, certificate_path, copy=True)
+        .env({"PGSSLROOTCERT": certificate_path})
+    )
+
+render_image = (
+    database_image.apt_install("ffmpeg", "fonts-noto-core", "fonts-noto-cjk", "ca-certificates", "bzip2")
+    .pip_install_from_requirements(str(ROOT / "requirements.txt"))
+    .env({"PYTHONPATH": "/root", "XOCLIP_DATA": "/tmp/xoclip-data", "XOCLIP_MODELS": "/opt/xoclip/models",
+          "XOCLIP_FETCH_MODEL": "0", "XOCLIP_UPDATE_CHECK": "0"})
+    .add_local_python_source("studio", copy=True)
+    .add_local_dir(ROOT / "studio/fonts", "/root/studio/fonts", copy=True)
+    .run_commands("python -m studio.fetch_model")
+)
+revision = os.environ.get("XOCLIP_REVISION")
+if revision:
+    database_image = database_image.env({"XOCLIP_REVISION": revision})
+    render_image = render_image.env({"XOCLIP_REVISION": revision})
+
+
+@app.function(image=render_image, secrets=[database_secret, storage_secret],
+              cpu=2, memory=4096, timeout=1800, max_containers=2)
+def render_attempt(job_id: str, attempt_id: str) -> dict:
+    from saas.storage.r2 import R2Store
+    from saas.workers.runner import run_attempt
+
+    store = R2Store.from_env()
+    if store is None:
+        raise RuntimeError("The worker R2 secret is incomplete.")
+    try:
+        return run_attempt(os.environ[DATABASE_KEY], store, UUID(job_id), UUID(attempt_id))
+    finally:
+        store.close()
+
+
+@app.function(image=database_image, secrets=[database_secret], timeout=60, max_containers=1)
+def dispatch_pending() -> dict:
+    """Recover expired leases and dispatch a small batch when invoked in staging."""
+    from saas.data import attempts, jobs, workspaces
+    from saas.events import configure, emit
+
+    configure()
+    with workspaces.open_database(os.environ[DATABASE_KEY]) as conn:
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '10s'")
+        recovered = attempts.recover_expired(conn, limit=20)
+        batch = jobs.pending_attempts(conn, limit=2)
+
+    dispatched = 0
+    for attempt in batch:
+        try:
+            render_attempt.spawn(str(attempt["job_id"]), str(attempt["attempt_id"]))
+        except Exception as exc:
+            emit("job.dispatch_failed", job_id=attempt["job_id"], attempt_id=attempt["attempt_id"],
+                 component="dispatcher", error_code=type(exc).__name__, level=logging.WARNING)
+        else:
+            dispatched += 1
+            emit("job.dispatched", job_id=attempt["job_id"], attempt_id=attempt["attempt_id"],
+                 component="dispatcher")
+    return {"recovered": recovered, "dispatched": dispatched}

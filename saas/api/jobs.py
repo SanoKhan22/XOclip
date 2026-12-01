@@ -1,0 +1,126 @@
+"""Admit an authenticated workspace's ready uploads into the durable job queue."""
+
+import logging
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
+from pydantic import BaseModel
+
+from saas.data import artifacts, jobs, workspaces
+from saas.events import emit
+
+from .dependencies import Database, UserId
+from .uploads import Storage
+
+router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs", tags=["Jobs"])
+MEDIA_LINK_SECONDS = 300
+
+
+class NewJob(BaseModel):
+    source_id: UUID
+
+
+class Job(BaseModel):
+    id: UUID
+    source_id: UUID
+    status: Literal["queued", "running", "done", "failed", "cancelled"]
+    stage: str
+    progress: float
+    created_at: datetime
+    cancel_requested: bool
+
+
+class Clip(BaseModel):
+    id: str
+    title: str
+    start: float
+    end: float
+    size: int
+
+
+class ClipLinks(BaseModel):
+    preview_url: str
+    download_url: str
+    expires_in: int
+
+
+def _view(row):
+    return {**row, "cancel_requested": row["cancel_requested_at"] is not None}
+
+
+def _get_job(conn, workspace_id, job_id, user_id, *, lock=False):
+    row = jobs.for_member(conn, workspace_id, job_id, user_id, lock=lock)
+    if row is None:
+        raise HTTPException(404, "Job not found.")
+    return row
+
+
+def _notify(dispatch, job_id, attempt_id):
+    try:
+        dispatch(job_id, attempt_id)
+    except Exception as exc:
+        emit("job.dispatch_failed", job_id=job_id, attempt_id=attempt_id, component="api",
+             level=logging.WARNING, error_code=type(exc).__name__)
+
+
+@router.post("", response_model=Job, status_code=202)
+def submit(workspace_id: UUID, body: NewJob, request: Request, background: BackgroundTasks,
+           idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")], user_id: UserId, conn: Database):
+    if workspaces.get_for_user(conn, workspace_id, user_id) is None:
+        raise HTTPException(404, "Workspace not found.")
+    jobs.lock_admission(conn, workspace_id)
+    existing = jobs.by_key(conn, workspace_id, idempotency_key)
+    if existing is not None:
+        if existing["source_id"] != body.source_id:
+            raise HTTPException(409, "This idempotency key belongs to a different source.")
+        return _view(existing)
+    if not jobs.ready_source(conn, workspace_id, body.source_id):
+        raise HTTPException(409, "Choose a ready upload in this workspace.")
+    if jobs.active_count(conn, workspace_id) >= request.app.state.settings.max_active_jobs_per_workspace:
+        raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
+
+    job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key)
+    dispatch = request.app.state.job_dispatch
+    background.add_task(emit, "job.admitted", job_id=job["id"], attempt_id=job["attempt_id"], component="api")
+    if dispatch is not None:
+        # The function-scoped transaction commits before the response's background tasks run.
+        background.add_task(_notify, dispatch, job["id"], job["attempt_id"])
+    return _view(job)
+
+
+@router.get("/{job_id}", response_model=Job)
+def get_job(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
+    return _view(_get_job(conn, workspace_id, job_id, user_id))
+
+
+@router.post("/{job_id}/cancel", response_model=Job)
+def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
+    job = _get_job(conn, workspace_id, job_id, user_id, lock=True)
+    if job["status"] in ("done", "failed"):
+        raise HTTPException(409, "This job has already finished.")
+    if job["cancel_requested_at"] is None and job["status"] != "cancelled":
+        job = jobs.request_cancel(conn, job_id, queued=job["status"] == "queued")
+    return _view(job)
+
+
+@router.get("/{job_id}/clips", response_model=list[Clip])
+def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database):
+    _get_job(conn, workspace_id, job_id, user_id)
+    response.headers["Cache-Control"] = "no-store"
+    return artifacts.list_for_member(conn, workspace_id, job_id, user_id)
+
+
+@router.get("/{job_id}/clips/{clip_id}/links", response_model=ClipLinks)
+def clip_links(workspace_id: UUID, job_id: UUID, clip_id: str, response: Response,
+               user_id: UserId, conn: Database, store: Storage):
+    clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    if clip is None:
+        raise HTTPException(404, "Clip not found.")
+    key = clip["object_key"]
+    preview = store.sign_artifact(key, clip_id, download=False, expires=MEDIA_LINK_SECONDS)
+    download = store.sign_artifact(key, clip_id, download=True, expires=MEDIA_LINK_SECONDS)
+    response.headers["Cache-Control"] = "no-store"
+    emit("clip.links_issued", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
+    return {"preview_url": preview, "download_url": download, "expires_in": MEDIA_LINK_SECONDS}

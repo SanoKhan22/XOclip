@@ -1,0 +1,150 @@
+"""Workspace upload routes. Video bytes go directly to object storage."""
+
+from datetime import datetime, timezone
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from saas.data import uploads, workspaces
+
+from .dependencies import Database, UserId
+
+router = APIRouter(prefix="/v1/workspaces/{workspace_id}/uploads", tags=["Uploads"])
+
+PART_SIZE = 16 * 1024 * 1024
+MAX_SIZE = 512 * 1024 * 1024
+URL_SECONDS = 900
+
+
+class NewUpload(BaseModel):
+    filename: str = Field(min_length=5, max_length=255)
+    size: int = Field(strict=True, gt=0, le=MAX_SIZE)
+
+
+class UploadSession(BaseModel):
+    id: UUID
+    filename: str
+    size: int
+    part_size: int
+    status: Literal["pending", "ready", "rejected", "expired"]
+    expires_at: datetime
+    uploaded_parts: list[int]
+
+
+class PartURL(BaseModel):
+    url: str
+    length: int
+    expires_in: int
+
+
+def upload_store(request: Request):
+    store = request.app.state.upload_store
+    if store is None:
+        raise HTTPException(503, "Uploads are temporarily unavailable.")
+    return store
+
+
+Storage = Annotated[object, Depends(upload_store)]
+
+
+def _session(conn, workspace_id, upload_id, user_id, *, lock=False):
+    row = uploads.for_member(conn, workspace_id, upload_id, user_id, lock=lock)
+    if row is None:
+        raise HTTPException(404, "Upload not found.")
+    return row
+
+
+def _remaining(row):
+    return int((row["expires_at"] - datetime.now(timezone.utc)).total_seconds())
+
+
+def _view(row, received=()):
+    status = row["status"]
+    if status == "pending" and _remaining(row) <= 0:
+        status = "expired"
+    return {"id": row["id"], "filename": row["filename"], "size": row["size_bytes"], "part_size": PART_SIZE,
+            "status": status, "expires_at": row["expires_at"], "uploaded_parts": sorted(received)}
+
+
+def _require_pending(row):
+    if row["status"] != "pending":
+        raise HTTPException(409, "This upload no longer accepts parts.")
+    remaining = _remaining(row)
+    if remaining <= 0:
+        raise HTTPException(410, "This upload session has expired.")
+    return remaining
+
+
+def _part_length(row, number):
+    return max(0, min(PART_SIZE, row["size_bytes"] - (number - 1) * PART_SIZE))
+
+
+@router.post("", response_model=UploadSession, status_code=201)
+def start(workspace_id: UUID, body: NewUpload, user_id: UserId, conn: Database, store: Storage):
+    if workspaces.get_for_user(conn, workspace_id, user_id) is None:
+        raise HTTPException(404, "Workspace not found.")
+    if not body.filename.lower().endswith(".mp4") or any(c in body.filename for c in "/\\\0"):
+        raise HTTPException(422, "Choose an MP4 video.")
+    upload_id = uuid4()
+    key = f"workspaces/{workspace_id}/sources/{upload_id}.mp4"
+    multipart_id = store.begin(key, upload_id)
+    row = uploads.create(conn, upload_id, workspace_id, user_id, body.filename, body.size, key, multipart_id)
+    return _view(row)
+
+
+@router.get("/{upload_id}", response_model=UploadSession)
+def status(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database, store: Storage):
+    row = _session(conn, workspace_id, upload_id, user_id)
+    received = ()
+    if row["status"] == "pending" and _remaining(row) > 0:
+        received = (p["PartNumber"] for p in store.parts(row["object_key"], row["multipart_id"])
+                    if p["PartNumber"] >= 1 and p["Size"] == _part_length(row, p["PartNumber"]))
+    return _view(row, received)
+
+
+@router.post("/{upload_id}/parts/{number}", response_model=PartURL)
+def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Response,
+             user_id: UserId, conn: Database, store: Storage):
+    row = _session(conn, workspace_id, upload_id, user_id)
+    remaining = _require_pending(row)
+    length = _part_length(row, number) if number >= 1 else 0
+    if not length:
+        raise HTTPException(422, "Part number is outside this upload.")
+    expires = min(URL_SECONDS, remaining)
+    response.headers["Cache-Control"] = "no-store"
+    url = store.sign_part(row["object_key"], row["multipart_id"], number, length, expires)
+    return {"url": url, "length": length, "expires_in": expires}
+
+
+@router.post("/{upload_id}/finalize", response_model=UploadSession)
+def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database, store: Storage):
+    row = _session(conn, workspace_id, upload_id, user_id, lock=True)
+    if row["status"] == "ready":
+        return _view(row)
+    if row["status"] == "rejected":
+        raise HTTPException(422, "The uploaded file was rejected.")
+    _require_pending(row)
+
+    key, multipart_id = row["object_key"], row["multipart_id"]
+    obj = store.head(key)
+    if obj is None:
+        parts = sorted(store.parts(key, multipart_id), key=lambda p: p["PartNumber"])
+        count = (row["size_bytes"] + PART_SIZE - 1) // PART_SIZE
+        if len(parts) != count or any(p["PartNumber"] != n or p["Size"] != _part_length(row, n)
+                                      for n, p in enumerate(parts, 1)):
+            raise HTTPException(409, "Upload all parts at the expected sizes before finalizing.")
+        store.complete(key, multipart_id, parts)
+        obj = store.head(key)
+        if obj is None:
+            raise HTTPException(503, "The uploaded file could not be verified yet.")
+
+    if obj["upload_id"] != str(upload_id):
+        raise HTTPException(409, "The stored object does not match this upload.")
+    if obj["size"] != row["size_bytes"] or not store.valid_video(key, obj["etag"]):
+        store.delete(key)
+        uploads.finish(conn, upload_id, "rejected")
+        return JSONResponse({"detail": "Upload an MP4 video with audio at the declared size."}, status_code=422)
+    return _view(uploads.finish(conn, upload_id, "ready", obj["etag"]))

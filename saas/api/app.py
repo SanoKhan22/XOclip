@@ -1,0 +1,79 @@
+"""FastAPI entry point for the hosted XOclip application."""
+
+from contextlib import asynccontextmanager
+from typing import Callable, Literal
+from uuid import UUID
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from saas.data import workspaces
+from saas.events import configure
+from saas.storage.r2 import R2Store, StorageUnavailable
+
+from .dependencies import Database, UserId
+from .jobs import router as jobs_router
+from .settings import Settings
+from .uploads import router as upload_router
+
+
+class Workspace(BaseModel):
+    id: UUID
+    role: Literal["owner", "member"]
+
+
+class Account(BaseModel):
+    id: UUID
+    workspaces: list[Workspace]
+
+
+def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTransport | None = None,
+               upload_store=None, job_dispatch: Callable[[UUID, UUID], None] | None = None) -> FastAPI:
+    settings = settings if settings is not None else Settings.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        configure()
+        with httpx.Client(base_url=settings.supabase_url, headers={"apikey": settings.supabase_publishable_key},
+                          timeout=5.0, transport=auth_transport, trust_env=False) as client:
+            app.state.auth_client = client
+            store = R2Store.from_env() if upload_store is None else upload_store
+            app.state.upload_store = store
+            try:
+                yield
+            finally:
+                if isinstance(store, R2Store):
+                    store.close()
+
+    app = FastAPI(title="XOclip Hosted API", version="1", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.job_dispatch = job_dispatch
+    app.include_router(upload_router)
+    app.include_router(jobs_router)
+
+    @app.exception_handler(StorageUnavailable)
+    async def unavailable(_request: Request, _exc: StorageUnavailable):
+        return JSONResponse({"detail": "Upload storage is temporarily unavailable."}, status_code=503)
+
+    @app.get("/healthz")
+    def health():
+        return {"ok": True}
+
+    @app.get("/v1/me", response_model=Account)
+    def account(user_id: UserId, conn: Database):
+        return {"id": user_id, "workspaces": workspaces.list_for_user(conn, user_id)}
+
+    @app.post("/v1/workspaces/personal", response_model=Workspace)
+    def personal_workspace(user_id: UserId, conn: Database):
+        return workspaces.ensure_personal(conn, user_id)
+
+    @app.get("/v1/workspaces/{workspace_id}", response_model=Workspace)
+    def get_workspace(workspace_id: UUID, user_id: UserId, conn: Database):
+        workspace = workspaces.get_for_user(conn, workspace_id, user_id)
+        if workspace is None:
+            raise HTTPException(404, "Workspace not found.")
+        return workspace
+
+    return app

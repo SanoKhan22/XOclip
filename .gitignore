@@ -8,6 +8,7 @@ secrets/
 *service-account*.json
 *client_secret*.json
 data/
+!/saas/data/
 storage.json
 *.db
 *.db-wal
