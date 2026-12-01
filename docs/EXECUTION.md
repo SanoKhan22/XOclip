@@ -112,6 +112,7 @@ The [hosted CI job](../.github/workflows/ci.yml) runs `python tests/test_hosted_
 - [x] Test resuming with received parts, repeated finalization, recovery after completion, expiry, oversized or unapproved media, and cross-workspace access. Include the checks in the hosted CI job.
 - [x] Verify a browser upload against the staging R2 bucket using its scoped credentials and CORS policy. [Staging record](PROGRESS.md#hosted-staging)
 - [x] Verify interrupted multipart transfer and retry in real Chromium against staging R2. The browser sent a 20 MiB synthetic file as 16 MiB and 4 MiB parts. Only the interrupted second part was resent. The browser used fixture identity and API metadata with real signed R2 PUTs and real part listing. [Run evidence](PROGRESS.md#hosted-staging)
+- [x] Verify an invited browser can upload and finalize a file larger than one part and get exactly one job. The 51,828,336-byte file used four parts and produced six clips. [Run evidence](PROGRESS.md#hosted-staging)
 - [ ] Run that interrupted upload through an invited Google session and the live staging finalize and admission endpoints.
 
 Apply [the upload migration](../saas/data/migrations/0002_upload_sessions.sql) with the migration role. Grant the API role `SELECT` and `INSERT` on `xoclip.upload_sessions` and `UPDATE` on `status` and `object_etag`. Install FFmpeg so the hosted API can use `ffprobe` for stream inspection. Reverting API code leaves existing sessions and the migration in place.
