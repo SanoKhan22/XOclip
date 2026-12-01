@@ -17,7 +17,7 @@ XOclip helps creators turn long videos and live streams into captioned short cli
 
 Keep the dependency direction from hosted Python services to the shared engine. Clients depend on typed API contracts. Put provider integration at the boundary that uses it. Review moves separately from behavior changes so regressions are easy to attribute and undo.
 
-See the [creator dashboard plan](CREATOR-DASHBOARD.md) for the Phase 1.3a screen flow, competitor research, proposed API changes, and acceptance checks.
+See the [creator dashboard plan](CREATOR-DASHBOARD.md) for the Phase 1.3a screen flow, competitor research, proposed API changes, and acceptance checks. The [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) covers the local creator picker, workspace tabs, saved settings and live controls.
 
 Use the owner-supplied XO-face artwork as the source for the XOclip logo and Sano, a programmable 2.5D liquid mascot. The logo has a fixed pose. Sano uses deliberate reactions in onboarding and project states, with a still alternative. See the [Sano logo and mascot plan](SANO-MASCOT.md) for approved scope and review gates.
 

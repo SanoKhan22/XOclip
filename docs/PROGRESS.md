@@ -9,6 +9,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Start C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md). The legacy HTML, JavaScript and API inventory is documented. Creator migration implementation and checks remain open.
+
 - [ ] Finish Phase 1.1a with a Google sign-in on staging and a bearer request from the browser flow.
 - [ ] Verify Phase 1.1b against staging R2 with browser CORS and real multipart PUTs.
 - [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)

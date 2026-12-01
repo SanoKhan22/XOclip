@@ -4,6 +4,8 @@
 
 Agents should start with [AGENTS.md](../AGENTS.md), confirm scope in the [PRD](PRD.md), and use the [execution checklist](EXECUTION.md#13a-creator-dashboard) and [progress log](PROGRESS.md) for phase status. Use the executing-plans skill when implementing this plan. Keep the boxes open until the stated checks pass. Record the command, result, revision, and job ID when applicable in [PROGRESS.md](PROGRESS.md).
 
+Use the [creator workspace migration plan](CREATOR-WORKSPACE-MIGRATION.md) for the detailed creator picker, Clips, Setup, Activity and recording parity checks.
+
 ## Stage reviews
 
 - [x] Build Stage A's sample screens and verify the exported preview on desktop and a mobile viewport.

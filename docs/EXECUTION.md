@@ -184,6 +184,15 @@ Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavio
 - [ ] Create the single Next.js sign-in, upload, progress, preview, and download flow. Reuse typed FastAPI contracts.
 - [ ] Open a fresh session and complete the flow. Test upload retries, pending and failed states, and a playable result on desktop and a mobile viewport.
 
+#### Creator workspace
+
+Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and review each slice with the owner before advancing.
+
+- [ ] C1. Creator navigation, picker and New creator flow.
+- [ ] C2. Creator Clips tab, composer, draft isolation and results navigation.
+- [ ] C3. Setup, Activity, posting defaults and typed deletion.
+- [ ] C4. Live recording and parity review. Exercise old data and rollback before any cutover.
+
 #### Local Next.js results backed by the running app
 
 Build from `saas/web` with `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm run build`. Leave `XOCLIP_REVIEW_FIXTURE` unset so the export contains no private project snapshot. On Linux, run an nginx container with host networking, mounting `deploy/nginx-local-creator.conf` at `/etc/nginx/conf.d/default.conf` and the export at `/usr/share/nginx/html`, both read-only. The upstream XOclip must be running on port 8768. Restart the Next.js container after rebuilding the mounted export.
