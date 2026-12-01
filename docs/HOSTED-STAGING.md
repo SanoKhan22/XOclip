@@ -66,4 +66,5 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 Hosted Home uses the shared workspace layout and the verified cloud upload, recent jobs, preview and download components. Access to data and submission still requires an invited Google session. The hosted root has links only for the creator workflows enabled in this pilot. Google returns through the existing allowlisted staging callback, which brings creators back to Home when sign-in started there.
 
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
+- [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)
 - [ ] Verify a real invited Google sign-in and reopen an existing clip from the deployed Home route.
