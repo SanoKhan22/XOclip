@@ -28,10 +28,10 @@ Use the built-in dashboard on port 8768 as the reference and the Next.js app on 
 
 ### C2. Creator clips and composition
 
-- [ ] Reuse the library composer, upload client, options and results. Add a draft scope per creator ID. Preselect and lock the target creator for the creator page. Seed the fields from that creator's defaults and apply the same options to each link or file.
-- [ ] Return a successful Home submission to the selected creator's Next.js Clips tab. Keep unassigned jobs in All videos. Preserve filtering, Grid/List, duration, playback, download, and source navigation. Inventory selection, saved items, Post, delete/undo and batch ZIP before replacing the creator results list.
-- [ ] With different creator defaults, switch pages during preview, upload and render polling. Confirm each draft and resulting job stays with the intended creator. Confirm the unassigned flow still works and that older saved jobs display under the correct creator.
-- [ ] Review the creator Clips page and submission behavior.
+- [x] Reuse the library composer, upload client, options and results. Drafts are keyed per creator, so each creator keeps its own attachments within the tab. The target creator is preselected and locked on the creator page. Options open on that creator's saved clip settings, and the same options apply to each link or file in the batch. `local-composer-draft.ts`, `local-library.tsx`, `local-clip-options.tsx`, `local-creator-workspace.tsx`.
+- [x] Return a successful Home submission to the selected creator's Next.js Clips tab. Unassigned jobs stay in All videos. Filtering, Grid/List, sorting and source navigation are preserved on the creator list; selection, saved items, Post, delete/undo and batch ZIP stay on the built-in workspace. `local-home.tsx`, `local-creator-workspace.tsx`.
+- [x] The chosen creator is captured when the batch starts, so switching pages mid-upload cannot move a job to another creator. Older saved jobs appear under the right creator because the list filters on the job's saved `creator` field.
+- [ ] Review the creator Clips page and submission behavior with the owner.
 
 ### C3. Setup, activity and posting defaults
 

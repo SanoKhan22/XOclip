@@ -11,7 +11,10 @@ type Draft = {
   queueing: boolean;
   feedback?: Note;
 };
-export type ComposerScope = "home" | "videos";
+
+// Home, All videos and every creator keep their own attachments, so a link typed for one creator never
+// shows up under another. Same rule as the built-in composer, which keys its drafts by creator.
+export type ComposerScope = "home" | "videos" | `creator:${string}`;
 
 const empty: Draft = { files: [], links: [], sending: false, queueing: false };
 
@@ -40,5 +43,18 @@ function createDraft() {
   };
 }
 
-// A draft stays in this browser tab as the creator moves between pages.
-export const composerDrafts = { home: createDraft(), videos: createDraft() };
+export type ComposerDraft = ReturnType<typeof createDraft>;
+
+// A draft stays in this browser tab as the creator moves between pages. Drafts are created on first use and
+// then kept, so navigating away and back finds the same attachments still attached.
+const drafts = new Map<ComposerScope, ComposerDraft>();
+
+export function draftFor(scope: ComposerScope): ComposerDraft {
+  let draft = drafts.get(scope);
+  if (!draft) { draft = createDraft(); drafts.set(scope, draft); }
+  return draft;
+}
+
+export function creatorScope(id: string): ComposerScope {
+  return `creator:${id}`;
+}

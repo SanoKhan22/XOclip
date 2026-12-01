@@ -52,23 +52,25 @@ function Stepper({ name, label, initial, min, max, step, unit }: {
   );
 }
 
-export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions }: {
+// The composer opens on the creator's saved clip settings when it is filed under one, and on the built-in
+// defaults otherwise. Changing anything here only affects this batch: the creator's saved settings stay as they are.
+export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults }: {
   visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
-  captions: boolean; setCaptions: (value: boolean) => void;
+  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions;
 }) {
-  const [style, setStyle] = useState("bounce");
-  const [layout, setLayout] = useState("blur");
-  const [mode, setMode] = useState("overlay");
-  const [quality, setQuality] = useState(720);
+  const [style, setStyle] = useState(defaults?.style ?? "bounce");
+  const [layout, setLayout] = useState(defaults?.layout ?? "blur");
+  const [mode, setMode] = useState(defaults?.facecam_mode ?? "overlay");
+  const [quality, setQuality] = useState(defaults?.quality ?? 720);
 
   return (
     <fieldset id="local-clip-options" className="local-clip-options" hidden={!visible} disabled={busy}>
       <div className="composer-option-wide">
         <h3>Clips</h3>
         <div className="composer-option-fields">
-          <Stepper name="max_clips" label="How many" initial={6} min={1} max={20} step={1} />
-          <Stepper name="min_len" label="Shortest" initial={15} min={5} max={120} step={5} unit="s" />
-          <Stepper name="max_len" label="Longest" initial={60} min={10} max={180} step={5} unit="s" />
+          <Stepper name="max_clips" label="How many" initial={defaults?.max_clips ?? 6} min={1} max={20} step={1} />
+          <Stepper name="min_len" label="Shortest" initial={defaults?.min_len ?? 15} min={5} max={120} step={5} unit="s" />
+          <Stepper name="max_len" label="Longest" initial={defaults?.max_len ?? 60} min={10} max={180} step={5} unit="s" />
         </div>
       </div>
       <div>
@@ -99,14 +101,14 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
           <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
             <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
           </select></label>
-          <label hidden={mode !== "overlay"}>Facecam corner<select name="facecam_corner" defaultValue="top-right">
+          <label hidden={mode !== "overlay"}>Facecam corner<select name="facecam_corner" defaultValue={defaults?.facecam_corner ?? "top-right"}>
             <option value="top-left">Top left</option><option value="top-right">Top right</option>
             <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
           </select></label>
-          <label hidden={mode !== "split"}>Facecam panel<select name="facecam_side" defaultValue="top">
+          <label hidden={mode !== "split"}>Facecam panel<select name="facecam_side" defaultValue={defaults?.facecam_side ?? "top"}>
             <option value="top">Top</option><option value="bottom">Bottom</option>
           </select></label>
-          <label hidden={mode !== "split"}>Facecam / gameplay<select name="facecam_ratio" defaultValue="30">
+          <label hidden={mode !== "split"}>Facecam / gameplay<select name="facecam_ratio" defaultValue={String(defaults?.facecam_ratio ?? 30)}>
             <option value="30">30% / 70%</option><option value="50">50% / 50%</option><option value="70">70% / 30%</option>
           </select></label>
         </div>

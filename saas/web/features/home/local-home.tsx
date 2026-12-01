@@ -73,7 +73,8 @@ export function LocalHome() {
         <h1>What do you want to clip today?</h1>
         <p>Paste a link or drop in videos. You get captioned shorts back.</p>
         {composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {
-          if (creator) window.location.assign(`${studio}/creators/${encodeURIComponent(creator)}`);
+          // A submission filed under a creator opens that creator's Clips, which is now a Next.js page.
+          if (creator) router.push(creatorHref(creator));
           else router.push("/videos/");
         }} /> : composer === null ? (
           <div className="home-composer-actions">

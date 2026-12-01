@@ -13,7 +13,7 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] Work through the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) after the creator workspace, with separate checks for project actions, batch controls, operational panels, auth, and owner admin. The audit identifies scope. Feature parity remains open.
 
-- [ ] Review C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C2 for creator-scoped clips and composition.
+- [ ] Review C1 and C2 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C3 for Setup, Activity and posting defaults.
 
 - [ ] Finish Phase 1.1a with a Google sign-in on staging and a bearer request from the browser flow.
 - [ ] Verify Phase 1.1b against staging R2 with browser CORS and real multipart PUTs.
@@ -22,6 +22,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Run one authenticated upload through the hosted worker to a playable clip before expanding the hosted feature set.
 
 ## Phase 1 verification
+
+- 2026-12-01 — [x] Migrated creator Clips and composition (C2). The sidebar composer, All videos composer and every creator now keep separate attachment drafts, keyed by creator ID like the built-in `draftKey()`. On a creator's page the target creator is preselected and the picker is locked; the creator is captured when Make clips is pressed, so switching pages during upload or preview cannot move a job. Options open on that creator's saved clip settings (`max_clips`, lengths, style, layout, facecam) and apply to every link and file in the batch. A successful Home submission now opens that creator's Next.js Clips instead of the built-in page. The creator list reuses the library card and offers Grid/List, filters (added, clips, state) and five sorts, saved per creator. Verified build, type check, nginx configuration and 66 Chromium checks (62 prior plus 4 new C2 cases). An isolated Docker Studio on scratch data created `c2-alpha` (3 clips, 10–45 s, clean, zoom, captions off) and `c2-beta`; each job saved under the creator chosen at submission with its own options, an unassigned job stayed `creator: None`, and both creators and jobs survived a restart. A read-only check against the running app listed that creator's two videos and kept the built-in fallback for the unfinished one. Setup and Activity still hand off to 8768. Owner review remains open. Discovery: the mounted `out/` must be reloaded with `docker restart xoclip-creator-local` after every build, or 8769 serves a stale export.
 
 - 2026-12-01 — [x] Applied creator workspace C1. Sidebar and composer share the existing creator list. The picker preserves No creator, keyboard navigation, avatars and inherited captions until an explicit override. New creator uses the built-in channel preview and creation API, retains typed names and inputs after errors, and opens the correct section for channel-backed and name-only workspaces. Build, type check, nginx configuration, and 58 Chromium tests passed. Browser fixtures covered avatars, Live/Rec display, stale channel previews, quota errors, browser history and caption override. A separate Docker instance created two same-name workspaces with distinct IDs and reloaded both at 320 CSS pixels. Verified picker and dialog at 1440, 390 and 320, and that cross-origin creation returned 403. No real creator or remote channel was changed. Clips, Setup, Activity and recording still use the built-in workspace. C1 owner review remains open.
 

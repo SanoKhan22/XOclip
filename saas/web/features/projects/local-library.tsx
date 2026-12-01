@@ -6,9 +6,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creators";
 import { Button, buttonClass } from "@/components/ui/button";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
-import { clipOptions, LocalClipOptions } from "./local-clip-options";
+import { clipOptions, LocalClipOptions, type ClipOptions } from "./local-clip-options";
 import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
-import { composerDrafts, type Attachment, type ComposerScope, type LinkAttachment } from "./local-composer-draft";
+import { draftFor, type Attachment, type ComposerScope, type LinkAttachment } from "./local-composer-draft";
 import { bytesPerMiB, uploadLocalFile, type UploadLimits } from "./local-upload";
 
 export type LocalLibrary = {
@@ -46,18 +46,29 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued }: {
   scope: ComposerScope;
   limits: UploadLimits;
+  // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
+  // creator is captured when the batch starts, so switching pages mid-upload cannot move a job to another creator.
+  lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
 }) {
   const [url, setUrl] = useState("");
-  const [creator, setCreator] = useState("");
+  const [creator, setCreator] = useState(lockedCreator ?? "");
   const [captionOverride, setCaptionOverride] = useState<boolean>();
   const { creators } = useLocalCreators();
-  const captions = captionOverride ?? (creators?.find(({ id }) => id === creator)?.captions !== false);
-  const draft = composerDrafts[scope];
+  const target = creators?.find(({ id }) => id === creator);
+  const captions = captionOverride ?? (target?.captions !== false);
+  // The built-in composer opens on the creator's saved clip settings; the first batch filed under a creator
+  // starts from those settings, and an explicit change here only applies to this batch.
+  const defaults: ClipOptions | undefined = target && {
+    style: target.style, layout: target.layout, min_len: target.min_len, max_len: target.max_len,
+    max_clips: target.max_clips, facecam_mode: target.facecam_mode, facecam_corner: target.facecam_corner,
+    facecam_side: target.facecam_side, facecam_ratio: target.facecam_ratio,
+  };
+  const draft = draftFor(scope);
   const { files, links, sending, queueing, feedback } = useSyncExternalStore(draft.subscribe, draft.snapshot, draft.serverSnapshot);
   const { tasks, setFiles, setLinks, setSending, setQueueing, setFeedback } = draft;
   const mounted = useRef(false);
@@ -177,6 +188,9 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
     }
     const options = clipOptions(event.currentTarget);
     if (!captions || captionOverride !== undefined) options.captions = captions;
+    // Take the creator now, not when each request finishes: a request that is still running when someone
+    // switches page must still land in the creator that was chosen when Make clips was pressed.
+    const who = creator;
     const typed = url.trim();
     if (typed) stageLink(typed);
     draft.busy = true;
@@ -197,7 +211,7 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
         setLinks((current) => current.map((link) => link.url === item.url ? { ...link, error: undefined, sending: true } : link));
         try {
           const job = await postLocal<LocalJob>("/api/jobs", {
-            url: item.url, creator, ...(Object.keys(options).length ? { options } : {}),
+            url: item.url, creator: who, ...(Object.keys(options).length ? { options } : {}),
           });
           if (mounted.current) onQueued?.(job);
           removeLink(item.url);
@@ -214,7 +228,7 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
       for (const { file } of files) {
         updateFile(file, { progress: 0, error: undefined });
         try {
-          const job = await uploadLocalFile(file, creator, limits.upload_part_mb, options, (progress) => updateFile(file, { progress }));
+          const job = await uploadLocalFile(file, who, limits.upload_part_mb, options, (progress) => updateFile(file, { progress }));
           if (mounted.current) onQueued?.(job);
           setFiles((items) => items.filter((item) => item.file !== file));
           queued++;
@@ -227,7 +241,7 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
       const message = queued === 1 ? "Video queued. Follow its progress in Videos." :
         queued > 1 ? `${queued} videos queued. Follow their progress in Videos.` : "";
       setFeedback({ text: [message, ...errors].filter(Boolean).join(" "), error: !!errors.length });
-      if (queued > 0 && !errors.length && mounted.current) onBatchQueued?.(creator);
+      if (queued > 0 && !errors.length && mounted.current) onBatchQueued?.(who);
     } finally {
       draft.busy = false;
       setQueueing(false);
@@ -295,7 +309,7 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
         <Button type="button" variant="quiet" className="px-2" disabled={sending} onClick={() => picker.current?.click()}>
           <Upload size={15} aria-hidden="true" /> Upload video
         </Button>
-        <CreatorPicker value={creator} disabled={sending} onChange={setCreator} />
+        <CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
         <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
           disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
@@ -305,7 +319,8 @@ export function LinkComposer({ scope, limits, onQueued, onBatchQueued }: {
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>
-      {optionsOpened && <LocalClipOptions visible={optionsOpen} busy={sending} styles={limits.styles} layouts={limits.layouts} captions={captions} setCaptions={setCaptionOverride} />}
+      {optionsOpened && <LocalClipOptions key={creator || "none"} visible={optionsOpen} busy={sending} styles={limits.styles}
+        layouts={limits.layouts} captions={captions} setCaptions={setCaptionOverride} defaults={defaults} />}
       {feedback && <p className="mt-2 text-sm" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>
   );

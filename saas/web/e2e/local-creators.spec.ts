@@ -35,7 +35,9 @@ test("creator sidebar, picker and routes distinguish creators with the same name
   await second.click();
   await expect(page).toHaveURL(/\/creators\/\?id=sample-two&tab=clips$/);
   await expect(page.getByRole("heading", { name: "Sample creator", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open creator clips" })).toHaveAttribute("href", /\/app\/creators\/sample-two$/);
+  // The Clips tab is now a Next.js page: no handoff link to the built-in workspace.
+  await expect(page.getByRole("link", { name: /^Open creator clips/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Clips/ })).toHaveAttribute("aria-current", "page");
   await expect(second).toHaveAttribute("aria-current", "page");
   await first.click();
   await expect(page).toHaveURL(/id=sample-one/);

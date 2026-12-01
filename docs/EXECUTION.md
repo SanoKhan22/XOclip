@@ -192,7 +192,7 @@ Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and rev
 
 - [x] C1. Creator navigation, picker and New creator flow. Verify browser and isolated data checks.
 - [ ] Review C1 before moving creator Clips, Setup, and Activity off the built-in routes.
-- [ ] C2. Creator Clips tab, composer, draft isolation and results navigation.
+- [x] C2. Creator Clips tab, composer, draft isolation and results navigation. Verified build, type check, nginx configuration and 66 Chromium checks. Isolated Studio created two creators with different saved defaults; each job saved under the creator chosen at submission, an unassigned job stayed unassigned, and settings and jobs survived a restart. A read-only check of the running app listed that creator's two videos and kept the built-in fallback for an unfinished one. Owner review remains open.
 - [ ] C3. Setup, Activity, posting defaults and typed deletion.
 - [ ] C4. Live recording and parity review. Exercise old data and rollback before any cutover.
 

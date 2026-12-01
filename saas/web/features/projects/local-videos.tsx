@@ -21,7 +21,7 @@ const defaults = { layout: "grid" as "grid" | "list", filters: defaultFilters, s
 
 type Preferences = typeof defaults;
 
-function isMaking(job: LocalJob) {
+export function isMaking(job: LocalJob) {
   return ["queued", "running", "live"].includes(job.status);
 }
 
@@ -236,7 +236,7 @@ export function LocalVideos() {
   );
 }
 
-function VideoCard({ job, creator }: { job: LocalJob; creator?: string }) {
+export function VideoCard({ job, creator }: { job: LocalJob; creator?: string }) {
   const id = encodeURIComponent(job.id);
   const cover = localVideoCover(job);
   const meta = [creator, `${job.clips.length} ${job.clips.length === 1 ? "clip" : "clips"}`];

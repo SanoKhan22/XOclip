@@ -18,6 +18,17 @@ export type LocalCreator = {
   auto_watch?: boolean;
   captions?: boolean;
   log?: { t: number; msg: string }[];
+  // Saved clip settings. The composer starts from these when a batch is filed under this creator.
+  style?: string;
+  layout?: string;
+  min_len?: number;
+  max_len?: number;
+  max_clips?: number;
+  facecam_mode?: string;
+  facecam_corner?: string;
+  facecam_side?: string;
+  facecam_ratio?: number;
+  game?: string;
 };
 
 type CreatorContext = { creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };
@@ -123,7 +134,13 @@ export function CreatorNavigation() {
   );
 }
 
-export function CreatorPicker({ value, onChange, disabled }: { value: string; onChange: (id: string) => void; disabled: boolean }) {
+export function CreatorPicker({ value, onChange, disabled, locked }: {
+  value: string;
+  onChange: (id: string) => void;
+  disabled: boolean;
+  // On a creator's page the batch is always theirs, so the choice is shown but cannot be changed.
+  locked?: boolean;
+}) {
   const { creators, openNew } = useLocalCreators();
   const [open, setOpen] = useState(false);
   const picker = useRef<HTMLDivElement>(null);
@@ -133,6 +150,15 @@ export function CreatorPicker({ value, onChange, disabled }: { value: string; on
     if (open) (picker.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]'))?.focus();
   }, [open]);
   function close() { setOpen(false); toggle.current?.focus(); }
+  if (locked) {
+    return (
+      <Button type="button" variant="secondary" className="px-2" disabled aria-label="File under creator"
+        aria-description={selected?.name || "No creator"} title="This page files new videos under this creator.">
+        {selected ? <CreatorAvatar creator={selected} /> : <UserRound size={15} aria-hidden="true" />}
+        <span className="creator-picker-name">{selected?.name || "No creator"}</span>
+      </Button>
+    );
+  }
   return (
     <div className="creator-picker" ref={picker}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
