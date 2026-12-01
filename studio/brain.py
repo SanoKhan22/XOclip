@@ -242,23 +242,16 @@ def _snap(clip, lines, words, min_len, max_len, duration):
     return round(max(0.0, s - 0.15), 2), round(min(duration, e + tail), 2)
 
 
-def fallback_by_loudness(db, words, n, max_len, duration):
-    """No AI available: take the loudest stretches that contain speech."""
-    z = loud_zscore(db)
-    picks, order = [], np.argsort(-z)
-    for sec in order:
+def _loud_candidates(z, words, max_len, duration):
+    """Offer stretches with speech from loudest to quietest."""
+    for sec in np.argsort(-z):
         s = max(0.0, float(sec) - max_len * 0.6)
         e = min(duration, s + max_len)
-        if any(not (e <= p["start"] or s >= p["end"]) for p in picks):
-            continue
         if not any(s <= w["s"] <= e for w in words):
             continue
-        picks.append({"start": s, "end": e, "score": 50, "category": "other", "hook": "WAIT FOR IT",
-                      "title": "Loud moment", "description": "", "hashtags": [], "highlight_words": [],
-                      "reason": "Picked by loudness because the AI was unavailable."})
-        if len(picks) >= n:
-            break
-    return picks
+        yield {"start": s, "end": e, "score": 50, "category": "other", "hook": "WAIT FOR IT",
+               "title": "Loud moment", "description": "", "hashtags": [], "highlight_words": [],
+               "reason": "Picked by loudness because the AI was unavailable."}
 
 
 def _game_rules(game):
@@ -270,7 +263,9 @@ def _game_rules(game):
     return GAME_RULES.format(game=_safe(games.name_of(game) or str(game), 40), tags=tags)
 
 
-def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None):
+def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None,
+               *, existing=()):
+    """Select new recorded clips. Existing clip times are relative to the same block."""
     z = loud_zscore(db)
     lines = make_lines(words, z)
     if not lines:
@@ -297,16 +292,23 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         except Exception as e:  # noqa: BLE001
             log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
     note = ""
-    if not used_model:
-        found = fallback_by_loudness(db, words, max_clips, max_len, duration)
+    if used_model:
+        ranked = sorted(found, key=lambda c: -_num(c.get("score")))
+    else:
+        ranked = _loud_candidates(z, words, max_len, duration)
         note = "The AI was unavailable, so clips were picked by loudness only."
+    # Snapped times are in hundredths of a second. Use integers so exactly 35% is allowed.
+    accepted = [(round(c["start"] * 100), round(c["end"] * 100)) for c in existing]
     clips = []
-    for c in sorted(found, key=lambda c: -_num(c.get("score"))):
+    for c in ranked:
         s, e = _snap(c, lines, words, min_len, max_len, duration)
-        if e - s < min(min_len, duration) - 1:
+        start, end = round(s * 100), round(e * 100)
+        if end <= start or e - s < min(min_len, duration) - 1:
             continue
-        if _overlaps(s, e, clips):
-            continue  # overlaps a better clip
+        if any(100 * (min(end, b) - max(start, a)) > 35 * min(end - start, b - a)
+               for a, b in accepted if b > a):
+            continue
+        accepted.append((start, end))
         clips.append(_tidy(c, s, e, game))
         if len(clips) >= max_clips:
             break

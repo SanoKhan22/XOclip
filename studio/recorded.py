@@ -30,6 +30,8 @@ def render_one(job, clip, words, *, checkpoint, log, clip_ready):
             clip["end"] = min(clip["end"], job["duration"])
         local = dict(clip, start=clip["start"] - off, end=clip["end"] - off, hook=roman.to_roman(clip.get("hook") or ""))
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
+        if near and job.get("kind") != "live":
+            local["source_caption_band"] = quality.source_caption_band(src, local["start"], local["end"])
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         if not job.get("thumb") and clip.get("cover"):
@@ -382,8 +384,11 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game=""):
             continue
         quota = max(1, math.ceil(left / (len(blocks) - bi)))
         s0 = int((a - lo) / 16000)
+        # A render may have checkpointed a clip just before this block was interrupted.
+        existing = [{"start": c["start"] - shift, "end": c["end"] - shift} for c in job["clips"]]
         found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
-                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append, game=game)
+                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
+                                     game=game, existing=existing)
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):

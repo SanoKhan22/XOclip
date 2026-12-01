@@ -21,7 +21,11 @@ import re
 import subprocess
 from pathlib import Path
 
+import numpy as np
+from PIL import Image, ImageFilter
+
 from . import config
+from .media import NO_WINDOW
 
 _FFMPEG = "ffmpeg"
 
@@ -96,3 +100,72 @@ def static_overlap(start: float, end: float, ranges: list[tuple[float, float]]) 
         if hi > lo:
             total += hi - lo
     return total
+
+
+_CAP_WIDTH, _CAP_HEIGHT = 320, 256
+_CAP_SAMPLES = (0.1, 0.3, 0.5, 0.7, 0.9)
+
+
+def _caption_rows(frame):
+    """Find one centered line of bright marks with dark outlines in the lower frame."""
+    shaded = np.asarray(Image.fromarray(frame).filter(ImageFilter.MinFilter(5)))
+    ink = (frame > 195) & (shaded < 80)
+    ink[:int(_CAP_HEIGHT * 0.54)] = False
+    ink[int(_CAP_HEIGHT * 0.92):] = False
+    active = np.flatnonzero(ink.sum(axis=1) >= 9)
+    best = None
+    for rows in np.split(active, np.flatnonzero(np.diff(active) > 2) + 1):
+        if not len(rows):
+            continue
+        top, bottom = int(rows[0]), int(rows[-1] + 1)
+        if not 6 <= bottom - top <= 30:
+            continue
+        mask = ink[top:bottom]
+        columns = np.flatnonzero(mask.sum(axis=0) >= 2)
+        if not len(columns):
+            continue
+        left, right = columns[0], columns[-1]
+        if not (32 <= right - left <= 246 and abs(left + right - _CAP_WIDTH) <= 52
+                and np.count_nonzero(np.diff(columns) > 1) >= 2):
+            continue
+        if best is None or mask.sum() > best[2].sum():
+            best = (top, bottom, mask)
+    return best
+
+
+def source_caption_band(path: Path, start: float, end: float) -> tuple[float, float] | None:
+    """Return a recurring line's top and bottom as fractions of the source frame."""
+    if end - start < 1 or not path.is_file():
+        return None
+    candidates = []
+    for fraction in _CAP_SAMPLES:
+        at = start + (end - start) * fraction
+        try:
+            proc = subprocess.run(
+                [_FFMPEG, "-nostdin", "-v", "error", "-ss", f"{at:.3f}", "-threads", "1",
+                 "-i", str(path.resolve()), "-map", "0:v:0", "-frames:v", "1", "-filter_threads", "1",
+                 "-vf", f"scale={_CAP_WIDTH}:{_CAP_HEIGHT},format=gray", "-threads", "1",
+                 "-f", "rawvideo", "pipe:1"],
+                capture_output=True, timeout=3, creationflags=NO_WINDOW,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode or len(proc.stdout) != _CAP_WIDTH * _CAP_HEIGHT:
+            return None
+        frame = np.frombuffer(proc.stdout, dtype=np.uint8).reshape(_CAP_HEIGHT, _CAP_WIDTH)
+        found = _caption_rows(frame)
+        if found is not None:
+            candidates.append(found)
+    for top, bottom, _ in candidates:
+        # A subtitle line holds its position while the glyphs change. Require three distinct
+        # shapes in the same band so a persistent title or score panel does not move captions.
+        nearby = [(a, b, ink) for a, b, ink in candidates if abs(a + b - top - bottom) <= 12]
+        shapes = []
+        for a, b, ink in nearby:
+            mask = np.zeros((_CAP_HEIGHT, _CAP_WIDTH), dtype=bool)
+            mask[a:b] = ink
+            if all(np.count_nonzero(mask & other) < 0.75 * np.count_nonzero(mask | other) for other in shapes):
+                shapes.append(mask)
+        if len(shapes) >= 3:
+            return min(a for a, _, _ in nearby) / _CAP_HEIGHT, max(b for _, b, _ in nearby) / _CAP_HEIGHT
+    return None

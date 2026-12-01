@@ -232,12 +232,16 @@ PIP_W = 380            # how wide the facecam is in the 1080-wide frame
 PIP_MARGIN = 26
 
 
+def _split_face_height(ratio):
+    return max(2, min(H - 2, int(round(H * int(ratio) / 200)) * 2))
+
+
 def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="top-right",
             facecam_side="top", facecam_ratio=30):
     if layout == "gameplay" and facecam and len(facecam) == 4:
         fx, fy, fw, fh = (int(v) for v in facecam)
         if fw > 8 and fh > 8 and facecam_mode == "split":
-            face_h = max(2, min(H - 2, int(round(H * int(facecam_ratio) / 200)) * 2))
+            face_h = _split_face_height(facecam_ratio)
             game_h = H - face_h
             stack = "[p][g]" if facecam_side == "top" else "[g][p]"
             return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
@@ -275,7 +279,7 @@ def _text_positions(layout, hook_y, cap_y, facecam, mode, corner, side, ratio):
     if layout != "gameplay" or not facecam or len(facecam) != 4:
         return hook_y, cap_y
     if mode == "split":
-        face_h = max(2, min(H - 2, int(round(H * int(ratio) / 200)) * 2))
+        face_h = _split_face_height(ratio)
         game_h = H - face_h
         game_top = face_h if side == "top" else 0
         return game_top + int(game_h * 0.24), game_top + int(game_h * 0.70)
@@ -284,6 +288,33 @@ def _text_positions(layout, hook_y, cap_y, facecam, mode, corner, side, ratio):
         pip_h = PIP_W * facecam[3] / facecam[2]
         cap_y = max(250, min(cap_y, int(H - pip_h - PIP_MARGIN - 100)))
     return hook_y, cap_y
+
+
+def _clear_source_captions(band, src_w, src_h, layout, fg_h, hook_y, cap_y, face, mode, corner, side, ratio):
+    """Map the source band through the foreground crop and look for the closest clear slot."""
+    area_top, area_h = (H - fg_h) // 2, fg_h
+    available_top, available_bottom = 0, H
+    if layout == "gameplay" and face and face[2] > 8 and face[3] > 8:
+        if mode == "split":
+            face_h = _split_face_height(ratio)
+            area_top, area_h = (face_h if side == "top" else 0), H - face_h
+            available_top, available_bottom = area_top, area_top + area_h
+        elif corner.startswith("bottom"):
+            available_bottom = H - round(PIP_W * face[3] / face[2]) - PIP_MARGIN
+        else:
+            available_top = PIP_MARGIN + round(PIP_W * face[3] / face[2])
+    scaled_h = max(area_h, W * src_h / src_w)
+    frame_top = area_top - (scaled_h - area_h) / 2
+    top = max(area_top, frame_top + band[0] * scaled_h)
+    bottom = min(area_top + area_h, frame_top + band[1] * scaled_h)
+    # Include room for popped words and outline, and for rounding in the video filter.
+    padding = 120
+    if top >= bottom or cap_y <= top - padding or cap_y >= bottom + padding:
+        return cap_y
+    slots = (int(top - padding), int(bottom + padding + 1))
+    clear = [y for y in slots if available_top + padding <= y <= available_bottom - padding
+             and abs(y - hook_y) >= 200]
+    return min(clear, key=lambda y: abs(y - cap_y), default=cap_y)
 
 
 _qsv_ok = None
@@ -304,6 +335,10 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     facecam_ratio = clip.get("facecam_ratio", 30)
     hook_y, cap_y = _text_positions(layout, hook_y, cap_y, face, facecam_mode,
                                     facecam_corner, facecam_side, facecam_ratio)
+    band = clip.get("source_caption_band")
+    if band and words and clip.get("captions", True):
+        cap_y = _clear_source_captions(band, src_w, src_h, layout, fg_h, hook_y, cap_y, face,
+                                       facecam_mode, facecam_corner, facecam_side, facecam_ratio)
     ass = build_ass(words if clip.get("captions", True) else [], start, end, clip.get("hook", ""), clip.get("style", "bounce"),
                     clip.get("highlight_words", []), hook_y, cap_y)
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
