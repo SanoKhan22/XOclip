@@ -356,3 +356,22 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .home-composer > .library-composer > p { margin-top: 8px; }
 .home-composer-actions { align-items: center; flex-wrap: wrap; gap: 8px; }
 .home-composer-actions p { margin: 0; }
+
+.clip-cover .clip-card-state { display: grid; place-items: center; aspect-ratio: 9/16; padding: 18px 8px; color: white; font-size: 13px; text-align: center; }
+.clip-list .clip-cover .clip-card-state { aspect-ratio: 1; }
+.clip-stage-state { color: white; padding: 24px; text-align: center; }
+.local-clip-controls, .clip-edit-fields:not([hidden]), .clip-control-section { display: grid; gap: 10px; min-width: 0; }
+.clip-reason, .clip-control-section p { color: var(--secondary); }
+.clip-control-section { border-top: 1px solid var(--line); padding-top: 10px; }
+.clip-edit-fields > legend { margin-bottom: 8px; font-weight: 650; }
+.clip-edit-fields label:not([hidden]) { display: grid; gap: 4px; min-width: 0; font-size: 13px; }
+.clip-edit-fields label.clip-option-check { display: flex; align-items: center; gap: 5px; }
+.clip-edit-fields input:not([type="checkbox"]), .clip-edit-fields select, .clip-edit-fields textarea { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: white; }
+.clip-edit-pair:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.clip-account-picker { display: grid; gap: 5px; }
+.clip-account-picker label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.clip-account-picker small { margin-left: auto; color: var(--secondary); }
+@media (min-width: 641px) {
+  .clip-editor:has(.local-clip-controls) { max-height: calc(100dvh - 34px); }
+  .clip-editor:has(.local-clip-controls) .clip-editor-panel { overflow-y: auto; }
+}

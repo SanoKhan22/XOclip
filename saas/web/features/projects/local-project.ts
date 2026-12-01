@@ -1,6 +1,8 @@
 import type { Project } from "./fixtures";
 
-type LocalClip = {
+export type ClipPost = { status: string; account_name: string; due_at?: number; url?: string; error?: string };
+
+export type LocalClip = {
   id: string;
   status: string;
   file: string;
@@ -13,6 +15,17 @@ type LocalClip = {
   description?: string;
   hashtags?: string[];
   score?: number;
+  reason?: string;
+  error?: string;
+  style?: string;
+  layout?: string;
+  captions?: boolean;
+  facecam_mode?: string;
+  facecam_corner?: string;
+  facecam_side?: string;
+  facecam_ratio?: number;
+  judges?: { words: number; reaction?: number };
+  posts?: Record<string, ClipPost>;
 };
 
 export type LocalJob = {
@@ -48,12 +61,14 @@ export async function loadLocalProject(id: string, signal: AbortSignal): Promise
   const response = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { signal, cache: "no-store" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Couldn’t load the video.");
-  const job: LocalJob = await response.json();
+  return localProject(await response.json());
+}
+
+export function localProject(job: LocalJob): Project | null {
   if (job.status !== "done") return null;
 
   const media = `/media/${encodeURIComponent(job.id)}/`;
   const clips = job.clips
-    .filter((clip) => clip.status === "done" && clip.file && clip.cover)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     .map((clip) => {
       const file = media + encodeURIComponent(clip.file);
@@ -65,11 +80,12 @@ export async function loadLocalProject(id: string, signal: AbortSignal): Promise
         hashtags: clip.hashtags,
         score: clip.score || undefined,
         duration: formatTime(clip.end - clip.start),
-        assets: {
+        local: clip,
+        assets: clip.file && clip.cover ? {
           cover: `${media}${encodeURIComponent(clip.cover)}?v=${encodeURIComponent(clip.version)}`,
           video: `${file}?v=${encodeURIComponent(clip.version)}`,
           download: `${file}?download=1`,
-        },
+        } : undefined,
       };
     });
   const title = localVideoTitle(job);
@@ -78,9 +94,9 @@ export async function loadLocalProject(id: string, signal: AbortSignal): Promise
   const sourceDuration = job.duration ? formatTime(job.duration) : undefined;
 
   return {
-    id, title, filename: job.source?.name || title, date, dateTime: date,
+    id: job.id, title, filename: job.source?.name || title, date, dateTime: date,
     status: "ready", clips, sourceDuration,
-    sourceCover: job.thumb ? media + "thumb.jpg" : clips[0]?.assets.cover,
+    sourceCover: job.thumb ? media + "thumb.jpg" : localVideoCover(job),
     sourceDetails: [
       job.uploader, sourceDuration && `${sourceDuration} long`,
       `${clips.length} ${clips.length === 1 ? "clip" : "clips"}`,

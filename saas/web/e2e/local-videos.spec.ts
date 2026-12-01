@@ -18,8 +18,7 @@ test("All videos opens saved results and keeps the selected layout", async ({ pa
   await page.reload();
   await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
   await link.click();
-  const clips = finished!.clips.filter((clip) => clip.status === "done" && clip.file && clip.cover);
-  await expect(page.getByRole("region", { name: "Project clips" }).getByRole("listitem")).toHaveCount(clips.length);
+  await expect(page.getByRole("region", { name: "Project clips" }).getByRole("listitem")).toHaveCount(finished!.clips.length);
   await page.getByRole("link", { name: "Back to All videos" }).click();
   await expect(link).toBeVisible();
 });

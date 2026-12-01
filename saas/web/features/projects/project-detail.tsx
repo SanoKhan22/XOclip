@@ -3,12 +3,14 @@
 import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
-import { loadLocalProject } from "./local-project";
+import { loadLocalProject, localProject, type LocalJob } from "./local-project";
+import { LocalClipControls } from "./local-clip-controls";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 
-function ClipReview({ clips }: { clips: Clip[] }) {
+function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: string; updateJob: (job: LocalJob) => void }) {
+  const playable = (clip: Clip) => !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useState<"grid" | "list">("grid");
   useEffect(() => {
     try {
@@ -33,6 +35,28 @@ function ClipReview({ clips }: { clips: Clip[] }) {
     if (selected && element && !element.open) element.showModal();
     if (!selected) lastCard.current?.focus({ preventScroll: true });
   }, [selected]);
+
+  const needsRefresh = clips.some((clip) => clip.local && (
+    ["queued", "rendering"].includes(clip.local.status) ||
+    Object.values(clip.local.posts ?? {}).some((post) => post.status === "scheduled" || post.status === "posting")
+  ));
+  useEffect(() => {
+    if (!localId || !needsRefresh) return;
+    const path = `/api/jobs/${encodeURIComponent(localId)}`;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      if (!document.hidden) {
+        try {
+          const response = await fetch(path, { cache: "no-store", signal: controller.signal });
+          if (response.ok && !controller.signal.aborted) updateJob(await response.json());
+        } catch { /* Continue trying while the last known state is visible. */ }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
+    }
+    timer = setTimeout(refresh, 1500);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [localId, needsRefresh, updateJob]);
 
   async function copyPost(clip: Clip) {
     setMessage("");
@@ -94,18 +118,19 @@ function ClipReview({ clips }: { clips: Clip[] }) {
               <article className="clip-card">
                 <button type="button" className="clip-cover" aria-label={`Open clip: ${clip.title}`}
                   onClick={(event) => openClip(clip, event.currentTarget)}>
-                  <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" />
+                  {playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :
+                    <span className="clip-card-state">{clip.local?.status === "error" ? "Could not make this clip" : "Making this clip…"}</span>}
                   <span className="clip-duration">{clip.duration}</span>
                   <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
                     {clip.score ?? "Hand"}
                   </span>
-                  <span className="clip-play"><Play size={15} aria-hidden="true" /></span>
+                  {playable(clip) && <span className="clip-play"><Play size={15} aria-hidden="true" /></span>}
                 </button>
                 <div className="clip-description">
                   <strong>{clip.hook || clip.title}</strong>
                   {clip.hook && <span className="clip-title">{clip.title}</span>}
                   <div className="clip-actions">
-                    {downloadClip(clip)}
+                    {playable(clip) && downloadClip(clip)}
                     <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
                       onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
                   </div>
@@ -122,25 +147,33 @@ function ClipReview({ clips }: { clips: Clip[] }) {
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
           <div className="clip-editor">
             <div className="clip-stage">
-              <video aria-label={`Preview ${selected.title}`} controls autoPlay key={selected.id} playsInline
-                poster={clipAsset(selected, "jpg")} preload="metadata" src={clipAsset(selected, "mp4")} />
+              {playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={clipAsset(selected, "mp4")} playsInline
+                poster={clipAsset(selected, "jpg")} preload="metadata" src={clipAsset(selected, "mp4")} /> : (
+                <p className="clip-stage-state" role="status">{selected.local?.status === "error"
+                  ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
+              )}
             </div>
             <div className="clip-editor-panel">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  {selected.score !== undefined && <span className="clip-editor-score">Score {selected.score}</span>}
+                  {selected.local?.judges ? <span className="clip-editor-score">Words {selected.local.judges.words}{selected.local.judges.reaction ? ` · Reaction ${selected.local.judges.reaction}` : ""}</span>
+                    : selected.score !== undefined ? <span className="clip-editor-score">Score {selected.score}</span>
+                    : selected.local && <span className="clip-editor-score">Clipped by hand</span>}
                   <h2 id={titleId}>{selected.title}</h2>
                 </div>
                 <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
                   <X size={18} aria-hidden="true" />
                 </Button>
               </div>
-              <h3>Post text</h3>
-              {selected.description && <p>{selected.description}</p>}
+              {localId && selected.local ? (
+                <LocalClipControls key={selected.id} jobId={localId} clip={selected.local} updateJob={updateJob} />
+              ) : (
+                <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
+              )}
               {!!selected.hashtags?.length && <p>{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
               <p className="sr-only" role="status">{message}</p>
               <div className="clip-editor-actions">
-                {downloadClip(selected, true)}
+                {playable(selected) && downloadClip(selected, true)}
                 <Button variant="secondary" type="button" onClick={() => void copyPost(selected)}>
                   <Copy size={15} aria-hidden="true" /> Copy post text
                 </Button>
@@ -177,6 +210,10 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
   const project = localId
     ? localResult?.id === localId ? localResult.project : null
     : reviewProject && reviewProject.id === id ? reviewProject : projects.find((item) => item.id === id);
+  const updateJob = useCallback((job: LocalJob) => {
+    if (job.id === validLocalId) setLocalResult({ id: job.id, project: localProject(job) });
+  }, [validLocalId]);
+
   const localLink = validLocalId && `http://127.0.0.1:8768/app/videos/${validLocalId}`;
   if (validLocalId && localResult?.id !== validLocalId) return <p role="status">Loading video…</p>;
 
@@ -207,7 +244,7 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
               <p>{project.sourceDetails ?? project.filename}</p>
             </div>
           </div>
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} />}
+          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>
