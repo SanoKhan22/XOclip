@@ -9,6 +9,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Follow the [dashboard migration handoff](DASHBOARD-MIGRATION-HANDOFF.md) from C1 review through cutover. It records what was implemented, remaining parity tasks, verification evidence and the frontend-only scope.
+
 - [ ] Work through the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) after the creator workspace, with separate checks for project actions, batch controls, operational panels, auth, and owner admin. The audit identifies scope. Feature parity remains open.
 
 - [ ] Review C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C2 for creator-scoped clips and composition.

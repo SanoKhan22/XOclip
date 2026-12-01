@@ -150,6 +150,8 @@ Apply [the clip artifact migration](../saas/data/migrations/0005_clip_artifacts.
 
 ### 1.3a Creator dashboard
 
+Use the [dashboard migration handoff](DASHBOARD-MIGRATION-HANDOFF.md) to implement the port in frontend-only slices. Compare each slice with the raw built-in UI before review and retain each working fallback until its replacement is approved.
+
 Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services. Refer to the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) before beginning any remaining migration slice.
 
 - [x] Stage A implementation and checks. Serve the static prototype with sample projects, processing, failure, empty, upload selection, and playable results.

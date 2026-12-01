@@ -21,6 +21,8 @@ checks and the owner approves the cutover.
 
 Use the [feature parity checklist](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover) for every dashboard cutover. Preserve existing behavior and saved data across upgrades. Record owner-approved behavior changes explicitly.
 
+Follow the [dashboard migration handoff](docs/DASHBOARD-MIGRATION-HANDOFF.md) for all frontend parity slices. For these slices, edit application code only in `saas/web/`. Treat the original UI, backend, service configuration, schemas, workers and engine as read-only. The sole proxy exception is a narrowly scoped mapping for an existing endpoint that preserves current safeguards. If parity requires backend work, keep the working built-in route, record the gap and leave its check open.
+
 ## Marking work done
 
 - Commit each verified, coherent change on the working branch before handing it over for review. Give each
