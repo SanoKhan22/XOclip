@@ -12,7 +12,7 @@ test("Home shows saved activity and opens the working dashboard links", async ({
   await expect(page.getByRole("heading", { name: "What do you want to clip today?" })).toBeVisible();
   await expect(page.getByRole("term").filter({ hasText: /^Clips made$/ }).locator("+ dd")).toHaveText(String(totalClips));
   await expect(page.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("href", /\/app\/videos$/);
+  await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("href", /\/videos\/$/);
   await expect(page.getByRole("link", { name: "Make clips" })).toHaveAttribute("href", /\/app$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("link", { name: "Settings", exact: true }).click();

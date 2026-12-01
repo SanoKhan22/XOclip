@@ -15,9 +15,11 @@ type LocalClip = {
   score?: number;
 };
 
-type LocalJob = {
+export type LocalJob = {
   id: string;
   status: string;
+  creator?: string;
+  stage?: string;
   title?: string;
   source?: { name?: string };
   thumb?: boolean;
@@ -28,9 +30,18 @@ type LocalJob = {
   clips: LocalClip[];
 };
 
-function formatTime(seconds: number) {
+export function formatTime(seconds: number) {
   const rounded = Math.round(Math.max(0, seconds));
   return [Math.floor(rounded / 60), rounded % 60].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+export function localVideoTitle(job: LocalJob) {
+  return job.title || job.source?.name || "Video";
+}
+
+export function localVideoCover(job: LocalJob) {
+  const name = job.thumb ? "thumb.jpg" : job.clips.find((clip) => clip.status === "done" && clip.cover)?.cover;
+  return name ? `/media/${encodeURIComponent(job.id)}/${encodeURIComponent(name)}` : undefined;
 }
 
 export async function loadLocalProject(id: string, signal: AbortSignal): Promise<Project | null> {
@@ -61,7 +72,7 @@ export async function loadLocalProject(id: string, signal: AbortSignal): Promise
         },
       };
     });
-  const title = job.title || job.source?.name || "Video";
+  const title = localVideoTitle(job);
   const created = job.created ? new Date(job.created * 1000) : undefined;
   const date = created?.toLocaleDateString("sv-SE") ?? "";
   const sourceDuration = job.duration ? formatTime(job.duration) : undefined;

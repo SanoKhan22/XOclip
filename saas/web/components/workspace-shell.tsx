@@ -25,7 +25,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               <Link className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
                 <House size={16} aria-hidden="true" /> Home
               </Link>
-              <a className="rail-link" href={studio + "/videos"}><Film size={16} aria-hidden="true" /> All videos</a>
+              <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
             </nav>
             <a className="rail-link local-settings" href={studio + "/settings"}><Settings size={16} aria-hidden="true" /> Settings</a>
           </>
@@ -41,7 +41,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       <div className="workspace-body">
         <header className="topbar">
-          <span className="topbar-label">{local && pathname === "/" ? "Home" : "Creator workspace"}</span>
+          <span className="topbar-label">{local && pathname === "/" ? "Home" : local && pathname.replace(/\/$/, "") === "/videos" ? "All videos" : "Creator workspace"}</span>
           {!local && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}

@@ -183,7 +183,10 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
   return (
     <>
       {localLink ? (
-        <a className="back-link" href={localLink}><ArrowLeft size={16} aria-hidden="true" /> Open full dashboard</a>
+        <div className="flex flex-wrap justify-between gap-2">
+          <Link className="back-link" href="/videos/"><ArrowLeft size={16} aria-hidden="true" /> Back to All videos</Link>
+          <a className="back-link" href={localLink}>Open full dashboard</a>
+        </div>
       ) : (
         <Link className="back-link" href="/projects/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
       )}
