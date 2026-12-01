@@ -15,7 +15,7 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] Review C1 and C2 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C3 for Setup, Activity and posting defaults.
 
-- [ ] Verify staging upload interruption and part retry in a real browser.
+- [ ] Verify a real invited browser session can finalize and admit an interrupted multipart upload after retrying its missing part.
 - [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
 - [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
 - [ ] Verify the hosted ops flow for an invited job: locate a failed stage by job ID, pause admission, and rehearse rollback.
@@ -101,6 +101,10 @@ steps, verification, debugging, and agent handoffs.
 
 ## Hosted staging
 
+- 2026-12-01 — Deployed recent-job recovery as revision `fe1ca8b`. The workspace-scoped GET returned newest-first history with no-store in disposable PostgreSQL tests. Chromium desktop and phone fixtures refreshed during processing and after completion with one submission, first locally and then against the deployed export. Live health passed and anonymous access to the new GET returned 401. Verifying the earlier real job under the invited Google account remains open. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
+
+- 2026-12-01 — Ran Chromium against the staging origin with a 20 MiB synthetic MP4, fixture identity and API metadata, and actual signed private R2 transfers. Injected a network interruption before the second PUT. R2 `ListParts` confirmed part 1 was 16,777,216 bytes before retry. The browser requested parts 1, 2 and 2, and the final provider listing contained 16,777,216 and 4,194,304 bytes. No live job was created. Aborted the isolated multipart session after verification. Invited sign-in, interruption, finalization and job admission in a single browser run remain open.
+
 - 2026-12-01 — Passed the synthetic worker interruption check on revision `a6a4dd3+hosted-staging`. Job `230546cb-91c6-403d-9e1b-356d504bc8e7` replayed the same admission key without creating another job. An isolated Modal function exited after staging the source and left a live 120-second lease on attempt `e614975d-716c-4780-8917-6da356efc41b`. A replay of that attempt was skipped. After natural expiry, the manually invoked staging dispatcher recovered and dispatched one attempt. Supabase confirmed zero artifacts on the failed attempt and one on replacement `621ec7fc-696e-44c5-8129-d07a091c328a`. Modal published about 36 seconds after redispatch. The HTTP client verified ranged playback and a 4,719,200-byte download 172.6 seconds after admission, including the lease wait. [Interruption run](https://modal.com/apps/sanokhan22/main/ap-dbmssDLpnE0wwJjXnuvObu) · [Deployed worker logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 
 - 2026-12-01 — Traced the owner-submitted staging job `043b2493-bde7-4c9e-8802-240cd4498640`. Supabase confirmed a Google sign-in and a ready 12,076,011-byte upload. Modal logs for revision `a6a4dd3+hosted-staging` showed admission and dispatch at 16:37:29, clip publication at 16:37:55, and one finished attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. Publication took about 26 seconds after logged admission, including about 22 seconds of worker time. The clip list returned 200 at 16:37:57 and the signed-link request returned 200 at 16:38:03. The owner confirmed that Open clip played the video and Download clip saved the MP4. The first authenticated browser flow passed. [Modal app logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
@@ -118,6 +122,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-01 — Moved hosted reliability ahead of inviting more creators. A verified owner upload and a worker recovery run showed the cloud path was viable. The review exposed that refreshing staging could lose the open job, recovery required an operator, and the live browser multipart test was incomplete. Keep the port 8769 local migration parallel, then connect one invited cloud upload-to-download workflow to the shared Next.js dashboard.
 
 | Date | Decision | Reason |
 |---|---|---|
