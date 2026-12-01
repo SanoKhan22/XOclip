@@ -136,3 +136,88 @@ test("TikTok posting mode is saved through the existing settings API", async ({ 
   await expect(page.getByText("Posting mode saved. Connect TikTok again for the change to take effect.")).toBeVisible();
   await expect(card.getByRole("button", { name: "Send to my inbox instead" })).toBeVisible();
 });
+
+test("Profile renders account details and Security preserves the typed delete confirmation", async ({ page }) => {
+  const account = { name: "Example Creator", email: "creator@example.test", has_password: true, google: true, is_admin: false,
+    verified: false, created_at: 1704067200, photo: 0 };
+  await page.route("**/api/status", (route) => route.fulfill({ json: { accounts: true, user: account, connect: {} } }));
+  await page.route("**/api/account/delete", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ confirm: "CREATOR@example.test" });
+    return route.fulfill({ status: 409, json: { detail: "Wait for the current video to finish." } });
+  });
+  await page.goto("/settings/");
+  const origin = new URL(page.url()).origin;
+  await page.getByRole("link", { name: /^Profile/ }).click();
+  await expect(page).toHaveURL(origin + "/settings/profile/");
+  await expect(page.getByText("Example Creator", { exact: true })).toBeVisible();
+  for (const text of ["Not confirmed", "Google and password", "Standard", "Member since"]) {
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  }
+  await page.getByRole("link", { name: /^Security/ }).click();
+  await expect(page).toHaveURL(origin + "/settings/security/");
+  await expect(page.getByRole("link", { name: "Forgot it?" })).toHaveAttribute("href", /\/reset$/);
+  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  const opener = page.getByRole("button", { name: "Delete my account" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Delete your account?" });
+  const button = dialog.getByRole("button", { name: "Delete my account" });
+  await expect(button).toBeDisabled();
+  await dialog.getByRole("textbox").fill("someone-else@example.test");
+  await expect(button).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await dialog.getByRole("textbox").fill("CREATOR@example.test");
+  await button.click();
+  await expect(dialog.getByText("Wait for the current video to finish.")).toBeVisible();
+  await expect(page).toHaveURL(origin + "/settings/security/");
+});
+
+test("Security lets Google accounts set a password and then change it", async ({ page }) => {
+  const account = { name: "Example Creator", email: "creator@example.test", has_password: false, google: true, is_admin: false };
+  await page.route("**/api/status", (route) => route.fulfill({ json: { accounts: true, user: account, connect: {} } }));
+  await page.route("**/api/auth/password", (route) => {
+    const password = route.request().postDataJSON();
+    expect(password).toEqual({ current: account.has_password ? "fixture-first" : "", new: account.has_password ? "fixture-second" : "fixture-first" });
+    account.has_password = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto("/settings/security/");
+  await expect(page.getByLabel("Current password")).toHaveCount(0);
+  await page.getByLabel("Password", { exact: true }).fill("fixture-first");
+  await page.getByRole("button", { name: "Set password", exact: true }).click();
+  await expect(page.getByText("Password set. Other devices were signed out.")).toBeVisible();
+  await page.getByLabel("Current password", { exact: true }).fill("fixture-first");
+  await page.getByLabel("New password", { exact: true }).fill("fixture-second");
+  await page.getByRole("button", { name: "Change password", exact: true }).click();
+  await expect(page.getByText("Password changed. Other devices were signed out.")).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveValue("");
+});
+
+test("Security signs out using the current session endpoint", async ({ page }) => {
+  await page.route("**/api/status", (route) => route.fulfill({ json: {
+    accounts: true, connect: {}, user: { name: "Example Creator", email: "creator@example.test", has_password: true },
+  } }));
+  await page.route("**/api/auth/logout", (route) => {
+    expect(route.request().method()).toBe("POST");
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("http://127.0.0.1:8768/", (route) => route.fulfill({ body: "Signed-out destination" }));
+  await page.goto("/settings/security/");
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByText("Signed-out destination")).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:8768/");
+});
+
+test("Profile and Security controls stay hidden when sign-in is off", async ({ page }) => {
+  await page.route("**/api/status", (route) => route.fulfill({ json: {
+    accounts: false, connect: {}, user: { name: "Local owner", email: "local@example.test" },
+  } }));
+  await page.goto("/settings/security/");
+  await expect(page.getByText("Sign-in is off for this XOclip installation.")).toBeVisible();
+  for (const name of ["Sign out", "Delete my account", "Set password"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole("link", { name: /^Profile/ })).toHaveCount(0);
+});

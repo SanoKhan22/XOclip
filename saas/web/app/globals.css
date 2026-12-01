@@ -296,3 +296,16 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .connected-accounts { display: grid; gap: 8px; }
 .connected-account-name img { border-radius: 50%; object-fit: cover; }
 .connected-app code { overflow-wrap: anywhere; }
+
+.local-profile { display: flex; align-items: center; gap: 12px; margin-block: 18px; overflow-wrap: anywhere; }
+.local-profile-avatar { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: white; font-size: 19px; font-weight: 650; object-fit: cover; }
+.local-profile-details > div { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr); align-items: baseline; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.local-profile-details dd { overflow-wrap: anywhere; }
+.local-security { display: grid; gap: 12px; }
+.account-danger { background: #991b1b; color: white; }
+.account-danger:hover { background: #7f1d1d; }
+.account-danger:disabled { opacity: .5; cursor: default; }
+.account-delete-dialog { margin: auto; width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 32px); border-radius: 14px; }
+.account-delete-dialog::backdrop { background: rgb(30 22 18 / 68%); }
+.account-confirm-label { display: block; margin-top: 12px; overflow-wrap: anywhere; }
+.account-confirm-label input { display: block; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 7px; }

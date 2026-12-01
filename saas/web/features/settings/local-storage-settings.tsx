@@ -5,10 +5,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { LocalConnectedApps } from "./local-connected-apps";
+import { LocalProfile, LocalSecurity, type LocalUser } from "./local-account-settings";
 import { LocalAiSettings } from "./local-ai-settings";
 import { request } from "./local-settings-request";
-
-const builtIn = "http://127.0.0.1:8768/app/settings";
 
 type StorageInfo = {
   path: string;
@@ -23,13 +22,13 @@ type StorageInfo = {
   local: boolean;
 };
 
-type Status = { accounts: boolean; user?: { is_admin: boolean } };
+type Status = { accounts: boolean; user?: LocalUser };
 type Data = { status: Status; storage: StorageInfo | null };
 
 
 const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
 
-export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" | "apps" }) {
+export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" | "apps" | "profile" | "security" }) {
   const [data, setData] = useState<Data>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -74,10 +73,10 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
               </Link>
             )}
             {tabs.map(({ name, route, detail, icon: Icon }) => (
-              <a key={route} href={`${builtIn}/${route}`}>
+              <Link key={route} href={`/settings/${route}/`} aria-current={section === route ? "page" : undefined}>
                 <Icon size={17} aria-hidden="true" />
-                <span><strong>{name}</strong><small>{detail} · Built-in dashboard</small></span>
-              </a>
+                <span><strong>{name}</strong><small>{detail}</small></span>
+              </Link>
             ))}
             <Link href="/settings/apps/" aria-current={section === "apps" || (section === "storage" && !data.storage) ? "page" : undefined}>
               <Plug size={17} aria-hidden="true" />
@@ -90,7 +89,11 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
               </Link>
             )}
           </nav>
-          {section === "ai" ? (
+          {(section === "profile" || section === "security") ? (
+            data.status.accounts && data.status.user ? (
+              section === "profile" ? <LocalProfile user={data.status.user} /> : <LocalSecurity user={data.status.user} />
+            ) : <section className="settings-panel"><h2>{section === "profile" ? "Profile" : "Security"}</h2><p>Sign-in is off for this XOclip installation.</p></section>
+          ) : section === "ai" ? (
             data.status.user?.is_admin ? <LocalAiSettings /> : <section className="settings-panel"><h2>AI</h2><p>An admin manages the AI service.</p></section>
           ) : section === "apps" || !data.storage ? <LocalConnectedApps admin={Boolean(data.status.user?.is_admin)} />
           : <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} />}
