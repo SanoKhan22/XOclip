@@ -14,6 +14,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [auth, setAuth] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState("");
+  const [quotaExempt, setQuotaExempt] = useState(false);
   const [file, setFile] = useState<File>();
   const [job, setJob] = useState<Job>();
   const [recentJobs, setRecentJobs] = useState<RecentJob[]>();
@@ -70,9 +71,17 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   useEffect(() => {
     if (!user || !token) return;
     const controller = new AbortController();
-    request<{ id: string }>("/v1/workspaces/personal", token, { method: "POST", signal: controller.signal })
-      .then(({ id }) => { if (!controller.signal.aborted) setWorkspace(id); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(text(failure)); });
+    request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token, {
+      method: "POST", signal: controller.signal,
+    }).then(({ id, job_quota_exempt }) => {
+      if (controller.signal.aborted) return;
+      setWorkspace(id);
+      setQuotaExempt(job_quota_exempt === true);
+    }).catch((failure) => {
+      if (controller.signal.aborted) return;
+      setQuotaExempt(false);
+      setError(text(failure));
+    });
     return () => controller.abort();
   }, [user, token]);
 
@@ -141,6 +150,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
       return;
     }
     setWorkspace("");
+    setQuotaExempt(false);
     setJob(undefined);
     setRecentJobs(undefined);
     setHistoryError("");
@@ -209,6 +219,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   }
 
   const active = job?.status === "queued" || job?.status === "running";
+  const activeJobBlocksSubmission = active && !quotaExempt;
   const Content = dashboard ? "section" : "main";
   return (
     <Content className={dashboard ? "mx-auto max-w-2xl space-y-6" : "mx-auto max-w-2xl space-y-6 px-5 py-12"}>
@@ -238,9 +249,9 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
           </div>
           <form className="grid gap-3 rounded-xl border p-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             <label htmlFor="staging-video" className="font-medium">Video file</label>
-            <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!recentJobs || busy || active}
+            <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!recentJobs || busy || activeJobBlocksSubmission}
               onChange={(event) => { setFile(event.target.files?.[0]); draft.current = null; setError(""); }} />
-            <Button type="submit" disabled={!file || !recentJobs || busy || active}>Make clips</Button>
+            <Button type="submit" disabled={!file || !recentJobs || busy || activeJobBlocksSubmission}>Make clips</Button>
             {progress && <p role="status">{progress}</p>}
           </form>
         </>

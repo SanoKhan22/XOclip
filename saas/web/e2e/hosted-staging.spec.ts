@@ -77,7 +77,7 @@ for (const [label, entry] of Object.entries(entryPoints)) {
     expect(partRequests).toEqual(["/1.staging-test-part", "/2.staging-test-part", "/2.staging-test-part"]);
     await page.getByRole("button", { name: "Open clip" }).click();
     await expect(page.locator("video")).toHaveAttribute("src", "/sample/xoclip-demo-clean.mp4");
-    await expect.poll(() => page.locator("video").evaluate((video) => video.readyState)).toBeGreaterThan(0);
+    await expect.poll(() => page.locator("video").evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThan(0);
     await expect(page.getByRole("link", { name: "Download clip" })).toHaveAttribute("href", "/fixture-download");
   });
 }

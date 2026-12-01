@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from saas.data import artifacts, jobs, ops, workspaces
 from saas.events import emit
 
+from .auth import has_job_quota_exemption
 from .dependencies import Database, UserId
 from .uploads import Storage
 
@@ -86,13 +87,14 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         raise HTTPException(503, "New clip jobs are temporarily paused. Your upload is saved.")
     if not jobs.ready_source(conn, workspace_id, body.source_id):
         raise HTTPException(409, "Choose a ready upload in this workspace.")
-    if settings.max_daily_jobs_per_workspace is not None:
-        daily = jobs.daily_admissions(conn, workspace_id)
-        if daily["used"] >= settings.max_daily_jobs_per_workspace:
-            raise HTTPException(429, "Daily clip job limit reached. Try again after midnight UTC.",
-                                headers={"Retry-After": str(daily["retry_after"])})
-    if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
-        raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
+    if not has_job_quota_exemption(request):
+        if settings.max_daily_jobs_per_workspace is not None:
+            daily = jobs.daily_admissions(conn, workspace_id)
+            if daily["used"] >= settings.max_daily_jobs_per_workspace:
+                raise HTTPException(429, "Daily clip job limit reached. Try again after midnight UTC.",
+                                    headers={"Retry-After": str(daily["retry_after"])})
+        if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
+            raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
 
     job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key)
     dispatch = request.app.state.job_dispatch

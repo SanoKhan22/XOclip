@@ -5,7 +5,7 @@ from typing import Callable, Literal
 from uuid import UUID
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -13,6 +13,7 @@ from saas.data import workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
+from .auth import has_job_quota_exemption
 from .dependencies import Database, UserId
 from .jobs import router as jobs_router
 from .ops import router as ops_router
@@ -28,6 +29,10 @@ class Workspace(BaseModel):
 class Account(BaseModel):
     id: UUID
     workspaces: list[Workspace]
+
+
+class PersonalWorkspace(Workspace):
+    job_quota_exempt: bool = False
 
 
 def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTransport | None = None,
@@ -67,9 +72,10 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     def account(user_id: UserId, conn: Database):
         return {"id": user_id, "workspaces": workspaces.list_for_user(conn, user_id)}
 
-    @app.post("/v1/workspaces/personal", response_model=Workspace)
-    def personal_workspace(user_id: UserId, conn: Database):
-        return workspaces.ensure_personal(conn, user_id)
+    @app.post("/v1/workspaces/personal", response_model=PersonalWorkspace, response_model_exclude_defaults=True)
+    def personal_workspace(request: Request, response: Response, user_id: UserId, conn: Database):
+        response.headers["Cache-Control"] = "no-store"
+        return {**workspaces.ensure_personal(conn, user_id), "job_quota_exempt": has_job_quota_exemption(request)}
 
     @app.get("/v1/workspaces/{workspace_id}", response_model=Workspace)
     def get_workspace(workspace_id: UUID, user_id: UserId, conn: Database):

@@ -22,11 +22,15 @@ def main():
     notifications = []
 
     def supabase(request):
-        user_id = first if request.headers["authorization"] == "Bearer first" else second
+        token = request.headers["authorization"]
+        user_id = first if token in {"Bearer first", "Bearer unverified-first"} else second
         email = "operator@example.test" if user_id == first else "creator@example.test"
+        if token == "Bearer second-operator":
+            email = "second-operator@example.test"
         return httpx.Response(200, json={"id": str(user_id), "role": "authenticated",
                                          "app_metadata": {"providers": ["google"]}, "email": email,
-                                         "email_confirmed_at": "2026-12-01T10:00:00Z"})
+                                         "email_confirmed_at": None if token == "Bearer unverified-first"
+                                         else "2026-12-01T10:00:00Z"})
 
     def dispatch(job_id, attempt_id):
         # A separate connection must see the row when a dispatcher is called.
@@ -199,6 +203,32 @@ def main():
         assert replay.status_code == 202 and replay.json()["id"] == accepted["id"]
         assert client.get(foreign_prefix).status_code == 200
         print("PASS the daily UTC quota excludes yesterday and preserves cancellations and replays")
+
+    exempt = replace(quota, max_active_jobs_per_workspace=1, job_quota_exempt_email="operator@example.test",
+                     operator_emails=frozenset({"operator@example.test", "second-operator@example.test"}))
+    with TestClient(create_app(exempt, **settings_args)) as client:
+        client.headers["Authorization"] = "Bearer first"
+        assert client.post("/v1/workspaces/personal").json()["job_quota_exempt"] is True
+        body = {"source_id": source}
+        accepted = client.post(prefix, headers={"Idempotency-Key": str(uuid4())}, json=body)
+        assert accepted.status_code == 202
+        again = client.post(prefix, headers={"Idempotency-Key": str(uuid4())}, json=body)
+        assert again.status_code == 202 and again.json()["id"] != accepted.json()["id"]
+
+        unverified = {"Authorization": "Bearer unverified-first", "Idempotency-Key": str(uuid4())}
+        assert client.post(prefix, headers=unverified, json=body).status_code == 429
+        peer = {"Authorization": "Bearer second-operator", "Idempotency-Key": str(uuid4())}
+        assert client.get("/v1/ops/admission", headers=peer).status_code == 200
+        assert not client.post("/v1/workspaces/personal", headers=peer).json().get("job_quota_exempt", False)
+        assert client.post(foreign_prefix, headers=peer, json={"source_id": other_source}).status_code == 429
+
+        try:
+            assert client.put("/v1/ops/admission", json={"paused": True}).status_code == 200
+            assert client.post(prefix, headers={"Idempotency-Key": str(uuid4())}, json=body).status_code == 503
+        finally:
+            assert client.put("/v1/ops/admission", json={"paused": False}).status_code == 200
+        print("PASS only the configured verified operator bypasses both job quotas and still respects pause")
+
 
 
 

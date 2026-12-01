@@ -53,3 +53,8 @@ def current_user(request: Request, credentials: Annotated[HTTPAuthorizationCrede
         raise HTTPException(403, "This Google account has not been invited to XOclip staging.")
     request.state.verified_email = verified_email
     return user_id
+
+
+def has_job_quota_exemption(request: Request) -> bool:
+    email = request.app.state.settings.job_quota_exempt_email
+    return email is not None and request.state.verified_email == email

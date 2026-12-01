@@ -73,3 +73,35 @@ test("hosted Home opens Google account choice and returns to Home after staging 
   expect(await page.evaluate(() => sessionStorage.getItem("xoclip-hosted-home-return"))).toBeNull();
 
 });
+
+for (const quotaExempt of [true, false]) {
+  test(`an active cloud job ${quotaExempt ? "allows the exempt admin" : "blocks a regular creator"} from making another`, async ({ page }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+        access_token: "pilot-token", refresh_token: "pilot-refresh",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: "pilot-user", email: "pilot@example.test" },
+      }));
+    });
+    const running = { ...job, status: "running", stage: "Transcribing", progress: 0.4 };
+    await page.route("**/staging/config", (route) => route.fulfill({
+      json: { url: project, publishable_key: "sb_publishable_fixture" },
+    }));
+    await page.route("**/v1/workspaces/personal", (route) => route.fulfill({
+      json: { id: "pilot-space", ...(quotaExempt ? { job_quota_exempt: true } : {}) },
+    }));
+    await page.route(`**${jobs}`, (route) => route.fulfill({ json: [running] }));
+    await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: running }));
+    await page.goto("/");
+    await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
+    if (quotaExempt) {
+      await page.getByLabel("Video file").setInputFiles({
+        name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
+      }, { timeout: 5000 });
+      await expect(page.getByRole("button", { name: "Make clips" })).toBeEnabled();
+    } else {
+      await expect(page.getByLabel("Video file")).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Make clips" })).toBeDisabled();
+    }
+  });
+}

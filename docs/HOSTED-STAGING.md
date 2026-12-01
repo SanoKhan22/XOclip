@@ -72,8 +72,10 @@ Hosted Home uses the shared workspace layout and the verified cloud upload, rece
 ## Pilot usage limit
 
 - Set `XOCLIP_STAGING_DAILY_JOBS` at deployment to change the staging default of 3 new jobs per workspace per UTC day. The hosted API reads `XOCLIP_HOSTED_MAX_DAILY_JOBS`. The workspace concurrency cap still applies independently.
+- Store the single quota-exempt operator email in the `xoclip-staging-quota-owner` secret as `XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL`. It must already be in the operator allowlist. The API matches the verified email and returns an exemption flag to that account when opening its workspace. Keep the staging invite gate, global pause, media checks, and worker limits in force.
 - Count UTC-day admissions regardless of outcome. A repeat with the same idempotency key and source still returns its original job, even at the quota. The counter resets at midnight UTC. The API reports retry time in seconds.
 - [x] Verify quota enforcement with a limit of 2 in disposable PostgreSQL. Three concurrent requests yield two accepted jobs and one 429. Yesterday's job is excluded, cancelled jobs still count, and a replay reuses its existing result.
 - [x] Verify the limit against the staging database without consuming the invited user's quota. The staged API image admitted 3 jobs, denied the fourth, and accepted replay. The synthetic jobs were cancelled before spawning a worker. [Run evidence](PROGRESS.md#hosted-staging)
+- [x] Verify only the configured verified operator bypasses both app quotas. Verify regular accounts and other operators keep their quotas, an unverified email gets no exemption, and the pause still blocks the exempt account.
 - [ ] Set and verify the provider spending guard and confirm the pilot cohort before issuing invites.
 - In Modal Usage & Billing, the Workspace budget caps metered use before credits. The Workspace spend limit caps out-of-pocket charges after applicable credits and affects all apps in the workspace. Confirm the owner’s amount and existing workloads before changing it. [Modal budgets](https://modal.com/docs/guide/budgets)

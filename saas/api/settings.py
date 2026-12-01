@@ -14,6 +14,7 @@ class Settings:
     staging_email_allowlist: frozenset[str] | None = field(default=None, repr=False)
     operator_emails: frozenset[str] | None = field(default=None, repr=False)
     max_daily_jobs_per_workspace: int | None = None
+    job_quota_exempt_email: str | None = field(default=None, repr=False)
 
     def __post_init__(self):
         url = urlsplit(self.supabase_url)
@@ -26,6 +27,8 @@ class Settings:
             raise ValueError("XOCLIP_HOSTED_MAX_ACTIVE_JOBS must be positive.")
         if self.max_daily_jobs_per_workspace is not None and self.max_daily_jobs_per_workspace < 1:
             raise ValueError("XOCLIP_HOSTED_MAX_DAILY_JOBS must be positive.")
+        if self.job_quota_exempt_email is not None and self.job_quota_exempt_email not in (self.operator_emails or ()):
+            raise ValueError("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL must belong to a configured operator.")
 
     @classmethod
     def from_env(cls):
@@ -43,4 +46,5 @@ class Settings:
             staging_email_allowlist=emails("XOCLIP_STAGING_GOOGLE_EMAILS"),
             operator_emails=emails("XOCLIP_HOSTED_OPERATOR_EMAILS"),
             max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
+            job_quota_exempt_email=os.environ.get("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL", "").strip().casefold() or None,
         )
