@@ -9,6 +9,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Work through the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) after the creator workspace, with separate checks for project actions, batch controls, operational panels, auth, and owner admin. The audit identifies scope. Feature parity remains open.
+
 - [ ] Start C1 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md). The legacy HTML, JavaScript and API inventory is documented. Creator migration implementation and checks remain open.
 
 - [ ] Finish Phase 1.1a with a Google sign-in on staging and a bearer request from the browser flow.

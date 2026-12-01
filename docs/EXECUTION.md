@@ -150,7 +150,7 @@ Apply [the clip artifact migration](../saas/data/migrations/0005_clip_artifacts.
 
 ### 1.3a Creator dashboard
 
-Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services.
+Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services. Refer to the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) before beginning any remaining migration slice.
 
 - [x] Stage A implementation and checks. Serve the static prototype with sample projects, processing, failure, empty, upload selection, and playable results.
 - [x] Port the built-in results read and playback flow into `saas/web`. Use the source summary, Geist, portrait cards, and separate clip dialog from the built-in dashboard.
