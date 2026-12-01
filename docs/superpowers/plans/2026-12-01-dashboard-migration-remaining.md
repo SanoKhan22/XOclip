@@ -56,7 +56,7 @@ Existing files modified: `local-videos.tsx`, `local-library.tsx`, `project-detai
 
 ## Phase 0 — Unblock the review environment
 
-### Task 0: Map the existing live, notifications, usage and bulk routes
+### Task 0: Map the existing live, notifications, usage and bulk routes — DONE in `7b0e51a`
 
 **Context.** The Live tab shipped in `7bd6242` cannot reach the backend on 8769: `POST /api/creators/{cid}/live`, `POST /api/live/{jid}/stop`, `POST /api/live/{jid}/clip`, `GET /api/notifications`, `POST /api/notifications/read`, `GET /api/usage`, `POST /api/bulk/delete` and `GET /api/clips.zip` all return 404 from nginx. Every one of them already exists in `studio/server.py` and answers 200 on 8768. The browser tests passed only because they intercept the calls.
 
@@ -67,7 +67,7 @@ Existing files modified: `local-videos.tsx`, `local-library.tsx`, `project-detai
 **Interfaces:**
 - Produces: proxied `POST`/`GET` routes listed above, reachable from `http://127.0.0.1:8769` with an `Origin: http://127.0.0.1:8769` header, and refused for any other origin.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **[x] Step 1: Write the failing test**
 
 ```ts
 // saas/web/e2e/local-proxy-routes.spec.ts
@@ -90,12 +90,12 @@ test("the same routes refuse a foreign origin", async ({ request }) => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [ ] **[x] Step 2: Run it to verify it fails**
 
 Run: `cd saas/web && XOCLIP_TEST_LOCAL_HOME=1 XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 npx playwright test e2e/local-proxy-routes.spec.ts --project=desktop`
 Expected: FAIL, `/api/usage` returns 404.
 
-- [ ] **Step 3: Add the mappings**
+- [ ] **[x] Step 3: Add the mappings**
 
 Add these locations to `deploy/nginx-local-creator.conf`, keeping the existing `$xoclip_library_allowed` map and the exact method-origin rules. Extend that map only with the methods actually needed:
 
@@ -117,22 +117,22 @@ Add these locations to `deploy/nginx-local-creator.conf`, keeping the existing `
     }
 ```
 
-- [ ] **Step 4: Verify the syntax and reload**
+- [ ] **[x] Step 4: Verify the syntax and reload**
 
 Run: `docker exec xoclip-creator-local nginx -t && docker restart xoclip-creator-local`
 Expected: `syntax is ok`, `test is successful`.
 
-- [ ] **Step 5: Run the test to verify it passes**
+- [ ] **[x] Step 5: Run the test to verify it passes**
 
 Run: `cd saas/web && XOCLIP_TEST_LOCAL_HOME=1 XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 npx playwright test e2e/local-proxy-routes.spec.ts`
 Expected: PASS on desktop and mobile.
 
-- [ ] **Step 6: Prove the Live tab works end to end without stubs**
+- [ ] **[x] Step 6: Prove the Live tab works end to end without stubs**
 
 Run against the isolated Studio from the C4 record (port 8793, recreate with the controlled stream), then by hand on 8769: start a recording, watch the card fill, clip 30s, stop. Record the job id.
 Expected: no 404 in the browser network panel.
 
-- [ ] **Step 7: Commit**
+- [ ] **[x] Step 7: Commit**
 
 ```bash
 git add deploy/nginx-local-creator.conf saas/web/e2e/local-proxy-routes.spec.ts
@@ -212,7 +212,7 @@ Each video card and clip card gets a `Select this video` / `Select this clip` ch
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [ ] **[x] Step 7: Commit**
 
 ```bash
 git add saas/web/features/library/selection.ts saas/web/features/library/selection-bar.tsx
