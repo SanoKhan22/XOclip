@@ -18,7 +18,7 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Verify a real invited browser session can finalize and admit an interrupted multipart upload after retrying its missing part.
 - [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
 - [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
-- [ ] Verify the hosted ops flow for an invited job: locate a failed stage by job ID, pause admission, and rehearse rollback.
+- [ ] Confirm the invited operator can look up the synthetic staged failure by job ID in the live browser.
 
 ## Phase 1 verification
 
@@ -100,6 +100,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-11-30 — Deployed `xoclip:foundation-overlap-ba86747460b3` from the local Phase 0.3 changes on top of `a044b8a` to the Docker preview at `http://127.0.0.1:8768/app`. The existing data and model volumes were reused and no migrations were run. `curl -fsS http://127.0.0.1:8768/healthz` returned `{"ok":true}`. The dashboard and its JavaScript returned HTTP 200, and Docker reported `healthy`. The stopped container `xoclip-saas-foundation-preview-rollback-9ccaf3d` retains the previous image and settings for rollback.
 
 ## Hosted staging
+
+- 2026-12-01 — Rehearsed a live rollback on the staging URL with an empty queue. Modal rejected its built-in rollback command on the current plan. A rolling deployment of saved revision `fe1ca8b` became Modal version `v4` and served health, creator and job-history routes. A rolling deployment of `3c273a3` restored the operator page as Modal version `v5`. Health and both pages returned 200, and unsigned operator access returned 401. Supabase confirmed admission remained open and the two earlier invited jobs retained one and six clips. Four Chromium fixtures passed against the restored deployment. No data migration or R2 change was part of the rollout. [Modal deployment history](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 
 - 2026-12-01 — Ran a controlled ops rehearsal against staging PostgreSQL, R2 and Modal, revision `3c273a3`, using a synthetic API identity. During the roughly 37-second pause, a new submission returned 503, replay returned the existing job, and accepted job `fe0e7e54-17d3-422c-8752-f2945f241b1f` (attempt `a0704027-4248-4cc5-b9dd-00cf31661111`) published one clip. After resume, the previously blocked key could be admitted. That synthetic job `942e6ff2-9448-440a-a791-c6b0744e8eed` (attempt `6e7b2056-875c-4b9e-82f1-d37499f27d05`) was interrupted deliberately inside the renderer. The ops lookup returned Render failed, the worker logged `RuntimeError` in the render stage, and Supabase recorded zero clips. The admission state was independently confirmed open with no active jobs at the end. [Rehearsal run](https://modal.com/apps/sanokhan22/main/ap-V2jhFY0ganwKtixLUfIDb9)
 
