@@ -222,7 +222,8 @@ On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJ
 - [x] Add an operator-only job lookup and pause/resume switch. Verify ordinary and anonymous accounts are denied and accepted jobs remain available while paused.
 - [x] Deploy the operator page, record correlated logs, and add GitHub Actions checks for both hosted entry points. The checks passed locally and in browser fixtures against staging. The GitHub workflow has not run on the remote branch yet.
 - [ ] Verify the operator page with the invited operator on staging. Record the deployment revision and correlated logs.
-- [ ] Start an invited job, inject a failure, and locate its ID and failed stage from the ops view. Verify a release can be rolled back and the admission switch works.
+- [x] Rehearse the admission switch and failed-job lookup with synthetic staging jobs. Confirm rollback compatibility with the prior API revision in isolation. [Staging evidence](PROGRESS.md#hosted-staging)
+- [ ] Exercise failure lookup from the invited operator browser and rehearse a live staging traffic switch.
 
 For a task that changes job state, record what happens on retry, timeout, cancellation, and rollback. Changes to PostgreSQL schemas need a migration, a clean-database test, and an upgrade test on existing data where applicable. Keep actual staging credentials in provider settings. Record the presence of configuration in the handoff and keep the values private.
 

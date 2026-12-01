@@ -56,4 +56,6 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 - [x] Verify access control and pause/replay behavior against disposable PostgreSQL. Verify the operator controls and safe failed-job lookup in desktop and phone Chromium fixtures.
 - [x] Deploy the page and verify live health, anonymous API denial and a read-only smoke against staging PostgreSQL. Run hosted browser fixture coverage against the live export. [Progress record](PROGRESS.md#hosted-staging)
 - [ ] Confirm the invited operator can open the deployed page and read an existing job.
-- [ ] Rehearse a failed job, pause/resume and rollback on staging.
+- [x] Rehearse pause and resume with the real staging database and worker using a synthetic API identity. An accepted job finished during the pause. A new job returned 503 and its key was accepted after resume. The operator lookup and Modal logs identified a separate injected render failure.
+- [x] Run the previous API revision in isolation against upgraded staging data. Verify health, saved job readback and signed clip-link issuance.
+- [ ] Rehearse a live staging traffic switch and reverify the pause and recovery controls after restoring the current revision. [Run evidence](PROGRESS.md#hosted-staging)
