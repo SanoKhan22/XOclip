@@ -67,3 +67,45 @@ test("multipart upload retries only the failed part", async ({ page }) => {
   await page.getByRole("button", { name: "Make clips", exact: true }).click();
   await expect(page.getByRole("link", { name: /Large recording/ })).toBeVisible();
 });
+
+test("the composer previews multiple links and applies clip options to each one", async ({ page }) => {
+  const submitted: string[] = [];
+  await page.route("**/api/preview?*", (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url") || "";
+    const title = url.includes("abcdefghijk") ? "First recording" : "Second recording";
+    return route.fulfill({ json: { title, uploader: "Fixture creator", duration: 90 } });
+  });
+  await page.route("**/api/jobs", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    const body = route.request().postDataJSON();
+    expect(body.options).toMatchObject({
+      max_clips: 7, min_len: 15, max_len: 60, captions: false,
+      layout: "gameplay", quality: 1080, range_start: 90, range_end: 180,
+      facecam_mode: "split", facecam_side: "bottom", facecam_ratio: 50,
+    });
+    submitted.push(body.url);
+    return route.fulfill({ json: { id: `option-job-${submitted.length}`, title: `Queued ${submitted.length}`, status: "done", clips: [] } });
+  });
+  await page.goto("/videos/");
+  const link = page.getByRole("textbox", { name: "Video link" });
+  await link.fill("https://www.youtube.com/watch?v=abcdefghijk");
+  await expect(page.getByText("First recording", { exact: true })).toBeVisible();
+  await link.fill("https://www.youtube.com/watch?v=lmnopqrstuv");
+  await expect(page.getByText("Second recording", { exact: true })).toBeVisible();
+  expect(submitted).toHaveLength(0);
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("button", { name: "More: How many" }).click();
+  await page.getByRole("checkbox", { name: "Generate captions" }).uncheck();
+  await expect(page.getByRole("group", { name: "Caption style" }).getByRole("button").first()).toBeDisabled();
+  await page.getByRole("button", { name: "Gameplay + facecam", exact: true }).click();
+  await page.getByRole("combobox", { name: "Facecam arrangement" }).selectOption("split");
+  await page.getByRole("combobox", { name: "Facecam panel", exact: true }).selectOption("bottom");
+  await page.getByRole("combobox", { name: "Facecam / gameplay" }).selectOption("50");
+  await page.getByRole("button", { name: /^1080p/ }).click();
+  await page.getByLabel("From minute").fill("1.5");
+  await page.getByLabel("Up to minute").fill("3");
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("button", { name: "Make clips (2)", exact: true }).click();
+  await expect(page.getByText("2 videos queued. Follow their progress in Videos.")).toBeVisible();
+  expect(submitted).toEqual(["https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/watch?v=lmnopqrstuv"]);
+});

@@ -54,6 +54,7 @@ test("the library has the original sections and submits the pasted link in place
     }
     return route.fulfill({ json: queued ? [job] : [] });
   });
+  await page.route("**/api/preview?*", (route) => route.fulfill({ json: { title: "Video preview", duration: 24 } }));
   await page.route("**/api/library", (route) => route.fulfill({ json: {
     favourites: [], collections: [{ id: "col_demo", name: "Highlights", clips: [] }],
   } }));

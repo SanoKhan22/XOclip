@@ -1,0 +1,131 @@
+"use client";
+
+import { Minus, Plus } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+
+export type ClipOptions = {
+  max_clips?: number; min_len?: number; max_len?: number; captions?: boolean;
+  style?: string; layout?: string; quality?: number; range_start?: number; range_end?: number;
+  facecam_mode?: string; facecam_corner?: string; facecam_side?: string; facecam_ratio?: number;
+};
+
+export function clipOptions(form: HTMLFormElement): ClipOptions {
+  const values = new FormData(form);
+  if (!values.has("layout")) return {};
+  const numeric = (name: string) => {
+    const value = values.get(name);
+    return value === null || value === "" ? undefined : Number(value);
+  };
+  const string = (name: string) => {
+    const value = values.get(name);
+    return typeof value === "string" ? value : undefined;
+  };
+  const from = numeric("range_from");
+  const to = numeric("range_to");
+  return {
+    max_clips: numeric("max_clips"), min_len: numeric("min_len"), max_len: numeric("max_len"),
+    captions: values.has("captions"), style: string("style"), layout: string("layout"), quality: numeric("quality"),
+    range_start: from === undefined ? undefined : from * 60, range_end: to === undefined ? undefined : to * 60,
+    facecam_mode: string("facecam_mode"), facecam_corner: string("facecam_corner"),
+    facecam_side: string("facecam_side"), facecam_ratio: numeric("facecam_ratio"),
+  };
+}
+
+const labels: Record<string, string> = { blur: "Blurred fill", zoom: "Zoomed in", crop: "Fill screen", gameplay: "Gameplay + facecam" };
+
+function Stepper({ name, label, initial, min, max, step, unit }: {
+  name: string; label: string; initial: number; min: number; max: number; step: number; unit?: string;
+}) {
+  const [value, setValue] = useState(String(initial));
+  const move = (delta: number) => setValue(String(Math.min(max, Math.max(min, (Number(value) || 0) + delta * step))));
+  return (
+    <div>
+      <label htmlFor={name}>{label}</label>
+      <div className="composer-stepper">
+        <Button type="button" className="px-2" variant="quiet" aria-label={`Less: ${label}`} onClick={() => move(-1)}><Minus size={14} /></Button>
+        <input id={name} name={name} type="number" value={value} min={min} max={max} step={step} onChange={(event) => setValue(event.target.value)} />
+        {unit && <span>{unit}</span>}
+        <Button type="button" className="px-2" variant="quiet" aria-label={`More: ${label}`} onClick={() => move(1)}><Plus size={14} /></Button>
+      </div>
+    </div>
+  );
+}
+
+export function LocalClipOptions({ visible, busy, styles, layouts }: {
+  visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
+}) {
+  const [captions, setCaptions] = useState(true);
+  const [style, setStyle] = useState("bounce");
+  const [layout, setLayout] = useState("blur");
+  const [mode, setMode] = useState("overlay");
+  const [quality, setQuality] = useState(720);
+
+  return (
+    <fieldset id="local-clip-options" className="local-clip-options" hidden={!visible} disabled={busy}>
+      <div className="composer-option-wide">
+        <h3>Clips</h3>
+        <div className="composer-option-fields">
+          <Stepper name="max_clips" label="How many" initial={6} min={1} max={20} step={1} />
+          <Stepper name="min_len" label="Shortest" initial={15} min={5} max={120} step={5} unit="s" />
+          <Stepper name="max_len" label="Longest" initial={60} min={10} max={180} step={5} unit="s" />
+        </div>
+      </div>
+      <div>
+        <h3>Caption style</h3>
+        <label className="composer-check">
+          <input type="checkbox" name="captions" checked={captions} onChange={(event) => setCaptions(event.target.checked)} /> Generate captions
+        </label>
+        <input type="hidden" name="style" value={style} />
+        <div className="composer-choices" role="group" aria-label="Caption style">
+          {Object.entries(styles).map(([id, name]) => (
+            <button type="button" key={id} disabled={!captions} aria-pressed={style === id} onClick={() => setStyle(id)}>
+              <span className="caption-sample" data-style={id} aria-hidden="true">Clip <b>this</b></span>{name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h3>Layout</h3>
+        <input type="hidden" name="layout" value={layout} />
+        <div className="composer-choices" role="group" aria-label="Layout">
+          {Object.entries(layouts).map(([id, name]) => (
+            <button type="button" key={id} aria-pressed={layout === id} title={name} onClick={() => setLayout(id)}>
+              <span className="layout-sample" data-layout={id} aria-hidden="true"><i /></span>{labels[id] || name}
+            </button>
+          ))}
+        </div>
+        <div hidden={layout !== "gameplay"} className="composer-option-fields mt-3">
+          <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
+            <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
+          </select></label>
+          <label hidden={mode !== "overlay"}>Facecam corner<select name="facecam_corner" defaultValue="top-right">
+            <option value="top-left">Top left</option><option value="top-right">Top right</option>
+            <option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option>
+          </select></label>
+          <label hidden={mode !== "split"}>Facecam panel<select name="facecam_side" defaultValue="top">
+            <option value="top">Top</option><option value="bottom">Bottom</option>
+          </select></label>
+          <label hidden={mode !== "split"}>Facecam / gameplay<select name="facecam_ratio" defaultValue="30">
+            <option value="30">30% / 70%</option><option value="50">50% / 50%</option><option value="70">70% / 30%</option>
+          </select></label>
+        </div>
+      </div>
+      <div>
+        <h3>Video quality</h3>
+        <input type="hidden" name="quality" value={quality} />
+        <div className="composer-choices" role="group" aria-label="Video quality">
+          <button type="button" aria-pressed={quality === 720} onClick={() => setQuality(720)}>720p <small>Fast</small></button>
+          <button type="button" aria-pressed={quality === 1080} onClick={() => setQuality(1080)}>1080p <small>Sharper, about 2x slower</small></button>
+        </div>
+      </div>
+      <div>
+        <h3>Part of the video</h3>
+        <div className="composer-option-fields">
+          <label>From<input type="number" name="range_from" min="0" step="any" placeholder="start" aria-label="From minute" /></label>
+          <label>To<input type="number" name="range_to" min="0" step="any" placeholder="end" aria-label="Up to minute" /></label>
+        </div>
+      </div>
+    </fieldset>
+  );
+}

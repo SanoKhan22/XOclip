@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
+import { clipOptions, LocalClipOptions } from "./local-clip-options";
+import { issueForLink, linkDelay, previewLink, type LinkPreview } from "./local-link-preview";
 import { bytesPerMiB, uploadLocalFile, type UploadLimits } from "./local-upload";
 
 export type LocalLibrary = {
@@ -22,6 +24,8 @@ export async function postLocal<T>(path: string, payload: object): Promise<T> {
   if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "XOclip couldn’t complete the request.");
   return result;
 }
+
+type LinkAttachment = { url: string; preview?: LinkPreview; error?: string; sending?: boolean };
 
 type Attachment = { file: File; progress?: number; error?: string };
 const allowedVideo = /\.(mp4|mov|mkv|webm|m4v|ts|flv)$/i;
@@ -51,6 +55,11 @@ export function LinkComposer({ creators, limits, onQueued }: {
   const [url, setUrl] = useState("");
   const [creator, setCreator] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [links, setLinks] = useState<LinkAttachment[]>([]);
+  const tasks = useRef(new Map<string, Promise<LinkAttachment>>());
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [optionsOpened, setOptionsOpened] = useState(false);
+  const [queueing, setQueueing] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -58,7 +67,48 @@ export function LinkComposer({ creators, limits, onQueued }: {
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const limit = limits.max_batch;
-  const count = files.length + Number(!!url.trim());
+  const activeLinks = links.filter((link) => link.preview || !link.error).length;
+  const count = files.length + activeLinks + Number(!!url.trim() && !tasks.current.has(url.trim()));
+
+  const stageLink = useCallback((value: string) => {
+    const linkError = issueForLink(value);
+    if (linkError) {
+      setFeedback({ text: linkError, error: true });
+      return null;
+    }
+    const existing = tasks.current.get(value);
+    if (existing) { setUrl(""); return existing; }
+    if (files.length + activeLinks >= limit) {
+      setFeedback({ text: `You can send up to ${limit} videos at a time. Remove one first.`, error: true });
+      return null;
+    }
+    setUrl("");
+    setFeedback(undefined);
+    setLinks((current) => [...current, { url: value }]);
+    const task = previewLink(value).then(
+      (preview): LinkAttachment => ({ url: value, preview }),
+      (error): LinkAttachment => ({ url: value, error: error instanceof Error ? error.message : "Couldn’t open that video." }),
+    ).then((result) => {
+      if (tasks.current.get(value) === task) {
+        setLinks((current) => current.map((item) => item.url === value ? result : item));
+      }
+      return result;
+    });
+    tasks.current.set(value, task);
+    return task;
+  }, [activeLinks, files.length, limit]);
+
+  useEffect(() => {
+    const value = url.trim();
+    if (!value || sending || issueForLink(value)) return;
+    const timer = window.setTimeout(() => { if (!busy.current) stageLink(value); }, linkDelay(value));
+    return () => window.clearTimeout(timer);
+  }, [url, stageLink, sending]);
+
+  function removeLink(value: string) {
+    tasks.current.delete(value);
+    setLinks((items) => items.filter((item) => item.url !== value));
+  }
 
   const attach = useCallback((selected: FileList | null) => {
     if (!selected || busy.current) return;
@@ -74,7 +124,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
         continue;
       }
       if (updated.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-      if (updated.length + Number(!!url.trim()) >= limit) {
+      if (updated.length + activeLinks + Number(!!url.trim()) >= limit) {
         errors.push(`You can send up to ${limit} videos at a time.`);
         break;
       }
@@ -82,7 +132,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
     }
     setFiles(updated);
     setFeedback(errors.length ? { text: errors.join(" "), error: true } : undefined);
-  }, [files, limit, limits.max_upload_mb, url]);
+  }, [activeLinks, files, limit, limits.max_upload_mb, url]);
 
   useEffect(() => {
     function dragOver(event: DragEvent) {
@@ -121,25 +171,45 @@ export function LinkComposer({ creators, limits, onQueued }: {
       setFeedback({ text: count ? `You can send up to ${limit} videos at a time.` : "Paste a video link or upload a file first.", error: true });
       return;
     }
+    const options = clipOptions(event.currentTarget);
+    const typed = url.trim();
+    if (typed) stageLink(typed);
     busy.current = true;
     setSending(true);
     setFeedback(undefined);
+    setQueueing(links.some((item) => !item.preview && !item.error) || Boolean(typed && !issueForLink(typed)));
     let queued = 0;
     const errors: string[] = [];
     try {
-      if (url.trim()) {
+      if (typed) {
+        const problem = issueForLink(typed);
+        if (problem) errors.push(problem);
+      }
+      const resolved = await Promise.all(tasks.current.values());
+      setQueueing(false);
+      for (const item of resolved) {
+        if (!item.preview) continue;
+        setLinks((current) => current.map((link) => link.url === item.url ? { ...link, error: undefined, sending: true } : link));
         try {
-          onQueued(await postLocal<LocalJob>("/api/jobs", { url: url.trim(), creator }));
-          setUrl("");
+          const job = await postLocal<LocalJob>("/api/jobs", {
+            url: item.url, creator, ...(Object.keys(options).length ? { options } : {}),
+          });
+          onQueued(job);
+          removeLink(item.url);
           queued++;
         } catch (error) {
-          errors.push(error instanceof Error ? error.message : "Couldn’t queue the video link.");
+          const message = error instanceof Error ? error.message : "Couldn’t queue the video link.";
+          setLinks((current) => current.map((link) => link.url === item.url ? { ...link, error: message, sending: false } : link));
+          errors.push(message);
         }
+      }
+      if (!queued && !files.length && resolved.length && resolved.every((item) => !item.preview) && !errors.length) {
+        errors.push("No video could be queued. Check the link previews.");
       }
       for (const { file } of files) {
         updateFile(file, { progress: 0, error: undefined });
         try {
-          onQueued(await uploadLocalFile(file, creator, limits.upload_part_mb, (progress) => updateFile(file, { progress })));
+          onQueued(await uploadLocalFile(file, creator, limits.upload_part_mb, options, (progress) => updateFile(file, { progress })));
           setFiles((items) => items.filter((item) => item.file !== file));
           queued++;
         } catch (error) {
@@ -153,6 +223,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
       setFeedback({ text: [message, ...errors].filter(Boolean).join(" "), error: !!errors.length });
     } finally {
       busy.current = false;
+      setQueueing(false);
       setSending(false);
     }
   }
@@ -162,11 +233,31 @@ export function LinkComposer({ creators, limits, onQueued }: {
       <label className="library-link">
         <Link2 size={17} aria-hidden="true" />
         <span className="sr-only">Video link</span>
-        <input ref={linkInput} type="url" maxLength={500} placeholder={files.length ? "Paste another link" : "Paste a YouTube, Twitch or Kick video link"}
-          value={url} disabled={sending} onChange={(event) => setUrl(event.target.value)} />
+        <input ref={linkInput} type="url" maxLength={500} placeholder={files.length || links.length ? "Paste another link" : "Paste a YouTube, Twitch or Kick video link"}
+          value={url} disabled={sending} onChange={(event) => setUrl(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && url.trim()) { event.preventDefault(); stageLink(url.trim()); }
+          }} />
       </label>
       <input ref={picker} type="file" aria-label="Video files" accept="video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts,.flv" multiple hidden
         onChange={(event) => { attach(event.currentTarget.files); event.currentTarget.value = ""; }} />
+      {!!links.length && <ul className="library-attachments">
+        {links.map((item) => (
+          <li key={item.url} className="library-attachment">
+            <div className="upload-preview">
+              {item.preview?.thumb && <img src={item.preview.thumb} alt="" referrerPolicy="no-referrer" />}
+              {item.preview?.duration && !item.preview.is_live ? <span>{formatTime(item.preview.duration)}</span> : null}
+            </div>
+            <div className="min-w-0 flex-1">
+              <strong>{item.preview?.title || item.url}</strong>
+              <p>{item.error || item.preview?.uploader || (item.preview ? "Video link" : "Finding video…")}</p>
+            </div>
+            {item.sending ? <span>Sending</span> : item.preview && !item.error && <span>{item.preview.is_live ? "Live now" : "Ready"}</span>}
+            {!sending && <Button type="button" className="px-2" variant="quiet" aria-label={`Remove ${item.preview?.title || "link"}`}
+              onClick={() => removeLink(item.url)}><X size={16} aria-hidden="true" /></Button>}
+          </li>
+        ))}
+      </ul>}
       {!!files.length && <ul className="library-attachments">
         {files.map(({ file, progress, error }) => (
           <li key={JSON.stringify([file.name, file.size])} className="library-attachment">
@@ -182,7 +273,7 @@ export function LinkComposer({ creators, limits, onQueued }: {
           </li>
         ))}
       </ul>}
-      {!!files.length && count < limit && !sending && (
+      {!!(files.length || links.length) && count < limit && !sending && (
         <Button type="button" variant="quiet" className="px-2" onClick={() => {
           if (url) picker.current?.click();
           else {
@@ -204,14 +295,16 @@ export function LinkComposer({ creators, limits, onQueued }: {
             {creators.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
-        <a className={buttonClass("quiet", "px-2")} href="http://127.0.0.1:8768/app/videos" title="Open advanced clip options in the built-in dashboard">
+        <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
+          disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
-        </a>
+        </Button>
         <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>
         <Button type="submit" className="ml-auto" disabled={sending}>
-          <Scissors size={16} aria-hidden="true" /> {sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
+          <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>
+      {optionsOpened && <LocalClipOptions visible={optionsOpen} busy={sending} styles={limits.styles} layouts={limits.layouts} />}
       {feedback && <p className="mt-2 text-sm" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>
   );

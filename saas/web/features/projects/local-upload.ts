@@ -1,6 +1,7 @@
 import type { LocalJob } from "./local-project";
+import type { ClipOptions } from "./local-clip-options";
 
-export type UploadLimits = { max_upload_mb: number; upload_part_mb: number; max_batch: number };
+export type UploadLimits = { max_upload_mb: number; upload_part_mb: number; max_batch: number; styles: Record<string, string>; layouts: Record<string, string> };
 export const bytesPerMiB = 1024 * 1024;
 
 class UploadError extends Error {
@@ -41,19 +42,19 @@ function uploadJson<T>(path: string, data: object) {
   return uploadRequest<T>("POST", path, JSON.stringify(data), () => {}, "application/json");
 }
 
-export async function uploadLocalFile(file: File, creator: string, partMiB: number, onProgress: (percent: number) => void) {
+export async function uploadLocalFile(file: File, creator: string, partMiB: number, options: ClipOptions, onProgress: (percent: number) => void) {
   if (!partMiB || file.size <= partMiB * bytesPerMiB) {
     const fields = new FormData();
     fields.append("file", file);
     fields.append("creator", creator);
-    fields.append("options", "{}");
+    fields.append("options", JSON.stringify(options));
     const result = await uploadRequest<LocalJob>("POST", "/api/upload", fields,
       (loaded) => onProgress(Math.min(99, Math.round(100 * loaded / file.size))));
     onProgress(100);
     return result;
   }
 
-  const session = await uploadJson<{ id: string; part: number; parts: number }>("/api/upload/start", { name: file.name, size: file.size, options: {}, creator });
+  const session = await uploadJson<{ id: string; part: number; parts: number }>("/api/upload/start", { name: file.name, size: file.size, options, creator });
   const path = `/api/upload/${encodeURIComponent(session.id)}`;
   const controller = new AbortController();
   const sent = Array<number>(session.parts).fill(0);
