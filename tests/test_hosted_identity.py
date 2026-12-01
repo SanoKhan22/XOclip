@@ -2,6 +2,7 @@
 
 import os
 import sys
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -38,6 +39,8 @@ def main():
         user = second if token == "second" else first
         return httpx.Response(200, json={
             "id": str(user),
+            "email": "OWNER@example.test" if user == first else "other@example.test",
+            "email_confirmed_at": None if token == "unconfirmed" else "2026-12-01T10:00:00Z",
             "role": "authenticated",
             "is_anonymous": token == "anonymous",
             "app_metadata": {"providers": ["email"] if token == "email-only" else ["google"]},
@@ -46,6 +49,14 @@ def main():
 
     def bearer(token):
         return {"Authorization": f"Bearer {token}"}
+
+    staging_settings = replace(settings, staging_email_allowlist=frozenset({"owner@example.test"}))
+    with TestClient(create_app(staging_settings, auth_transport=httpx.MockTransport(supabase))) as staging:
+        endpoint = "/v1/workspaces/personal"
+        for token in ("second", "unconfirmed", "email-only"):
+            assert staging.post(endpoint, headers=bearer(token)).status_code == 403
+        assert staging.get("/v1/me", headers=bearer("first")).json()["id"] == str(first)
+        print("PASS staging only allows the verified email of an invited Google user")
 
     with TestClient(create_app(settings, auth_transport=httpx.MockTransport(supabase))) as client:
         assert client.get("/healthz").json() == {"ok": True}

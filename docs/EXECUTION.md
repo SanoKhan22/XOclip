@@ -211,6 +211,8 @@ For a task that changes job state, record what happens on retry, timeout, cancel
 
 ### Phase 1 exit check
 
+Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provider settings, and verification evidence.
+
 - [ ] Sign in from a fresh browser session, upload privately, see real progress, and download a playable clip.
 - [ ] Repeat with a worker interruption and verify one published result.
 - [ ] Record the deployment revision, run date, job ID, and time from accepted job to first playable clip.

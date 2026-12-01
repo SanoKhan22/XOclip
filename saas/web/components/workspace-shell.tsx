@@ -8,6 +8,8 @@ import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/lo
 import { buttonClass } from "@/components/ui/button";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/staging" || pathname === "/staging/") return children;
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
   const shell = <Shell local={local}>{children}</Shell>;
   return local ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;

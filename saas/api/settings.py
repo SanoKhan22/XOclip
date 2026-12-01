@@ -11,6 +11,7 @@ class Settings:
     supabase_url: str
     supabase_publishable_key: str = field(repr=False)
     max_active_jobs_per_workspace: int = 3
+    staging_email_allowlist: frozenset[str] | None = field(default=None, repr=False)
 
     def __post_init__(self):
         url = urlsplit(self.supabase_url)
@@ -24,9 +25,14 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        staging_emails = os.environ.get("XOCLIP_STAGING_GOOGLE_EMAILS")
         return cls(
             database_url=os.environ["XOCLIP_HOSTED_DATABASE_URL"],
             supabase_url=os.environ["XOCLIP_SUPABASE_URL"],
             supabase_publishable_key=os.environ["XOCLIP_SUPABASE_PUBLISHABLE_KEY"],
             max_active_jobs_per_workspace=int(os.environ.get("XOCLIP_HOSTED_MAX_ACTIVE_JOBS", "3")),
+            staging_email_allowlist=(
+                frozenset(email.strip().casefold() for email in staging_emails.split(",") if email.strip())
+                if staging_emails is not None else None
+            ),
         )
