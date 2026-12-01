@@ -199,7 +199,17 @@ Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and rev
 
 #### Local Next.js results backed by the running app
 
-Build from `saas/web` with `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm run build`. Leave `XOCLIP_REVIEW_FIXTURE` unset so the export contains no private project snapshot. On Linux, run an nginx container with host networking, mounting `deploy/nginx-local-creator.conf` at `/etc/nginx/conf.d/default.conf` and the export at `/usr/share/nginx/html`, both read-only. The upstream XOclip must be running on port 8768. Restart the Next.js container after rebuilding the mounted export.
+**Ports.** `127.0.0.1:8768` is the main app: the built-in dashboard and the API the port is compared against. `127.0.0.1:8769` is the Next.js review build. Neither moves.
+
+Rebuild the main app from the working tree with Compose, from the repository root:
+
+```bash
+docker compose -f compose.preview.yml up -d --build
+```
+
+`compose.preview.yml` builds the current `studio/` and `web/` on host networking at port 8768. It reuses the `xoclip-saas-foundation-preview-data` and `xoclip-39be000-data` volumes, both marked external, so saved videos, creators, settings and the 480 MB speech model survive a rebuild. Its health check reads `XOCLIP_PORT`, because the image's own probe is fixed to 8765. Do not run `docker compose down -v` against this file: that removes the two volumes.
+
+Build the review app from `saas/web` with `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm run build`. Leave `XOCLIP_REVIEW_FIXTURE` unset so the export contains no private project snapshot. On Linux, run an nginx container with host networking, mounting `deploy/nginx-local-creator.conf` at `/etc/nginx/conf.d/default.conf` and the export at `/usr/share/nginx/html`, both read-only. The upstream XOclip must be running on port 8768. Restart the Next.js container after rebuilding the mounted export.
 
 On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJob=<id>` for a completed video. The proxy uses XOclip's existing access checks for Home overview and status, creator and job lists, individual job reads, and media reads. Home has its own Next.js composer with the same controls as the library. Successful Home submissions open All videos or the chosen creator. The library uses the existing job API for pasting a video link and the existing saved-item APIs for Favourites and Collections. The proxy admits writes for those routes only from the local Next.js origin. Settings and Storage open on port 8769. The storage proxy uses the existing admin checks and only allows writes from the local Next.js origin. AI Settings is also on 8769 and uses the existing admin API for configuration, model discovery, and connection tests. Connected apps is on 8769 and opens the existing OAuth flow in a separate tab. After provider sign-in, refresh accounts from the Next.js page. When sign-in is enabled, Profile and Security are also on 8769. The password recovery page and signed-out destination use the existing authentication routes. The Next.js library also accepts local files on port 8769 using the existing single-file and multipart upload endpoints. The Next.js library previews pasted links and shares advanced clip options across links and files. The built-in dashboard still supports creator-scoped composition and full library management. For completed videos, the Next.js clip dialog supports editing, selected-account posting and scheduling, Favourites, and Collections. Use **Open full dashboard** for batch actions and other controls still run by the built-in app. Roll back by stopping the separate Next.js container and using the existing dashboard on port 8768. There is no data migration or server upgrade for this slice.
 

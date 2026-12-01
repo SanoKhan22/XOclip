@@ -1,0 +1,51 @@
+# The review app for this worktree: XOclip on 127.0.0.1:8768, built from the current source.
+#
+#   docker compose -f compose.preview.yml up -d --build
+#
+# The app is the built-in dashboard and API that the Next.js port is compared against, so it has to be a
+# real build of the working tree, not an image made days ago. Data and the speech model are kept in the
+# same volumes the previous preview container used, so saved videos, creators and clips stay put and the
+# 480 MB model is not downloaded again.
+#
+# The Next.js review build is served separately on 127.0.0.1:8769 (see docs/EXECUTION.md); it never
+# replaces this port.
+name: xoclip-preview
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: xoclip:preview
+    container_name: xoclip-saas-foundation-preview
+    restart: unless-stopped
+    # Host networking keeps the app on the loopback address the built-in UI, the nginx review proxy
+    # and the browser bookmarks all expect. Nothing is published to the network.
+    network_mode: host
+    env_file: .env
+    environment:
+      XOCLIP_DATA: /data
+      XOCLIP_MODELS: /model-cache
+      XOCLIP_FETCH_MODEL: "0"
+      XOCLIP_UPDATE_CHECK: "0"
+      XOCLIP_TRUST_PROXY: "0"
+      XOCLIP_HOST: 127.0.0.1
+      XOCLIP_PORT: "8768"
+      XOCLIP_PUBLIC_URL: http://127.0.0.1:8768
+    volumes:
+      - xoclip-saas-foundation-preview-data:/data
+      - xoclip-39be000-data:/model-cache
+    healthcheck:
+      # The image's own probe reads port 8765; this app listens on 8768.
+      test: ["CMD", "python", "-c", "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('XOCLIP_PORT','8768')+'/healthz',timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+# Both volumes already exist and hold the working preview's data. Compose must not create or prune them.
+volumes:
+  xoclip-saas-foundation-preview-data:
+    external: true
+  xoclip-39be000-data:
+    external: true
