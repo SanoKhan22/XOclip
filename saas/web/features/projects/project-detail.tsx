@@ -8,6 +8,8 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
+import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
+import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
 
 function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: string; updateJob: (job: LocalJob) => void }) {
   const playable = (clip: Clip) => !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
@@ -29,6 +31,21 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   const titleId = useId();
   const lastCard = useRef<HTMLButtonElement | null>(null);
   const [message, setMessage] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState<Selection>(() => new Set());
+  const eligibleKeys: SelKey[] = localId
+    ? clips.flatMap((clip) => (clip.local ? eligibleClipKeys({ id: localId, status: "done", clips: [clip.local] } as never) : []))
+    : [];
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !selecting) return;
+      setSelecting(false);
+      setSelection(new Set());
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selecting]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -102,6 +119,17 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
       <section className="clip-library" aria-label="Project clips">
         <div className="clip-heading">
           <h2>Clips of this video</h2>
+          <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
+            canDownload={selectedClips(selection, []).length > 0 || selection.size > 0}
+            canDelete={selection.size > 0}
+            onSelect={() => setSelecting(true)}
+            onSelectAll={() => setSelection(new Set(eligibleKeys))}
+            onUnselectAll={() => setSelection(new Set())}
+            onDownload={() => setMessage("Download is wired in the next step.")}
+            onDelete={() => setMessage("Delete is wired in the next step.")}
+            onCancel={() => { setSelecting(false); setSelection(new Set()); }}
+            onFilter={() => setMessage("")} onSort={() => setMessage("")}
+            filterCount={0} filterOpen={false} sortOpen={false} />
           <div className="clip-switch" role="group" aria-label="Clip layout">
             <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
               <LayoutGrid size={18} aria-hidden="true" />
@@ -116,6 +144,10 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
           {clips.map((clip) => (
             <li key={clip.id}>
               <article className="clip-card">
+                {selecting && clip.local && clip.local.status === "done" && (
+                  <SelectBox label="Select this clip" checked={selection.has(clipKey(localId!, clip.id))}
+                    onChange={(next) => setSelection((current) => withClip(current, clipKey(localId!, clip.id), next))} />
+                )}
                 <button type="button" className="clip-cover" aria-label={`Open clip: ${clip.title}`}
                   onClick={(event) => openClip(clip, event.currentTarget)}>
                   {playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :

@@ -145,7 +145,7 @@ git commit -m "Map the existing live, usage, notification and bulk routes on the
 
 Source: `selmode`, `selall`, `selnone`, `selclear`, `seldl`, `seldel`, `dlall`, `deljob`, `delclip` in `web/dashboard.js` lines 160-172, 1331-1343, 1479-1537.
 
-### Task 1: Selection model and toolbar
+### Task 1: Selection model and toolbar — DONE
 
 **Files:**
 - Create: `saas/web/features/library/selection.ts`
@@ -159,7 +159,7 @@ Source: `selmode`, `selall`, `selnone`, `selclear`, `seldl`, `seldel`, `dlall`, 
 - Produces: `type SelKey = \`j:${string}\` | \`c:${string}.${string}\``; `eligibleJobIds(jobs: LocalJob[]): string[]` (excludes `queued`, `running`, `live`); `eligibleClipIds(job: LocalJob): string[]` (only `status === "done"`); `type Selection = ReadonlySet<SelKey>`.
 - Produces: `<SelectionBar selected={Selection} visibleJobs={LocalJob[]} visibleClips={LocalJob[]} onSelectAll={...} onClear={...} onDownload={...} onDelete={...} onCancel={...} />`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test("Select all applies to the filtered list only", async ({ page }) => {
@@ -183,12 +183,12 @@ test("a late response for the old page is dropped", async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
 Run: `cd saas/web && XOCLIP_TEST_LOCAL_HOME=1 XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 npx playwright test e2e/local-selection.spec.ts`
 Expected: FAIL, no "Select" button.
 
-- [ ] **Step 3: Implement `selection.ts`**
+- [x] **Step 3: Implement `selection.ts`**
 
 ```ts
 export type SelKey = `j:${string}` | `c:${string}.${string}`;
@@ -200,15 +200,15 @@ export function jobKeysOf(job: LocalJob): SelKey[] // ["j:<id>", ...eligibleClip
 
 `eligibleJobIds` uses the same exclusion list as the built-in `selectableKeys()`: `["queued", "running", "live"]`.
 
-- [ ] **Step 4: Implement the toolbar**
+- [x] **Step 4: Implement the toolbar**
 
 `SelectionBar` renders, when idle: `Select`, `Filter`, `Sort`. When selecting: `<b>N</b> selected`, `Select all` (or `Unselect all` when everything eligible is picked), `Download` (disabled unless at least one eligible clip), `Delete` (danger, disabled unless something is picked), `Cancel`. `Escape` cancels. Copy is verbatim from `vbar()`.
 
-- [ ] **Step 5: Wire the checkbox into cards**
+- [x] **Step 5: Wire the checkbox into cards**
 
 Each video card and clip card gets a `Select this video` / `Select this clip` checkbox, shown only in selection mode. Selecting a video also selects its eligible clips, matching `if (k.startsWith("j:")) (jobOf(...)?.clips || []).forEach(...)`.
 
-- [ ] **Step 6: Run the tests**
+- [x] **Step 6: Run the tests**
 
 Expected: PASS.
 
@@ -231,7 +231,7 @@ git commit -m "Add the library selection model and toolbar"
 - Consumes: `Selection`, `jobKeysOf` from Task 1.
 - Produces: `pendingDelete: { add(jobs, clips, label), undo(), commit() }`; `deleteNow(videos: string[], clips: [string, string][]): Promise<void>` calling `POST /api/bulk/delete`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test("a deleted video disappears at once and comes back on Undo", async ({ page }) => {
@@ -244,19 +244,19 @@ test("a second delete commits the first", async ({ page }) => { /* delete A, del
 test("removing the last item shows the empty state", async ({ page }) => { /* ... */ });
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [x] **Step 2: Run to verify failure**
 
-- [ ] **Step 3: Implement the store**
+- [x] **Step 3: Implement the store**
 
 The built-in hides the rows immediately (`S.hidden`), waits 8 s (`setTimeout(commitDelete, 8000)`), and commits on Undo or on the next delete. Reproduce exactly: hide by key, one pending group at most, commit sends `POST /api/bulk/delete` with `{ videos: string[], clips: [string,string][] }`.
 
-- [ ] **Step 4: Wire the delete button and the toast**
+- [x] **Step 4: Wire the delete button and the toast**
 
 Toast text from the built-in: `` `${what} deleted` `` with an `Undo` action, and `Back again` after Undo.
 
-- [ ] **Step 5: Run the tests**
+- [x] **Step 5: Run the tests**
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ### Task 3: Download all and Zip
 
@@ -269,7 +269,7 @@ Toast text from the built-in: `` `${what} deleted` `` with an `Undo` action, and
 **Interfaces:**
 - Produces: `zipUrl(pairs: string[]): string` returning `/api/clips.zip?ids=<joined>`; `downloadAllForJob(job: LocalJob): SelKey[]`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test("download all on a video includes only finished clips", ...);
@@ -280,7 +280,7 @@ test("an empty selection says none are ready", ...);  // "None of those clips ar
 
 - [ ] **Step 2–5:** Implement `zipUrl` with the 150 cap and the three messages verbatim from `zipDownload()`, add the per-video `Download all` action and the toolbar `Download`, run the tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ---
 
@@ -298,7 +298,7 @@ Source: `opencol`, `cmenu`, `renamecol`, `delcol`, `uncol`, `pickcol`, `vmenu`.
 **Interfaces:**
 - Produces: `renameCollection(id, name)` → `PATCH /api/collections/{id}` (the endpoint is PATCH, not PUT); `deleteCollection(id)` → `DELETE /api/collections/{id}`; `removeFromCollection(id, keys)` → `POST /api/collections/{id}/clips` with `{remove}`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 test("renaming a collection keeps its clips", ...);
@@ -309,7 +309,7 @@ test("only the intended membership is removed", ...);
 
 - [ ] **Step 2–5:** Implement the menu with the built-in confirmation text, run the tests.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ### Task 5: Per-video menu
 
@@ -336,9 +336,9 @@ Source: `pause`, `pcancel`, `pretry`; payload from `GET /api/overview` (`posts`,
 - Consumes: `GET /api/overview` → `{ paused: boolean, posts: {...}[] }`.
 - Produces: `PUT /api/settings` `{paused}`; `POST /api/posts/{id}/cancel`; `POST /api/posts/{id}/retry`.
 
-- [ ] **Step 1: Write the failing tests** — row statuses (`posted`, `failed`, `inbox`, `posting`, scheduled time), pause toggles the copy between "Paused. Recording and clipping carry on; nothing is posted." and "Queued clips go out at their scheduled time.", Cancel only on scheduled, Retry only on failed, and the empty state "Nothing queued or posted yet."
+- [x] **Step 1: Write the failing tests** — row statuses (`posted`, `failed`, `inbox`, `posting`, scheduled time), pause toggles the copy between "Paused. Recording and clipping carry on; nothing is posted." and "Queued clips go out at their scheduled time.", Cancel only on scheduled, Retry only on failed, and the empty state "Nothing queued or posted yet."
 - [ ] **Steps 2–5:** implement, run.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
 ---
 
@@ -357,9 +357,9 @@ Source: `drawUsage`, `tokenChart`, `hbars`; payload from `GET /api/usage`.
 **Interfaces:**
 - Consumes: `{ ready, provider, model, today_calls, today_tokens, calls_total, tokens_total, daily: {day,tokens,calls}[], by_purpose: [name, tokens, calls][], by_creator: [name, tokens, calls][], recent: {t,tokens,purpose,where,creator_name}[] }`.
 
-- [ ] **Step 1: Write the failing tests** — five tiles, the 30-day chart with the "No AI used in the last 30 days" empty text, both breakdown lists with `fmtK` formatting (1.2K/2M), recent calls, and the not-set-up note.
+- [x] **Step 1: Write the failing tests** — five tiles, the 30-day chart with the "No AI used in the last 30 days" empty text, both breakdown lists with `fmtK` formatting (1.2K/2M), recent calls, and the not-set-up note.
 - [ ] **Steps 2–5:** implement the chart as a scaled `svg` like `barChart`/`tokenChart`, run.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
 ---
 
@@ -371,9 +371,9 @@ Source: `bell`, `bellread`, `ntgo`, `acctmenu`, `collapse`, `menu`.
 
 **Files:** create `saas/web/features/shell/notifications.tsx`; modify `workspace-shell.tsx`; test `saas/web/e2e/local-notifications.spec.ts`
 
-- [ ] **Step 1:** tests — unread badge shows the count (9+ above 9), opening loads the list, "Mark all as read" clears it, an item routes to its `link`, empty state reads "Nothing yet. Recordings, finished clips and posts that need a look show up here."
+- [x] **Step 1:** tests — unread badge shows the count (9+ above 9), opening loads the list, "Mark all as read" clears it, an item routes to its `link`, empty state reads "Nothing yet. Recordings, finished clips and posts that need a look show up here."
 - [ ] **Step 2–5:** implement against `GET /api/notifications` and `POST /api/notifications/read`; do not follow an arbitrary `link` — only allow a path that starts with `/` and not `//`.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
 ### Task 9: Account menu, collapse and mobile drawer
 

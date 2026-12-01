@@ -508,3 +508,13 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .live-verdicts li:first-child { border-top: 0; }
 .live-said { display: grid; gap: 3px; font-size: 13px; }
 .live-said p { margin: 0; }
+
+/* ---------------------------------------------------------------- selection mode */
+.selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.selection-bar button { min-height: 36px; border-radius: 12px; padding: 6px 12px; font-size: 13px; }
+.selection-count { font-size: 13px; color: var(--secondary); }
+.selection-count b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.select-box { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); }
+.select-box input { width: 16px; height: 16px; accent-color: var(--orange); }
+.saved-videos-grid > li, .clip-grid > li { position: relative; }
+.saved-videos-grid > li > .select-box, .clip-grid > li > article > .select-box { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 4px; border-radius: 8px; background: rgba(255,255,255,.9); }

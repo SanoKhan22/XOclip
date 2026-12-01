@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowDownWideNarrow, Film, Filter, LayoutGrid, List } from "lucide-react";
+import { Film, LayoutGrid, List } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useLocalCreators } from "@/features/creators/local-creators";
 import { Button } from "@/components/ui/button";
 import { LinkComposer, postLocal, SaveVideoActions, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
+import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
+import { eligibleJobKeys, isAllPicked, jobKey, selectableKeys, selectedClips, withJob, type Selection } from "@/features/library/selection";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -52,6 +54,9 @@ export function LocalVideos() {
   const [section, setSection] = useState<"videos" | "favourites" | "collections">("videos");
   const [selectedCollection, setSelectedCollection] = useState<string>();
   const [saveError, setSaveError] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState<Selection>(() => new Set());
+  const [notice, setNotice] = useState("");
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -87,6 +92,16 @@ export function LocalVideos() {
     );
     return () => controller.abort();
   }, [attempt]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !selecting) return;
+      setSelecting(false);
+      setSelection(new Set());
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selecting]);
 
   const hasActiveJobs = data?.jobs.some(isMaking) ?? false;
   useEffect(() => {
@@ -165,6 +180,7 @@ export function LocalVideos() {
           ))}
       </nav>
       {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
+      {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
       <div hidden={section !== "videos"}>
       <div className="video-library-tools">
         <div className="clip-switch" role="group" aria-label="Video layout">
@@ -174,14 +190,18 @@ export function LocalVideos() {
             onClick={() => update({ ...preferences, layout: "list" })}><List size={16} aria-hidden="true" /></button>
         </div>
         <span className="mr-auto text-sm">{data ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
-        <Button type="button" variant="secondary" aria-expanded={panel === "filter"} aria-controls="video-filters"
-          onClick={() => setPanel(panel === "filter" ? null : "filter")}>
-          <Filter size={15} aria-hidden="true" /> Filter{activeFilters > 0 && ` (${activeFilters})`}
-        </Button>
-        <Button type="button" variant="secondary" aria-expanded={panel === "sort"} aria-controls="video-sort"
-          onClick={() => setPanel(panel === "sort" ? null : "sort")}>
-          <ArrowDownWideNarrow size={15} aria-hidden="true" /> Sort
-        </Button>
+        <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
+          canDownload={data ? selectedClips(selection, data.jobs).length > 0 : false}
+          canDelete={selection.size > 0}
+          onSelect={() => { setSelecting(true); setPanel(null); }}
+          onSelectAll={() => setSelection(new Set(eligibleJobKeys(videos)))}
+          onUnselectAll={() => setSelection(new Set())}
+          onDownload={() => setNotice("Download is wired in the next step.")}
+          onDelete={() => setNotice("Delete is wired in the next step.")}
+          onCancel={() => { setSelecting(false); setSelection(new Set()); }}
+          onFilter={() => setPanel(panel === "filter" ? null : "filter")}
+          onSort={() => setPanel(panel === "sort" ? null : "sort")}
+          filterCount={activeFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
       </div>
       <div id="video-filters" hidden={panel !== "filter"} className="video-library-panel">
         <div className="video-filter-fields">
@@ -211,7 +231,15 @@ export function LocalVideos() {
       </div>}
       {data && section === "videos" && (videos.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
-          {videos.map((job) => <li key={job.id}>{renderVideo(job)}</li>)}
+          {videos.map((job) => (
+            <li key={job.id}>
+              {selecting && (
+                <SelectBox label="Select this video" checked={selection.has(jobKey(job.id))}
+                  onChange={(next) => setSelection((current) => withJob(current, job, next))} />
+              )}
+              {renderVideo(job)}
+            </li>
+          ))}
         </ul>
       ) : (
         <div className="empty">
