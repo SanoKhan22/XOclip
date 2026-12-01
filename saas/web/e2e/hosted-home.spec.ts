@@ -105,3 +105,40 @@ for (const quotaExempt of [true, false]) {
     }
   });
 }
+
+test("hosted Home shows the recorded allowance and refreshes it after admission", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  });
+  let used = 0;
+  const uploads = "/v1/workspaces/pilot-space/uploads";
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  await page.route("**/v1/me/processing-usage", (route) => route.fulfill({
+    json: { used_seconds: used, remaining_seconds: 1200 - used, limit_seconds: 1200,
+      resets_at: new Date(Date.now() + 3_600_000).toISOString() },
+  }));
+  await page.route(`**${uploads}`, (route) => route.fulfill({
+    json: { id: "source", status: "ready", source_seconds: 480 },
+  }));
+  const queued = { ...job, status: "queued", stage: "Queued", progress: 0 };
+  await page.route(`**${jobs}`, (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    used = 480;
+    return route.fulfill({ json: queued });
+  });
+  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: queued }));
+  await page.goto("/");
+  await expect(page.getByText("20 min remaining today")).toBeVisible();
+  await page.getByLabel("Video file").setInputFiles({
+    name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
+  });
+  await page.getByRole("button", { name: "Make clips" }).click();
+  await expect(page.getByText("12 min remaining today")).toBeVisible();
+});

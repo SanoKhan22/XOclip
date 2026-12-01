@@ -90,8 +90,9 @@ test("video favourites and collection membership use the existing library endpoi
   await page.goto("/videos/");
   await page.getByRole("button", { name: "Add to favourites" }).click();
   await expect(page.getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("combobox", { name: "Change collection membership" }).selectOption("col_demo");
-  await expect(page.getByRole("option", { name: "Remove from Highlights" })).toBeAttached();
+  await page.getByRole("button", { name: "Add to a collection" }).click();
+  await page.getByRole("menuitem", { name: "Add to Highlights" }).click();
+  await expect(page.getByRole("button", { name: "Add to a collection" })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Collections", exact: true }).click();
   await page.getByRole("button", { name: /Highlights/ }).click();
   await expect(page.getByRole("link", { name: /Saved recording/ })).toBeVisible();

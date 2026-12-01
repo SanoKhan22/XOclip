@@ -10,6 +10,8 @@ import { LocalClipControls } from "./local-clip-controls";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
+import { ClipCardActions } from "@/features/library/card-actions";
+import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 
 function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: string; updateJob: (job: LocalJob) => void }) {
   const playable = (clip: Clip) => !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
@@ -33,6 +35,11 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   const [message, setMessage] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<Selection>(() => new Set());
+  const [library, setLibrary] = useState<{ favourites: string[]; collections: { id: string; name: string; clips: string[] }[] }>(
+    { favourites: [], collections: [] },
+  );
+  const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const undo = useUndoDelete();
   const eligibleKeys: SelKey[] = localId
     ? clips.flatMap((clip) => (clip.local ? eligibleClipKeys({ id: localId, status: "done", clips: [clip.local] } as never) : []))
     : [];
@@ -52,6 +59,17 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
     if (selected && element && !element.open) element.showModal();
     if (!selected) lastCard.current?.focus({ preventScroll: true });
   }, [selected]);
+
+  useEffect(() => {
+    if (!localId) return;
+    const controller = new AbortController();
+    fetch("/api/library", { cache: "no-store", signal: controller.signal }).then(async (response) => {
+      if (response.ok && !controller.signal.aborted) setLibrary(await response.json());
+    }).catch(() => { /* Marks stay unsaved rather than breaking the page. */ });
+    return () => controller.abort();
+  }, [localId]);
+
+  const marked = (key: string) => !hiddenKeys.has(key);
 
   const needsRefresh = clips.some((clip) => clip.local && (
     ["queued", "rendering"].includes(clip.local.status) ||
@@ -75,6 +93,22 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
     return () => { controller.abort(); clearTimeout(timer); };
   }, [localId, needsRefresh, updateJob]);
 
+  // Favourites and collection changes answer with the whole library, so the hearts follow the server.
+  async function saveMark(path: string, payload: object) {
+    setMessage("");
+    try {
+      const response = await fetch(path, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t save that.");
+      setLibrary(result);
+      setMessage("Saved");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Couldn’t save that.");
+    }
+  }
+
   async function copyPost(clip: Clip) {
     setMessage("");
     try {
@@ -95,9 +129,9 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
     );
   }
 
-  function openClip(clip: Clip, card: HTMLButtonElement) {
+  function openClip(clip: Clip, card?: HTMLButtonElement) {
     setMessage("");
-    lastCard.current = card;
+    if (card) lastCard.current = card;
     const url = new URL(window.location.href);
     url.searchParams.set("clip", clip.id);
     if (selected) window.history.replaceState({ clipReview: window.history.state?.clipReview === true }, "", url);
@@ -141,7 +175,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
         </div>
         {clips.length === 0 && <p>No finished clips in this video.</p>}
         <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
-          {clips.map((clip) => (
+          {clips.filter((clip) => marked(clip.id)).map((clip) => (
             <li key={clip.id}>
               <article className="clip-card">
                 {selecting && clip.local && clip.local.status === "done" && (
@@ -161,11 +195,38 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
                 <div className="clip-description">
                   <strong>{clip.hook || clip.title}</strong>
                   {clip.hook && <span className="clip-title">{clip.title}</span>}
-                  <div className="clip-actions">
-                    {playable(clip) && downloadClip(clip)}
-                    <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
-                      onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
-                  </div>
+                  {localId && clip.local && marked(clip.id) ? (
+                    <ClipCardActions clipKey={clipKey(localId, clip.id)} favourites={library.favourites} collections={library.collections}
+                      leading={<>
+                        {playable(clip) && downloadClip(clip)}
+                        <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
+                          onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
+                      </>}
+                      onPost={() => openClip(clip)}
+                      onDelete={() => {
+                        const jobId = localId;
+                        const clipId = clip.id;
+                        setHiddenKeys((current) => new Set([...current, clipId]));
+                        undo.begin("1 clip", async () => {
+                          const result = await deleteNow([], [[jobId, clipId]]);
+                          const left = skippedMessage(result.skipped);
+                          if (left) setMessage(left);
+                        }, () => setHiddenKeys((current) => {
+                          const next = new Set(current);
+                          next.delete(clipId);
+                          return next;
+                        }));
+                      }}
+                      onFavourite={(add) => void saveMark("/api/library/favourite", add ? { add: [clipKey(localId, clip.id)] } : { remove: [clipKey(localId, clip.id)] })}
+                      onCollect={(collectionId, add) => void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
+                        add ? { add: [clipKey(localId, clip.id)] } : { remove: [clipKey(localId, clip.id)] })} />
+                  ) : (
+                    <div className="clip-actions">
+                      {playable(clip) && downloadClip(clip)}
+                      <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
+                        onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
+                    </div>
+                  )}
                 </div>
               </article>
             </li>
@@ -173,6 +234,12 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
         </ul>
       </section>
       <p className={message ? "clip-feedback" : "sr-only"} role="status">{message}</p>
+      {undo.shown && (
+        <div className="undo-toast" role="status">
+          <span>{String(undo.shown.label)} deleted</span>
+          <Button type="button" variant="secondary" className="px-2" onClick={undo.undo}>Undo</Button>
+        </div>
+      )}
       {selected && (
         <dialog ref={dialog} className="clip-dialog" aria-labelledby={titleId}
           onCancel={(event) => { event.preventDefault(); closeClip(); }}

@@ -258,6 +258,58 @@ Toast text from the built-in: `` `${what} deleted` `` with an `Undo` action, and
 
 - [x] **Step 6: Commit**
 
+### Task 2b: Per-clip and per-video card controls — DONE in `TBD`
+
+**Why this exists.** Task 2 delivered delete as a bulk action. The built-in page also puts the same actions
+directly on every card, where a person reaches for them without entering selection mode. `clipHtml()` in
+`web/dashboard.js:1060` gives a clip card eight controls; the port shipped two. The audit's own instruction —
+"Inventory card, list and dialog separately" — is what this task restores.
+
+**Files:**
+- Create: `saas/web/features/library/card-actions.tsx`
+- Modify: `saas/web/features/projects/project-detail.tsx`
+- Modify: `saas/web/features/projects/local-videos.tsx`
+- Modify: `saas/web/features/projects/local-library.tsx`
+- Test: `saas/web/e2e/local-card-actions.spec.ts`
+
+**Interfaces:**
+- Consumes: `useUndoDelete`, `deleteNow`, `deleteLabel` from Task 2; `SelKey` from Task 1.
+- Produces: `<ClipCardActions jobId clipId favourite collections onDelete onPost onFavourite onCollect onUncollect />`
+  and `<VideoCardMarks jobId favourite collections onFavourite onCollect />`.
+
+- [x] **Step 1: Write the failing tests**
+
+```ts
+test("every clip card carries the built-in controls", async ({ page }) => {
+  await page.goto("/project/?localJob=job-a");
+  const card = page.locator(".clip-card").first();
+  for (const name of ["Download", "Copy post text", "Delete this clip", "Post", "Add to favourites", "Add to a collection"]) {
+    await expect(card.getByRole("button", { name })).toBeVisible();
+  }
+});
+
+test("deleting one clip from its card removes only that clip", async ({ page }) => { /* ... */ });
+test("a deleted clip comes back on Undo", async ({ page }) => { /* ... */ });
+test("the heart files a clip without leaving the page", async ({ page }) => { /* ... */ });
+test("a video card carries the same marks", async ({ page }) => { /* ... */ });
+```
+
+- [x] **Step 2: Run to verify failure** — the card has only Download and Copy.
+
+- [x] **Step 3: Implement `card-actions.tsx`** against the existing endpoints:
+
+| Control | Endpoint | Notes |
+|---|---|---|
+| Delete this clip | `POST /api/bulk/delete` `{videos:[], clips:[[job,clip]]}` | through the 8 s undo, label `1 clip` |
+| Post | opens the existing clip dialog | same as `data-act="openclip"` |
+| Add to / remove from favourites | `POST /api/library/favourite` | heart fills when saved |
+| Add to a collection | `POST /api/collections/{id}/clips` `{add:[key]}` | picker lists existing collections |
+| Take out of this collection | `POST /api/collections/{id}/clips` `{remove:[key]}` | only when viewing a collection |
+
+- [x] **Step 4: Run the tests**
+
+- [x] **Step 5: Commit**
+
 ### Task 3: Download all and Zip
 
 **Files:**
@@ -445,6 +497,7 @@ Source: `web/auth.html`, `web/reset.html`, `web/landing.html`, `web/legal.html`,
 **Files:** modify `docs/DASHBOARD-PARITY-AUDIT.md`, `docs/PROGRESS.md`.
 
 - [ ] Re-scan `web/dashboard.js` and `web/admin.html`; every one of the 89 + 11 actions needs a ported location, an approved exception, or a retained built-in route with an open check.
+- [ ] **Card completeness.** For each card type — clip, video, collection, queue row, creator row — enumerate the controls the built-in renderer draws (`clipHtml`, `jobCard`, `jobRow`, `projectHtml`, `drawOverview`, `drawCreatorForm`) and assert each one exists in the port. An action present somewhere is not an action present where a person reaches for it; Task 2b exists because this check was missing.
 - [ ] Run both builds against the same snapshot at 1440, 390 and 320 CSS pixels; check bookmarks, query parameters, stale ids, back/forward, and range/attachment handling.
 - [ ] Rehearse rollback: stop the 8769 container, confirm 8768 still runs the same jobs and creators.
 - [ ] Owner approval before switching any default route.
@@ -453,7 +506,7 @@ Source: `web/auth.html`, `web/reset.html`, `web/landing.html`, `web/legal.html`,
 
 ## Self-Review
 
-**Spec coverage.** The audit lists 89 creator-facing actions and 11 owner actions. Migrated before this plan: ~55 (creator workspace C1–C4, composer, browsing, clip dialog, settings). This plan covers the remainder: Task 0 unblocks 8 existing routes (a defect, not a feature); Phase 1 covers 9; Phase 2 covers 6; Phase 3 covers 3; Phase 4 covers 1 view; Phase 5 covers 6; Phase 6 covers 6; Phase 7 covers 11; Phase 8 covers the signed-out and public surfaces; Phase 9 reconciles. `plansave`, `ssave` and `testalert` appear in the audit as handler-only; Step 1 of Task 15 decides whether they have a reachable entry before porting.
+**Spec coverage.** The audit lists 89 creator-facing actions and 11 owner actions. An action is counted as covered only when it is reachable where the built-in page puts it; Task 2b restores six clip-card controls that a bulk-only implementation had collapsed into a toolbar. Migrated before this plan: ~55 (creator workspace C1–C4, composer, browsing, clip dialog, settings). This plan covers the remainder: Task 0 unblocks 8 existing routes (a defect, not a feature); Phase 1 covers 9; Phase 2 covers 6; Phase 3 covers 3; Phase 4 covers 1 view; Phase 5 covers 6; Phase 6 covers 6; Phase 7 covers 11; Phase 8 covers the signed-out and public surfaces; Phase 9 reconciles. `plansave`, `ssave` and `testalert` appear in the audit as handler-only; Step 1 of Task 15 decides whether they have a reachable entry before porting.
 
 **Gap I am flagging rather than hiding:** the audit's "handler-only pending reachability check" (`plansave`, `ssave`, `testalert`) has no visible control in the audited HTML. I have not assigned them a task; Task 15 must resolve whether they are reachable, and if they are not, record them as dead code rather than porting them.
 

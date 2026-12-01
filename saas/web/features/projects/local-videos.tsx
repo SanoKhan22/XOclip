@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useLocalCreators } from "@/features/creators/local-creators";
 import { Button } from "@/components/ui/button";
-import { LinkComposer, postLocal, SaveVideoActions, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
+import { LinkComposer, postLocal, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleJobKeys, isAllPicked, jobKey, selectedClips, selectedForDelete, withJob, type Selection } from "@/features/library/selection";
 import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
+import { VideoCardMarks } from "@/features/library/card-actions";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -145,7 +146,26 @@ export function LocalVideos() {
     return (
       <div>
         <VideoCard job={job} creator={creators?.find((item) => item.id === job.creator)?.name} />
-        {data && <SaveVideoActions job={job} library={data.library} busy={saving} onSave={save} />}
+        {data && (
+          <div className="library-save-row">
+            <VideoCardMarks videoKey={`j:${job.id}`} favourites={data.library.favourites} collections={data.library.collections} busy={saving}
+              onFavourite={(add) => void save("/api/library/favourite", add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
+              onCollect={(collectionId, add) => void save(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
+                add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
+              onDelete={() => {
+                setHidden(new Set([job.id]));
+                setSelecting(false);
+                setSelection(new Set());
+                undo.begin("1 video", async () => {
+                  const result = await deleteNow([job.id], []);
+                  setData((current) => current && { ...current, jobs: current.jobs.filter((item) => item.id !== job.id) });
+                  setHidden(new Set());
+                  const left = skippedMessage(result.skipped);
+                  if (left) setSaveError(left);
+                }, () => setHidden(new Set()));
+              }} />
+          </div>
+        )}
       </div>
     );
   }

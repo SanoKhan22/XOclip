@@ -1,4 +1,10 @@
-export type Upload = { id: string; part_size: number; status: string; uploaded_parts: number[] };
+export type Upload = { id: string; part_size: number; status: string; uploaded_parts: number[]; source_seconds?: number | null };
+export type ProcessingUsage = {
+  used_seconds: number;
+  limit_seconds: number | null;
+  remaining_seconds: number | null;
+  resets_at: string;
+};
 export type Job = { id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number };
 export type RecentJob = Job & { filename: string };
 export type Clip = { id: string; title: string };

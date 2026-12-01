@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Heart, Link2, Plus, Scissors, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Folder, Link2, Plus, Scissors, SlidersHorizontal, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creators";
@@ -389,37 +389,3 @@ export function SavedCollectionList({ library, select, create, busy }: {
   );
 }
 
-export function SaveVideoActions({ job, library, busy, onSave }: {
-  job: LocalJob;
-  library: LocalLibrary;
-  busy: boolean;
-  onSave: (path: string, payload: object) => Promise<boolean>;
-}) {
-  const key = `j:${job.id}`;
-  const favourite = library.favourites.includes(key);
-  return (
-    <div className="library-save-actions">
-      <Button type="button" variant="quiet" className="px-2" aria-pressed={favourite} disabled={busy}
-        aria-label={favourite ? "Remove from favourites" : "Add to favourites"}
-        onClick={() => void onSave("/api/library/favourite", favourite ? { remove: [key] } : { add: [key] })}>
-        <Heart size={16} fill={favourite ? "currentColor" : "none"} aria-hidden="true" />
-      </Button>
-      {!!library.collections.length && (
-        <label>
-          <span className="sr-only">Change collection membership</span>
-          <select disabled={busy} value="" onChange={(event) => {
-            const collection = library.collections.find((item) => item.id === event.target.value);
-            if (!collection) return;
-            void onSave(`/api/collections/${encodeURIComponent(collection.id)}/clips`,
-              collection.clips.includes(key) ? { remove: [key] } : { add: [key] });
-          }}>
-            <option value="">Collections</option>
-            {library.collections.map(({ id, name, clips }) => (
-              <option value={id} key={id}>{clips.includes(key) ? "Remove from" : "Add to"} {name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-    </div>
-  );
-}

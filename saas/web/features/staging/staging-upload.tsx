@@ -3,18 +3,28 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { StagingError, type Clip, type Job, type Links, type RecentJob, type Upload, request, sendParts } from "./staging-client";
+import {
+  StagingError, type Clip, type Job, type Links, type ProcessingUsage, type RecentJob, type Upload, request, sendParts,
+} from "./staging-client";
 
 type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
 const HOSTED_HOME_RETURN = "xoclip-hosted-home-return";
 
+function processingTime(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
+}
+
 export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [auth, setAuth] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState("");
   const [quotaExempt, setQuotaExempt] = useState(false);
+  const [usage, setUsage] = useState<ProcessingUsage>();
+  const [usageRefresh, setUsageRefresh] = useState(0);
   const [file, setFile] = useState<File>();
   const [job, setJob] = useState<Job>();
   const [recentJobs, setRecentJobs] = useState<RecentJob[]>();
@@ -67,6 +77,21 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
     });
     return () => { controller.abort(); dispose(); };
   }, []);
+
+  useEffect(() => {
+    if (!user || !token) return;
+    const controller = new AbortController();
+    let resetTimer: ReturnType<typeof setTimeout>;
+    request<ProcessingUsage>("/v1/me/processing-usage", token, { signal: controller.signal }).then((next) => {
+      if (controller.signal.aborted) return;
+      setUsage(next);
+      resetTimer = setTimeout(() => setUsageRefresh((value) => value + 1),
+        Math.max(1000, Date.parse(next.resets_at) - Date.now() + 1000));
+    }).catch(() => {
+      if (!controller.signal.aborted) setUsage(undefined);
+    });
+    return () => { controller.abort(); clearTimeout(resetTimer); };
+  }, [user, token, usageRefresh]);
 
   useEffect(() => {
     if (!user || !token) return;
@@ -151,6 +176,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
     }
     setWorkspace("");
     setQuotaExempt(false);
+    setUsage(undefined);
     setJob(undefined);
     setRecentJobs(undefined);
     setHistoryError("");
@@ -184,6 +210,8 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
         });
         setProgress("Verifying video…");
         await request<Upload>(`${path}/finalize`, token, { method: "POST" });
+      } else if (upload.status === "ready" && upload.source_seconds === null) {
+        await request<Upload>(`${path}/finalize`, token, { method: "POST" });
       } else if (upload.status !== "ready") {
         draft.current = null;
         throw new Error("That upload expired or was rejected. Choose a valid MP4 and try again.");
@@ -201,8 +229,10 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
       setClips([]);
       setLinks({});
       draft.current = null;
+      setUsageRefresh((value) => value + 1);
     } catch (failure) {
       setError(text(failure));
+      if (failure instanceof StagingError && failure.status === 429) setUsageRefresh((value) => value + 1);
     } finally {
       setBusy(false);
       setProgress("");
@@ -248,6 +278,16 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
             <Button onClick={() => void signOut()} disabled={busy}>Sign out</Button>
           </div>
           <form className="grid gap-3 rounded-xl border p-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            {usage && usage.remaining_seconds !== null && usage.limit_seconds !== null && (
+              <p className="text-sm" aria-live="polite">
+                <strong>{processingTime(usage.remaining_seconds)} remaining today</strong>
+                {" · "}{processingTime(usage.used_seconds)} used of {processingTime(usage.limit_seconds)}.
+                {" "}The allowance is based on your source video length and resets at midnight UTC.
+              </p>
+            )}
+            {usage && quotaExempt && (
+              <p className="text-sm">{processingTime(usage.used_seconds)} of source video used today. Admin access.</p>
+            )}
             <label htmlFor="staging-video" className="font-medium">Video file</label>
             <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!recentJobs || busy || activeJobBlocksSubmission}
               onChange={(event) => { setFile(event.target.files?.[0]); draft.current = null; setError(""); }} />
