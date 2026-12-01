@@ -12,6 +12,7 @@ import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
 import { ClipCardActions } from "@/features/library/card-actions";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
+import { startZip } from "@/features/library/zip";
 
 function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: string; updateJob: (job: LocalJob) => void }) {
   const playable = (clip: Clip) => !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
@@ -154,12 +155,17 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
         <div className="clip-heading">
           <h2>Clips of this video</h2>
           <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
-            canDownload={selectedClips(selection, []).length > 0 || selection.size > 0}
+            canDownload={selection.size > 0}
             canDelete={selection.size > 0}
             onSelect={() => setSelecting(true)}
             onSelectAll={() => setSelection(new Set(eligibleKeys))}
             onUnselectAll={() => setSelection(new Set())}
-            onDownload={() => setMessage("Download is wired in the next step.")}
+            onDownload={() => {
+              // On a video page the selection is clips of this video, so the pairs come straight from the keys.
+              const pairs = [...selection].filter((key) => key.startsWith("c:"))
+                .map((key) => { const [jobId, clipId] = key.slice(2).split("."); return `${jobId}.${clipId}`; });
+              setMessage(startZip(pairs));
+            }}
             onDelete={() => setMessage("Delete is wired in the next step.")}
             onCancel={() => { setSelecting(false); setSelection(new Set()); }}
             onFilter={() => setMessage("")} onSort={() => setMessage("")}

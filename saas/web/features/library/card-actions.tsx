@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Heart, Send, Trash2 } from "lucide-react";
+import { Download, Folder, Heart, Send, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -65,13 +65,16 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
 }
 
 // A video card carries the two marks and its own delete, which is what `markBtns` plus `vmenu` give it.
-export function VideoCardMarks({ videoKey, favourites, collections, busy, onFavourite, onCollect, onDelete }: {
+export function VideoCardMarks({ videoKey, favourites, collections, busy, canDownload, onFavourite, onCollect, onDownloadAll, onDelete }: {
   videoKey: string;
   favourites: string[];
   collections: Collection[];
   busy?: boolean;
+  // The built-in card only offers this when the video has at least one finished clip.
+  canDownload?: boolean;
   onFavourite: (add: boolean) => void;
   onCollect: (collectionId: string, add: boolean) => void;
+  onDownloadAll?: () => void;
   onDelete: () => void;
 }) {
   const kept = favourites.includes(videoKey);
@@ -101,6 +104,11 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, onFavo
           </div>
         )}
       </div>
+      {canDownload && onDownloadAll && (
+        <Button type="button" variant="quiet" className="px-2" aria-label="Download clips" title="Download clips" disabled={busy} onClick={onDownloadAll}>
+          <Download size={16} aria-hidden="true" />
+        </Button>
+      )}
       <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title="Delete this video" disabled={busy} onClick={onDelete}>
         <Trash2 size={16} aria-hidden="true" />
       </Button>

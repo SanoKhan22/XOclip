@@ -310,7 +310,7 @@ test("a video card carries the same marks", async ({ page }) => { /* ... */ });
 
 - [x] **Step 5: Commit**
 
-### Task 3: Download all and Zip
+### Task 3: Download all and Zip — DONE
 
 **Files:**
 - Modify: `saas/web/features/library/bulk-actions.ts`
@@ -330,7 +330,7 @@ test("more than 150 clips is refused with the built-in message", ...);  // "That
 test("an empty selection says none are ready", ...);  // "None of those clips are ready to download yet."
 ```
 
-- [ ] **Step 2–5:** Implement `zipUrl` with the 150 cap and the three messages verbatim from `zipDownload()`, add the per-video `Download all` action and the toolbar `Download`, run the tests.
+- [x] **Step 2–5:** Implement `zipUrl` with the 150 cap and the three messages verbatim from `zipDownload()`, add the per-video `Download all` action and the toolbar `Download`, run the tests.
 
 - [x] **Step 6: Commit**
 

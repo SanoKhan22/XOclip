@@ -10,6 +10,7 @@ import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleJobKeys, isAllPicked, jobKey, selectedClips, selectedForDelete, withJob, type Selection } from "@/features/library/selection";
 import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { VideoCardMarks } from "@/features/library/card-actions";
+import { finishedPairs, startZip } from "@/features/library/zip";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -149,6 +150,8 @@ export function LocalVideos() {
         {data && (
           <div className="library-save-row">
             <VideoCardMarks videoKey={`j:${job.id}`} favourites={data.library.favourites} collections={data.library.collections} busy={saving}
+              canDownload={job.clips.some((clip) => clip.status === "done")}
+              onDownloadAll={() => setNotice(startZip(finishedPairs(job)))}
               onFavourite={(add) => void save("/api/library/favourite", add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
               onCollect={(collectionId, add) => void save(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
                 add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
@@ -225,7 +228,10 @@ export function LocalVideos() {
           onSelect={() => { setSelecting(true); setPanel(null); }}
           onSelectAll={() => setSelection(new Set(eligibleJobKeys(videos)))}
           onUnselectAll={() => setSelection(new Set())}
-          onDownload={() => setNotice("Download is wired in the next step.")}
+          onDownload={() => {
+            if (!data) return;
+            setNotice(startZip(selectedClips(selection, data.jobs)));
+          }}
           onDelete={() => {
             if (!data) return;
             const { videos: pickedVideos, clips: pickedClips } = selectedForDelete(selection, data.jobs);
