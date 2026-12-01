@@ -2,8 +2,9 @@
 
 import { ArrowDownWideNarrow, Film, Filter, LayoutGrid, List } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Button, buttonClass } from "@/components/ui/button";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { LinkComposer, postLocal, SaveVideoActions, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
 const studio = "http://127.0.0.1:8768/app";
@@ -46,8 +47,13 @@ function visibleVideos(jobs: LocalJob[], { filters, sort }: Preferences, now: nu
 export function LocalVideos() {
   const [preferences, setPreferences] = useState(defaults);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
+  const [section, setSection] = useState<"videos" | "favourites" | "collections">("videos");
+  const [selectedCollection, setSelectedCollection] = useState<string>();
+  const [saveError, setSaveError] = useState("");
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [data, setData] = useState<{ jobs: LocalJob[]; creators: Creator[]; now: number } | null>();
+  const [data, setData] = useState<{ jobs: LocalJob[]; creators: Creator[]; now: number; library: LocalLibrary } | null>();
 
   useEffect(() => {
     try {
@@ -69,9 +75,9 @@ export function LocalVideos() {
       if (!response.ok) throw new Error("Unable to load videos");
       return response.json();
     }
-    Promise.all([read<LocalJob[]>("/api/jobs"), read<Creator[]>("/api/creators")]).then(
-      ([jobs, creators]) => {
-        if (!controller.signal.aborted) setData({ jobs, creators, now: Date.now() / 1000 });
+    Promise.all([read<LocalJob[]>("/api/jobs"), read<Creator[]>("/api/creators"), read<LocalLibrary>("/api/library")]).then(
+      ([jobs, creators, library]) => {
+        if (!controller.signal.aborted) setData({ jobs, creators, library, now: Date.now() / 1000 });
       },
       () => {
         if (!controller.signal.aborted) setData(null);
@@ -80,6 +86,51 @@ export function LocalVideos() {
     return () => controller.abort();
   }, [attempt]);
 
+  const hasActiveJobs = data?.jobs.some(isMaking) ?? false;
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const controller = new AbortController();
+    async function refresh() {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/jobs", { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) return;
+        const jobs: LocalJob[] = await response.json();
+        if (!controller.signal.aborted) setData((current) => current && { ...current, jobs, now: Date.now() / 1000 });
+      } catch { /* Leave the last successful list visible. */ }
+    }
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [hasActiveJobs]);
+
+  async function save(path: string, payload: object) {
+    if (busy.current) return false;
+    busy.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const library = await postLocal<LocalLibrary>(path, payload);
+      setData((current) => current && { ...current, library });
+      return true;
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn’t save your library.");
+      return false;
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  function renderVideo(job: LocalJob) {
+    return (
+      <div>
+        <VideoCard job={job} creator={data?.creators.find((item) => item.id === job.creator)?.name} />
+        {data && <SaveVideoActions job={job} library={data.library} busy={saving} onSave={save} />}
+      </div>
+    );
+  }
+
+  const collection = data?.library.collections.find(({ id }) => id === selectedCollection);
   function update(next: Preferences) {
     setPreferences(next);
     try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Keep this choice in memory. */ }
@@ -97,9 +148,22 @@ export function LocalVideos() {
   return (
     <section className="video-library">
       <div className="video-library-header">
-        <h1>All videos</h1>
+        <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
         <a className="back-link" href={studio + "/videos"}>Open full library</a>
       </div>
+      {data && <LinkComposer creators={data.creators} onQueued={(job) => {
+        setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
+        setSection("videos");
+      }} />}
+      <nav className="library-sections" aria-label="Library views">
+        {([["videos", "Videos"], ["favourites", "Favourites"], ["collections", "Collections"]] as const)
+          .map(([value, name]) => (
+            <Button key={value} type="button" variant="quiet" aria-pressed={section === value}
+              onClick={() => { setSection(value); setSelectedCollection(undefined); setSaveError(""); }}>{name}</Button>
+          ))}
+      </nav>
+      {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
+      <div hidden={section !== "videos"}>
       <div className="video-library-tools">
         <div className="clip-switch" role="group" aria-label="Video layout">
           <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={preferences.layout === "grid"}
@@ -137,14 +201,15 @@ export function LocalVideos() {
           </select>
         </label>
       </div>
+      </div>
       {data === undefined && <p role="status">Loading videos…</p>}
       {data === null && <div className="empty">
         <p role="alert">Couldn’t load your videos.</p>
         <Button type="button" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</Button>
       </div>}
-      {data && (videos.length ? (
+      {data && section === "videos" && (videos.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
-          {videos.map((job) => <li key={job.id}><VideoCard job={job} creator={data.creators.find((item) => item.id === job.creator)?.name} /></li>)}
+          {videos.map((job) => <li key={job.id}>{renderVideo(job)}</li>)}
         </ul>
       ) : (
         <div className="empty">
@@ -152,8 +217,18 @@ export function LocalVideos() {
           <p>{activeFilters ? "Nothing matches those filters" : "No videos yet"}</p>
           {activeFilters
             ? <Button type="button" onClick={() => update({ ...preferences, filters: defaultFilters })}>Show everything</Button>
-            : <a className={buttonClass()} href={studio}>Make clips</a>}
+            : <p>Paste a video link above to make clips.</p>}
         </div>
+      ))}
+      {data && section === "favourites" && <SavedLibraryItems keys={data.library.favourites} jobs={data.jobs} renderVideo={renderVideo} />}
+      {data && section === "collections" && (collection ? (
+        <>
+          <Button type="button" variant="quiet" onClick={() => setSelectedCollection(undefined)}>All collections</Button>
+          <SavedLibraryItems keys={collection.clips} jobs={data.jobs} renderVideo={renderVideo} />
+        </>
+      ) : (
+        <SavedCollectionList library={data.library} select={setSelectedCollection} busy={saving}
+          create={(name) => save("/api/collections", { name })} />
       ))}
     </section>
   );

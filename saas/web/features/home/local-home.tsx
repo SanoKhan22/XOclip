@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRight, Clock, Radio, Scissors, Send } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 
@@ -53,7 +54,7 @@ export function LocalHome() {
         <h1>What do you want to clip today?</h1>
         <p>Paste a link or drop in videos. You get captioned shorts back.</p>
         <div className="home-composer-actions">
-          <a className={buttonClass()} href={studio}><Scissors size={17} aria-hidden="true" /> Make clips</a>
+          <Link className={buttonClass()} href="/videos/"><Scissors size={17} aria-hidden="true" /> Make clips</Link>
         </div>
       </section>
       {data === undefined && <p role="status">Loading Home…</p>}

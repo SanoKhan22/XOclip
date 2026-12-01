@@ -42,3 +42,60 @@ test("All videos can filter, sort, and reset a no-match view", async ({ page }) 
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText("Long recording");
 });
+
+test("the library has the original sections and submits the pasted link in place", async ({ page }) => {
+  const job = { id: "sample-queued", title: "Queued recording", status: "queued", stage: "Waiting in line", clips: [] };
+  let queued = false;
+  await page.route("**/api/jobs", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ url: "https://www.youtube.com/watch?v=example", creator: "" });
+      queued = true;
+      return route.fulfill({ json: job });
+    }
+    return route.fulfill({ json: queued ? [job] : [] });
+  });
+  await page.route("**/api/library", (route) => route.fulfill({ json: {
+    favourites: [], collections: [{ id: "col_demo", name: "Highlights", clips: [] }],
+  } }));
+  await page.goto("/videos/");
+  await page.getByRole("button", { name: "Collections", exact: true }).click();
+  await page.getByRole("button", { name: /Highlights/ }).click();
+  await expect(page.getByRole("heading", { name: "Highlights" })).toBeVisible();
+  await expect(page.getByText("Nothing saved here yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Favourites", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Favourites" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Video link" }).fill("https://www.youtube.com/watch?v=example");
+  await page.getByRole("button", { name: "Make clips", exact: true }).click();
+  await expect(page.getByText("Video queued. Follow its progress in Videos.")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Queued recording/ })).toContainText("Waiting in line");
+});
+
+test("video favourites and collection membership use the existing library endpoints", async ({ page }) => {
+  const job = { id: "sample-saved", title: "Saved recording", status: "done", clips: [] };
+  const key = "j:sample-saved";
+  const collection = { id: "col_demo", name: "Highlights", clips: [] as string[] };
+  const library = { favourites: [] as string[], collections: [collection] };
+  await page.route("**/api/jobs", (route) => route.fulfill({ json: [job] }));
+  await page.route("**/api/library", (route) => route.fulfill({ json: library }));
+  await page.route("**/api/library/favourite", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ add: [key] });
+    library.favourites.push(key);
+    return route.fulfill({ json: library });
+  });
+  await page.route("**/api/collections/col_demo/clips", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ add: [key] });
+    collection.clips.push(key);
+    return route.fulfill({ json: library });
+  });
+  await page.goto("/videos/");
+  await page.getByRole("button", { name: "Add to favourites" }).click();
+  await expect(page.getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("combobox", { name: "Change collection membership" }).selectOption("col_demo");
+  await expect(page.getByRole("option", { name: "Remove from Highlights" })).toBeAttached();
+  await page.getByRole("button", { name: "Collections", exact: true }).click();
+  await page.getByRole("button", { name: /Highlights/ }).click();
+  await expect(page.getByRole("link", { name: /Saved recording/ })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Favourites", exact: true }).click();
+  await expect(page.getByRole("link", { name: /Saved recording/ })).toBeVisible();
+});
