@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("the project list links to processing, failed, and ready views", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/projects/");
   await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: /Editing room session/ }).click();
@@ -18,7 +18,7 @@ test("the project list links to processing, failed, and ready views", async ({ p
 });
 
 test("clip selection controls the playable preview and download", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/projects/");
   await page.getByRole("link", { name: /Creator interview/ }).click();
   await expect(page.getByRole("heading", { name: "Creator interview" })).toBeVisible();
   const player = page.locator("video");
@@ -57,7 +57,7 @@ test("clip selection controls the playable preview and download", async ({ page 
 });
 
 test("empty account leads to the file picker without horizontal overflow", async ({ page }) => {
-  await page.goto("/?view=empty");
+  await page.goto("/projects/?view=empty");
   await expect(page.getByRole("heading", { name: "Make your first clips" })).toBeVisible();
   await page.getByRole("link", { name: "Upload video" }).last().click();
   await page.locator('input[type="file"]').setInputFiles({
@@ -71,7 +71,7 @@ test("empty account leads to the file picker without horizontal overflow", async
 });
 
 test("creators can change clip layout and return to it after previewing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/projects/");
   await page.getByRole("link", { name: /Creator interview/ }).click();
   const grid = page.getByRole("button", { name: "Grid view" });
   const list = page.getByRole("button", { name: "List view" });

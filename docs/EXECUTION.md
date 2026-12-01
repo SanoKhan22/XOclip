@@ -158,6 +158,8 @@ Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavio
   - [x] Compare the running six-clip project on desktop and narrow mobile. Record the current limits of the port.
   - [x] Record owner approval to apply the browsing and playback slice.
 - [x] Connect completed local projects to the Next.js results page through a loopback-only read proxy. Verify live playback, copy, download, missing projects, and access back to the full dashboard.
+- [x] Apply local Next.js Home and sidebar. Connect the activity and AI cards to the existing XOclip read endpoints. Verify desktop and mobile layout, retry after a failed request, return from real clip results, and access to the built-in Settings.
+- [ ] Review the Home and sidebar slice before migrating Settings, All videos, and the upload and link composer.
 - [ ] Stage A owner review. Approve navigation, upload placement, status wording, and clip review on desktop and mobile before beginning Stage B.
 - [ ] Review the [Sano brand studies](SANO-MASCOT.md#workflow-and-review-gates). After visual approval, build and test the shared component, then wire welcome and project reactions alongside the relevant dashboard stages.
 - [ ] Create the single Next.js sign-in, upload, progress, preview, and download flow. Reuse typed FastAPI contracts.
@@ -167,7 +169,7 @@ Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavio
 
 Build from `saas/web` with `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm run build`. Leave `XOCLIP_REVIEW_FIXTURE` unset so the export contains no private project snapshot. On Linux, run an nginx container with host networking, mounting `deploy/nginx-local-creator.conf` at `/etc/nginx/conf.d/default.conf` and the export at `/usr/share/nginx/html`, both read-only. The upstream XOclip must be running on port 8768. Restart the Next.js container after rebuilding the mounted export.
 
-On port 8769, open `/project/?localJob=<id>` for a completed video. The proxy uses XOclip's existing access checks for individual job reads and media reads. Use **Open full dashboard** for editing, posting, and other actions still run by the built-in app. Roll back by stopping the separate Next.js container and using the existing dashboard on port 8768. There is no data migration or server upgrade for this slice.
+On port 8769, open `/` for Home or `/project/?localJob=<id>` for a completed video. The proxy uses XOclip's existing access checks for Home overview and status, individual job reads, and media reads. The sidebar links to the built-in All videos and Settings on port 8768. The Make clips action there opens the existing upload and link composer. Use **Open full dashboard** for editing, posting, and other actions still run by the built-in app. Roll back by stopping the separate Next.js container and using the existing dashboard on port 8768. There is no data migration or server upgrade for this slice.
 
 ### 1.3b Operations and release
 

@@ -5,8 +5,8 @@ import { WorkspaceShell } from "@/components/workspace-shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "XOclip | Creator workspace preview",
-  description: "Preview XOclip’s creator workspace.",
+  title: "XOclip | Creator workspace",
+  description: "XOclip’s creator workspace.",
   robots: { index: false, follow: false },
 };
 

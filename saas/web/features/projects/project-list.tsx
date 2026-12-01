@@ -44,7 +44,7 @@ export function ProjectList() {
           ))}
         </ul>
       )}
-      <Link className="sample-nav" href={empty ? "/" : "/?view=empty"}>
+      <Link className="sample-nav" href={empty ? "/projects/" : "/projects/?view=empty"}>
         {empty ? "View sample projects" : "Preview the empty workspace"}
       </Link>
     </>

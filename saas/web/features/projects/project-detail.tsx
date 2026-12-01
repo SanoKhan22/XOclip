@@ -185,7 +185,7 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
       {localLink ? (
         <a className="back-link" href={localLink}><ArrowLeft size={16} aria-hidden="true" /> Open full dashboard</a>
       ) : (
-        <Link className="back-link" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
+        <Link className="back-link" href="/projects/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
       )}
       {project ? (
         <>

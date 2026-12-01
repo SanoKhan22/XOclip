@@ -1,0 +1,155 @@
+"use client";
+
+import { ArrowRight, Clock, Radio, Scissors, Send } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Button, buttonClass } from "@/components/ui/button";
+
+const studio = "http://127.0.0.1:8768/app";
+
+type Overview = {
+  recording: number;
+  creators: {
+    id: string;
+    name: string;
+    state: string;
+    clips_today: number;
+    posted_today: number;
+    queued: number;
+    failed: number;
+    views: number;
+    earnings: number;
+  }[];
+  daily: { day: string; clips: number; posted: number }[];
+};
+
+type StudioStatus = {
+  ai: { ready: boolean; provider?: string; model?: string; today_calls: number; today_tokens: number };
+  user?: { is_admin: boolean };
+};
+
+async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", signal });
+  if (!response.ok) throw new Error("Unable to load Home");
+  return response.json();
+}
+
+export function LocalHome() {
+  const [attempt, setAttempt] = useState(0);
+  const [data, setData] = useState<{ activity: Overview; status: StudioStatus } | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([read<Overview>("/api/overview", controller.signal), read<StudioStatus>("/api/status", controller.signal)])
+      .then(([activity, status]) => {
+        if (!controller.signal.aborted) setData({ activity, status });
+      }, () => {
+        if (!controller.signal.aborted) setData(null);
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <div className="creator-home">
+      <section className="home-composer">
+        <h1>What do you want to clip today?</h1>
+        <p>Paste a link or drop in videos. You get captioned shorts back.</p>
+        <div className="home-composer-actions">
+          <a className={buttonClass()} href={studio}><Scissors size={17} aria-hidden="true" /> Make clips</a>
+        </div>
+      </section>
+      {data === undefined && <p role="status">Loading Home…</p>}
+      {data === null && (
+        <section className="home-card">
+          <p role="alert">Couldn’t load your activity and AI usage.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="button" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</Button>
+            <a className={buttonClass("secondary")} href={studio}>Open full dashboard</a>
+          </div>
+        </section>
+      )}
+      {data && <HomeActivity {...data} />}
+    </div>
+  );
+}
+
+function HomeActivity({ activity, status }: { activity: Overview; status: StudioStatus }) {
+  const sum = (key: "clips_today" | "posted_today" | "queued" | "failed" | "views" | "earnings") =>
+    activity.creators.reduce((total, creator) => total + creator[key], 0);
+  const clips = activity.daily.reduce((total, day) => total + day.clips, 0);
+  const posted = activity.daily.reduce((total, day) => total + day.posted, 0);
+  const peak = Math.max(1, ...activity.daily.map((day) => Math.max(day.clips, day.posted)));
+  const failed = sum("failed");
+  const tiles = [
+    { icon: Radio, label: "Recording now", count: activity.recording },
+    { icon: Scissors, label: "Clips today", count: sum("clips_today") },
+    { icon: Send, label: "Posted today", count: sum("posted_today") },
+    { icon: Clock, label: "Waiting to post", count: sum("queued") },
+  ];
+  const ai = status.ai;
+  return (
+    <>
+      <dl className="home-tiles">
+        {tiles.map(({ icon: Icon, label, count }) => (
+          <div className="home-card home-tile" key={label}>
+            <Icon size={16} aria-hidden="true" />
+            <dt>{label}{label === "Waiting to post" && failed > 0 && ` · ${failed} failed`}</dt>
+            <dd>{count}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="home-panels">
+        <section className="home-card">
+          <div className="activity-header">
+            <div><h2>Activity</h2><p>Last 14 days</p></div>
+            <dl className="activity-totals">
+              <div><dt>Clips made</dt><dd>{clips}</dd></div>
+              <div><dt>Posted</dt><dd>{posted}</dd></div>
+              <div><dt>Views</dt><dd>{sum("views").toLocaleString()}</dd></div>
+              <div><dt>Est. earnings</dt><dd>${sum("earnings").toFixed(2)}</dd></div>
+            </dl>
+          </div>
+          <div className="activity-legend"><span>Clips made</span><span>Posted</span></div>
+          <div className="activity-chart" role="img" aria-label="Daily clips made and posts in the last 14 days">
+            {activity.daily.map((day) => (
+              <div key={day.day} title={`${day.day}: ${day.clips} clips made, ${day.posted} posted`}>
+                <i style={{ height: `${day.clips / peak * 100}%` }} />
+                <i style={{ height: `${day.posted / peak * 100}%` }} />
+              </div>
+            ))}
+          </div>
+          <ol className="sr-only" aria-label="Activity by day">
+            {activity.daily.map((day) => <li key={day.day}>{day.day}, {day.clips} clips made, {day.posted} posted</li>)}
+          </ol>
+          <div className="activity-dates"><span>{activity.daily[0]?.day}</span><span>Today</span></div>
+        </section>
+        <section className="home-card home-ai">
+          <h2>AI</h2>
+          <strong>{ai.ready ? ai.provider || "Ready" : "Not set up"}</strong>
+          <p>{ai.ready ? ai.model : "Clips are picked by loudness until an AI key is added."}</p>
+          <dl>
+            <div><dt>AI calls today</dt><dd>{ai.today_calls.toLocaleString()}</dd></div>
+            <div><dt>Tokens today</dt><dd>{ai.today_tokens.toLocaleString()}</dd></div>
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            {!ai.ready && status.user?.is_admin && <a className={buttonClass()} href={studio + "/settings/ai"}>Add AI key</a>}
+            <a className={buttonClass("quiet", "px-0")} href={studio + "/usage"}>View usage <ArrowRight size={16} aria-hidden="true" /></a>
+          </div>
+        </section>
+      </div>
+      <div className="home-panels">
+        <section className="home-card">
+          <h2>Creators</h2>
+          {activity.creators.length ? <ul className="my-2 space-y-2">
+            {activity.creators.map((creator) => (
+              <li key={creator.id}><a className="underline" href={`${studio}/creators/${encodeURIComponent(creator.id)}`}>{creator.name}</a> · {creator.state}</li>
+            ))}
+          </ul> : <p>No creators yet</p>}
+          <a className={buttonClass("quiet", "px-0")} href={studio}>Manage creators <ArrowRight size={16} aria-hidden="true" /></a>
+        </section>
+        <section className="home-card">
+          <h2>Post queue</h2>
+          <a className={buttonClass("quiet", "px-0")} href={studio}>Manage post queue <ArrowRight size={16} aria-hidden="true" /></a>
+        </section>
+      </div>
+    </>
+  );
+}
