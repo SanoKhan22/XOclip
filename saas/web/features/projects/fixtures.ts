@@ -1,4 +1,4 @@
-export type Clip = { id: string; title: string; media: string; duration: string };
+export type Clip = { id: string; title: string; media: string; duration: string; hook?: string; score?: number };
 
 type ProjectSummary = { id: string; title: string; filename: string; date: string; dateTime: string };
 

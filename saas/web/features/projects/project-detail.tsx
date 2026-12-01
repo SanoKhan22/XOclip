@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { buttonClass } from "@/components/ui/button";
-import { clipAsset, projects, statusLabel, type Clip } from "./fixtures";
+import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 
 function ClipReview({ clips }: { clips: Clip[] }) {
   const selectedId = useSearchParams().get("clip");
@@ -48,8 +48,10 @@ function ClipReview({ clips }: { clips: Clip[] }) {
                 <span className="clip-cover">
                   <img alt="" src={clipAsset(clip, "jpg")} />
                   <span>{clip.duration}</span>
+                  {clip.score !== undefined && <span className="clip-score" aria-label={`AI score ${clip.score}`}>{clip.score}</span>}
                 </span>
-                <strong>{clip.title}</strong>
+                <strong>{clip.hook || clip.title}</strong>
+                {clip.hook && <small className="clip-title">{clip.title}</small>}
               </button>
             </li>
           ))}
@@ -73,9 +75,9 @@ function ClipReview({ clips }: { clips: Clip[] }) {
   );
 }
 
-export function ProjectDetail() {
+export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
   const id = useSearchParams().get("job");
-  const project = projects.find((item) => item.id === id);
+  const project = reviewProject && reviewProject.id === id ? reviewProject : projects.find((item) => item.id === id);
   return (
     <>
       <Link className="back-link" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>

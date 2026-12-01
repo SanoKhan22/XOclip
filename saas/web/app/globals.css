@@ -73,6 +73,8 @@ a, button { cursor: pointer; }
 .clip-cover { display: block; position: relative; }
 .clip-cover img { width: 100%; aspect-ratio: 9/16; object-fit: cover; }
 .clip-cover span { position: absolute; top: 8px; right: 8px; background: var(--espresso); color: white; padding: 2px 6px; border-radius: 5px; font-size: 12px; }
+.clip-cover .clip-score { left: 8px; right: auto; background: var(--orange); color: var(--ink); }
+.clip-title { display: block; padding: 0 12px 12px; color: var(--secondary); }
 .clip-card strong { display: block; padding: 10px 12px; }
 .review-panel { position: sticky; top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .review-panel video { display: block; margin: 0 auto 12px; width: min(100%, 28vh); aspect-ratio: 9/16; border-radius: 8px; background: var(--espresso); }
