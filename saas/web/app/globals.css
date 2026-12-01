@@ -532,3 +532,26 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .library-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .clip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .clip-actions button { min-height: 32px; }
+
+/* Collection card, its menu and the two dialogs. */
+.colcard { display: grid; gap: 8px; }
+.colshot { display: flex; gap: 2px; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.colshot img { flex: 1 1 0; min-width: 0; object-fit: cover; }
+.colshot .noimg { flex: 1; display: grid; place-items: center; color: var(--secondary); }
+.vfoot { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.vtx b { display: block; font-size: 14px; }
+.vtx span { font-size: 12px; color: var(--secondary); }
+.colcard-menu { position: relative; }
+.vmenu { position: absolute; top: 100%; right: 0; z-index: 9; display: grid; min-width: 150px; margin-top: 4px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; }
+/* On a phone the card can sit near the bottom of the page, so the menu opens upward and stays on screen. */
+@media (max-width: 640px) {
+  .vmenu-card { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 4px; max-height: 50vh; overflow-y: auto; }
+}
+.vmenu button { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; font-size: 13px; text-align: left; }
+.vmenu button:hover { background: var(--surface); }
+.collection-dialog { width: min(420px, 92vw); padding: 20px; border: 1px solid var(--line-strong); border-radius: 14px; background: #fff; }
+.collection-dialog::backdrop { background: rgba(39, 26, 19, .35); }
+.collection-dialog h2 { font-size: 17px; font-weight: 700; margin-bottom: 12px; }
+.collection-dialog label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.collection-dialog input { padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.dialog-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

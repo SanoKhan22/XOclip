@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creators";
 import { Button, buttonClass } from "@/components/ui/button";
+import { CollectionCard, DeleteCollectionDialog, RenameCollectionDialog } from "@/features/library/collection-card";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
 import { clipOptions, LocalClipOptions, type ClipOptions } from "./local-clip-options";
 import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
@@ -357,13 +358,19 @@ export function SavedLibraryItems({ keys, jobs, renderVideo }: {
   return items.length ? <ul className="saved-videos-grid">{items}</ul> : <p className="empty">Nothing saved here yet.</p>;
 }
 
-export function SavedCollectionList({ library, select, create, busy }: {
+export function SavedCollectionList({ library, select, create, rename, remove, busy, pictures }: {
   library: LocalLibrary;
   select: (id: string) => void;
   create: (name: string) => Promise<boolean>;
+  rename: (id: string, name: string) => void;
+  remove: (id: string) => void;
   busy: boolean;
+  // Up to three pictures from what is inside, as the built-in card shows.
+  pictures: (clips: string[]) => string[];
 }) {
   const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  const [deleting, setDeleting] = useState<{ id: string; name: string }>();
   return (
     <>
       <form className="collection-create" onSubmit={async (event) => {
@@ -377,15 +384,31 @@ export function SavedCollectionList({ library, select, create, busy }: {
         <ul className="saved-videos-grid">
           {library.collections.map((collection) => (
             <li key={collection.id}>
-              <Button type="button" className="library-collection" variant="secondary" onClick={() => select(collection.id)}>
-                <Folder size={17} aria-hidden="true" /> {collection.name}
-                <small>{collection.clips.length} saved</small>
-              </Button>
+              <CollectionCard name={collection.name} saved={savedLine(collection.clips)} pictures={pictures(collection.clips)}
+                onOpen={() => select(collection.id)}
+                onRename={() => setRenaming({ id: collection.id, name: collection.name })}
+                onDelete={() => setDeleting({ id: collection.id, name: collection.name })} />
             </li>
           ))}
         </ul>
       ) : <p className="empty">No collections yet. Create one to keep related clips and videos together.</p>}
+      {renaming && (
+        <RenameCollectionDialog name={renaming.name}
+          onSave={(next: string) => { rename(renaming.id, next); setRenaming(undefined); }}
+          onClose={() => setRenaming(undefined)} />
+      )}
+      {deleting && (
+        <DeleteCollectionDialog name={deleting.name}
+          onConfirm={() => { remove(deleting.id); setDeleting(undefined); }}
+          onClose={() => setDeleting(undefined)} />
+      )}
     </>
   );
 }
 
+// The built-in's "2 videos · 3 clips" line for a collection card.
+function savedLine(keys: string[]) {
+  const videos = keys.filter((key) => key.startsWith("j:")).length;
+  const clips = keys.filter((key) => key.startsWith("c:")).length;
+  return `${videos} video${videos === 1 ? "" : "s"} · ${clips} clip${clips === 1 ? "" : "s"}`;
+}

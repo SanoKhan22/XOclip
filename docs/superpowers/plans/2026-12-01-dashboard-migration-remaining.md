@@ -340,7 +340,7 @@ test("an empty selection says none are ready", ...);  // "None of those clips ar
 
 Source: `opencol`, `cmenu`, `renamecol`, `delcol`, `uncol`, `pickcol`, `vmenu`.
 
-### Task 4: Rename, delete and remove-from-collection
+### Task 4: Rename, delete and remove-from-collection — DONE
 
 **Files:**
 - Create: `saas/web/features/library/collection-menu.tsx`
@@ -359,7 +359,7 @@ test("a clip can be taken out of a collection without deleting it", ...);
 test("only the intended membership is removed", ...);
 ```
 
-- [ ] **Step 2–5:** Implement the menu with the built-in confirmation text, run the tests.
+- [x] **Step 2–5:** Implement the menu with the built-in confirmation text, run the tests.
 
 - [x] **Step 6: Commit**
 

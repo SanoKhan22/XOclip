@@ -125,13 +125,16 @@ export function LocalVideos() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [hasActiveJobs]);
 
-  async function save(path: string, payload: object) {
+  // Renaming a collection is a PATCH and deleting one is a DELETE, so the method is part of the call.
+  async function save(path: string, payload: object, method: "POST" | "PATCH" | "DELETE" = "POST") {
     if (busy.current) return false;
     busy.current = true;
     setSaving(true);
     setSaveError("");
     try {
-      const library = await postLocal<LocalLibrary>(path, payload);
+      const library = method === "POST"
+        ? await postLocal<LocalLibrary>(path, payload)
+        : await sendLibrary(path, method, payload);
       setData((current) => current && { ...current, library });
       return true;
     } catch (error) {
@@ -141,6 +144,33 @@ export function LocalVideos() {
       busy.current = false;
       setSaving(false);
     }
+  }
+
+  async function sendLibrary(path: string, method: "PATCH" | "DELETE", payload: object) {
+    const response = await fetch(path, {
+      method,
+      headers: payload && Object.keys(payload).length ? { "Content-Type": "application/json" } : undefined,
+      body: payload && Object.keys(payload).length ? JSON.stringify(payload) : undefined,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t save your library.");
+    return result as LocalLibrary;
+  }
+
+  // Up to three pictures from what is inside a collection, so its card shows what it holds.
+  function collectionPictures(keys: string[], jobs: LocalJob[]) {
+    const pictures: string[] = [];
+    for (const key of keys) {
+      if (pictures.length >= 3) break;
+      const [jobId, clipId] = key.startsWith("j:") ? [key.slice(2), ""] : key.slice(2).split(".");
+      const job = jobs.find((item) => item.id === jobId);
+      if (!job) continue;
+      const clip = clipId ? job.clips.find((item) => item.id === clipId) : undefined;
+      const cover = clip ? undefined : localVideoCover(job);
+      if (clip?.cover) pictures.push(`/media/${encodeURIComponent(job.id)}/${encodeURIComponent(clip.cover)}?v=${encodeURIComponent(clip.version)}`);
+      else if (cover) pictures.push(cover);
+    }
+    return pictures;
   }
 
   function renderVideo(job: LocalJob) {
@@ -312,11 +342,23 @@ export function LocalVideos() {
       {data && section === "collections" && (collection ? (
         <>
           <Button type="button" variant="quiet" onClick={() => setSelectedCollection(undefined)}>All collections</Button>
-          <SavedLibraryItems keys={collection.clips} jobs={data.jobs} renderVideo={renderVideo} />
+          <SavedLibraryItems keys={collection.clips} jobs={data.jobs} renderVideo={(job) => (
+            <>
+              {renderVideo(job)}
+              <Button type="button" variant="quiet" className="px-2" aria-label="Take out of this collection"
+                onClick={() => {
+                  void save(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { remove: [`j:${job.id}`] });
+                  setNotice("Taken out of the collection");
+                }}>Take out of this collection</Button>
+            </>
+          )} />
         </>
       ) : (
         <SavedCollectionList library={data.library} select={setSelectedCollection} busy={saving}
-          create={(name) => save("/api/collections", { name })} />
+          create={(name) => save("/api/collections", { name })}
+          rename={(id, name) => { void save(`/api/collections/${encodeURIComponent(id)}`, { name }, "PATCH"); setNotice("Collection renamed"); }}
+          remove={(id) => { void save(`/api/collections/${encodeURIComponent(id)}`, {}, "DELETE"); setNotice("Collection deleted"); }}
+          pictures={(keys) => collectionPictures(keys, data.jobs)} />
       ))}
     </section>
   );
