@@ -8,7 +8,9 @@ import { type Clip, type Job, type Links, type RecentJob, type Upload, request, 
 type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
-export function StagingUpload() {
+const HOSTED_HOME_RETURN = "xoclip-hosted-home-return";
+
+export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [auth, setAuth] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState("");
@@ -36,12 +38,20 @@ export function StagingUpload() {
       const client = createClient(config.url, config.publishable_key, {
         auth: { flowType: "pkce", storage: window.sessionStorage },
       });
-      const { data } = client.auth.onAuthStateChange((_event, next) => setSession(next));
+      const { data } = client.auth.onAuthStateChange((_event, next) => {
+        if (next && location.pathname === "/staging/" && sessionStorage.getItem(HOSTED_HOME_RETURN) === "1") {
+          sessionStorage.removeItem(HOSTED_HOME_RETURN);
+          location.replace("/");
+          return;
+        }
+        setSession(next);
+      });
       dispose = () => data.subscription.unsubscribe();
       setAuth(client);
       const query = new URLSearchParams(location.search);
       const authError = query.get("error_description");
       if (authError) {
+        sessionStorage.removeItem(HOSTED_HOME_RETURN);
         setError(authError);
         history.replaceState(null, "", "/staging/");
       }
@@ -105,10 +115,16 @@ export function StagingUpload() {
   async function signIn() {
     if (!auth) return;
     setError("");
+    if (dashboard) sessionStorage.setItem(HOSTED_HOME_RETURN, "1");
+    else sessionStorage.removeItem(HOSTED_HOME_RETURN);
     const { error: failure } = await auth.auth.signInWithOAuth({
-      provider: "google", options: { redirectTo: `${location.origin}/staging/` },
+      provider: "google",
+      options: { redirectTo: `${location.origin}/staging/`, queryParams: { prompt: "select_account" } },
     });
-    if (failure) setError(failure.message);
+    if (failure) {
+      sessionStorage.removeItem(HOSTED_HOME_RETURN);
+      setError(failure.message);
+    }
   }
 
   async function signOut() {
@@ -187,10 +203,11 @@ export function StagingUpload() {
   }
 
   const active = job?.status === "queued" || job?.status === "running";
+  const Content = dashboard ? "section" : "main";
   return (
-    <main className="mx-auto max-w-2xl space-y-6 px-5 py-12">
+    <Content className={dashboard ? "mx-auto max-w-2xl space-y-6" : "mx-auto max-w-2xl space-y-6 px-5 py-12"}>
       <header className="space-y-2">
-        <p className="text-sm font-semibold">XOclip staging</p>
+        {!dashboard && <p className="text-sm font-semibold">XOclip staging</p>}
         <h1 className="text-3xl font-semibold">Make clips from a video</h1>
         <p className="text-sm">Upload an MP4 you have permission to use. Its clips will be generated in the cloud.</p>
       </header>
@@ -216,11 +233,14 @@ export function StagingUpload() {
           <Button variant="secondary" onClick={() => setHistoryRetry((value) => value + 1)}>Retry recent jobs</Button>
         </div>
       )}
-      {session && !!recentJobs?.length && (
+      {(dashboard || (session && !!recentJobs?.length)) && (
         <section className="space-y-3 rounded-xl border p-5" aria-labelledby="recent-clip-jobs">
           <h2 id="recent-clip-jobs" className="text-xl font-semibold">Recent jobs</h2>
+          {dashboard && !session && <p className="text-sm">Sign in to see your past jobs.</p>}
+          {dashboard && session && recentJobs?.length === 0 && <p className="text-sm">Your videos will appear here after you make clips.</p>}
+          {dashboard && session && !recentJobs && !historyError && <p role="status">Loading recent jobs…</p>}
           <ul className="space-y-2">
-            {recentJobs.map((row) => (
+            {session && recentJobs?.map((row) => (
               <li key={row.id}>
                 <Button variant={row.id === jobId ? "primary" : "secondary"} className="max-w-full break-all"
                   aria-pressed={row.id === jobId} disabled={busy} onClick={() => {
@@ -262,6 +282,6 @@ export function StagingUpload() {
           })}
         </section>
       )}
-    </main>
+    </Content>
   );
 }

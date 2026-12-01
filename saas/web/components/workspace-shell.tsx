@@ -11,23 +11,30 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (pathname === "/staging" || pathname.startsWith("/staging/")) return children;
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
-  const shell = <Shell local={local}>{children}</Shell>;
+  const hosted = !local && pathname === "/" && process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
+  const shell = <Shell local={local} hosted={hosted}>{children}</Shell>;
   return local ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
 
-function Shell({ children, local }: { children: ReactNode; local: boolean }) {
+function Shell({ children, local, hosted }: { children: ReactNode; local: boolean; hosted: boolean }) {
   const pathname = usePathname();
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
+  const BrandLink = hosted ? "a" : Link;
 
   return (
-    <div className={local ? "workspace workspace-local" : "workspace"}>
+    <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="rail">
-        <Link className="brand" href="/">
+        <BrandLink className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip
-        </Link>
-        {local ? (
+        </BrandLink>
+        {hosted ? (
+          <nav className="local-navigation" aria-label="Workspace">
+            <a className="rail-link" href="/" aria-current="page"><House size={16} aria-hidden="true" /> Home</a>
+            <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>
+          </nav>
+        ) : local ? (
           <>
             <nav className="local-navigation" aria-label="Workspace">
               <Link className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
@@ -50,8 +57,8 @@ function Shell({ children, local }: { children: ReactNode; local: boolean }) {
 
       <div className="workspace-body">
         <header className="topbar">
-          <span className="topbar-label">{local && pathname === "/" ? "Home" : local && pathname.replace(/\/$/, "") === "/videos" ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
-          {!local && <Link className={buttonClass()} href="/upload/">
+          <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : local && pathname.replace(/\/$/, "") === "/videos" ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
+          {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}
         </header>

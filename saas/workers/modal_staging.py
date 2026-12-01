@@ -18,6 +18,8 @@ api_secret = modal.Secret.from_name("xoclip-staging-api", required_keys=[
 operator_secret = modal.Secret.from_name("xoclip-staging-ops", required_keys=["XOCLIP_HOSTED_OPERATOR_EMAILS"])
 api_image = (
     database_image.apt_install("ffmpeg", "ca-certificates")
+    .add_local_file(EXPORT / "index.html", str(STATIC / "index.html"), copy=True)
+    .add_local_file(EXPORT / "xoclip-mark.svg", str(STATIC / "xoclip-mark.svg"), copy=True)
     .add_local_file(EXPORT / "staging/index.html", str(STATIC / "staging/index.html"), copy=True)
     .add_local_file(EXPORT / "staging/ops/index.html", str(STATIC / "staging/ops/index.html"), copy=True)
     .add_local_dir(EXPORT / "_next/static", str(STATIC / "_next/static"), copy=True)
@@ -27,7 +29,7 @@ api_image = (
 @app.function(image=api_image, secrets=[api_secret, storage_secret, operator_secret], max_containers=2, timeout=120)
 @modal.asgi_app(label="xoclip-staging")
 def staging():
-    from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+    from fastapi.responses import FileResponse, JSONResponse
     from fastapi.staticfiles import StaticFiles
 
     from saas.api.app import create_app
@@ -46,7 +48,11 @@ def staging():
 
     @service.get("/", include_in_schema=False)
     def home():
-        return RedirectResponse("/staging/")
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+    @service.get("/xoclip-mark.svg", include_in_schema=False)
+    def mark():
+        return FileResponse(STATIC / "xoclip-mark.svg", media_type="image/svg+xml")
 
     @service.get("/staging/", include_in_schema=False)
     def page():

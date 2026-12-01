@@ -10,11 +10,11 @@ Use this check alongside the [execution plan](EXECUTION.md#phase-1-exit-check). 
 
 ## Deployment
 
-- Build the static Next.js export with `XOCLIP_REVIEW_FIXTURE` and `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS` unset. Set `XOCLIP_STAGING_WEB_EXPORT` to an isolated build output directory when working next to a running local preview.
+- Build the hosted static Next.js export with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1` and with `XOCLIP_REVIEW_FIXTURE` and `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS` unset. Set `XOCLIP_STAGING_WEB_EXPORT` to an isolated build output directory when working next to a running local preview.
 - Keep the existing worker secrets separate from `xoclip-staging-api`. The latter contains the API role's pooler URL, Supabase URL and publishable key, `XOCLIP_STAGING_GOOGLE_EMAILS`, and `XOCLIP_HOSTED_MAX_ACTIVE_JOBS=1`. The API role uses the same table permissions described in the execution plan. The API does not require access to the Auth schema or permission to write clip artifacts.
 - Set `XOCLIP_HOSTED_DB_CA_FILE` to the Supabase database CA and `XOCLIP_REVISION` to the verified source revision. Run `modal deploy --name xoclip-hosted-staging -m saas.workers.modal_staging`. This deploys the page/API and the recorded worker. The API dispatches each newly accepted job after its admission transaction commits. The staging recovery function is available for manual dispatch of queued or expired work.
 - Add the exact staging page URL, including `/staging/`, to the Supabase Auth redirect allowlist. Add the staging **origin** without a path to the upload bucket's CORS rules with PUT permission. Add the origin to any compatible existing rule or add a new rule. Preserve other origins and keep public bucket access disabled.
-- Check `GET /healthz`, the staging page, and that `GET /v1/me` without a session returns HTTP 401. Check the browser returns from Google to `/staging/`. An invited user can provision a workspace and submit an MP4. A browser without an invited verified Google session cannot provision, upload or submit.
+- Check `GET /healthz`, hosted Home at `/`, the original staging route at `/staging/`, and that `GET /v1/me` without a session returns HTTP 401. Check the browser returns from Google to `/staging/`. An invited user can provision a workspace and submit an MP4. A browser without an invited verified Google session cannot provision, upload or submit.
 
 For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Never record the signed URL or session token.
 
@@ -60,3 +60,10 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 - [x] Rehearse pause and resume with the real staging database and worker using a synthetic API identity. An accepted job finished during the pause. A new job returned 503 and its key was accepted after resume. The operator lookup and Modal logs identified a separate injected render failure.
 - [x] Run the previous API revision in isolation against upgraded staging data. Verify health, saved job readback and signed clip-link issuance.
 - [x] Rehearse a live staging traffic switch using a previous-build redeployment. Verify creator health, preserved data, and the restored operator page and permission gate. [Run evidence](PROGRESS.md#hosted-staging)
+
+## Hosted Home
+
+Hosted Home uses the shared workspace layout and the verified cloud upload, recent jobs, preview and download components. Access to data and submission still requires an invited Google session. The hosted root has links only for the creator workflows enabled in this pilot. Google returns through the existing allowlisted staging callback, which brings creators back to Home when sign-in started there.
+
+- [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
+- [ ] Verify a real invited Google sign-in and reopen an existing clip from the deployed Home route.

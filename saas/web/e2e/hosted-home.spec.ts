@@ -1,0 +1,75 @@
+import { expect, test } from "@playwright/test";
+
+const project = "https://xoclip-home-fixture.supabase.co";
+const jobs = "/v1/workspaces/pilot-space/jobs";
+const job = { id: "pilot-job", filename: "pilot.mp4", status: "done", stage: "Ready", progress: 1 };
+
+test.skip(process.env.XOCLIP_TEST_HOSTED_HOME !== "1", "Requires the hosted pilot dashboard build.");
+
+test("hosted Home reopens a cloud job in the shared dashboard", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  await page.route(`**${jobs}`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    return route.fulfill({ json: [job] });
+  });
+  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
+  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({ json: [{ id: "clip01", title: "Pilot clip" }] }));
+  await page.route(`**${jobs}/pilot-job/clips/clip01/links`, (route) => route.fulfill({
+    json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/pilot-download" },
+  }));
+
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Workspace" });
+  await expect(nav.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("main")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.getByRole("heading", { name: "Make clips from a video" })).toBeVisible();
+  await nav.getByRole("link", { name: "Recent jobs" }).click();
+  await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
+  await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Open clip" }).click();
+  await expect(page.getByRole("link", { name: "Download clip" })).toHaveAttribute("href", "/pilot-download");
+});
+
+test("hosted Home opens Google account choice and returns to Home after staging sign-in", async ({ page }) => {
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route(project + "/auth/v1/authorize?**", (route) => route.fulfill({ body: "Test provider" }));
+  await page.goto("/");
+  const destination = page.waitForRequest((request) => request.url().startsWith(project + "/auth/v1/authorize?"));
+  await page.getByRole("button", { name: "Sign in with Google" }).click({ timeout: 5000 });
+  const params = new URL((await destination).url()).searchParams;
+  expect(params.get("redirect_to")).toBe(new URL("/staging/", test.info().project.use.baseURL).href);
+  expect(params.get("provider")).toBe("google");
+  expect(params.get("code_challenge_method")).toBe("s256");
+  expect(params.get("prompt")).toBe("select_account");
+  await page.waitForURL(project + "/auth/v1/authorize?**");
+  const home = new URL("/", test.info().project.use.baseURL);
+  await page.addInitScript(({ origin }) => {
+    if (location.origin !== origin) return;
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  }, { origin: home.origin });
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  await page.route(`**${jobs}`, (route) => route.fulfill({ json: [] }));
+  await page.goto("/staging/");
+  await expect(page).toHaveURL(home.href);
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("xoclip-hosted-home-return"))).toBeNull();
+
+});
