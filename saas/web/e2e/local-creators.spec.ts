@@ -94,5 +94,6 @@ test("New creator preserves typed names, handles quota errors and opens the corr
   await dialog.getByLabel("Name", { exact: true }).fill("Name only");
   await dialog.getByRole("button", { name: "Create workspace" }).click();
   await expect(page).toHaveURL(/id=blank-workspace&tab=setup$/);
-  await expect(page.getByRole("link", { name: "Open creator setup" })).toHaveAttribute("href", /\/app\/creators\/blank-workspace\/setup$/);
+  // A name-only workspace opens Setup, which is now a Next.js page.
+  await expect(page.getByRole("heading", { name: "Their stream" })).toBeVisible();
 });

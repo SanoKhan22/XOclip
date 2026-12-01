@@ -108,15 +108,15 @@ test("each creator keeps its own composer draft and filter state", async ({ page
   expect(stored).toContain('"old"');
 });
 
-test("Setup and Activity keep the built-in handoff", async ({ page }) => {
+test("Setup and Activity are Next.js pages, not handoffs", async ({ page }) => {
   const posted: Record<string, unknown>[] = [];
   await stub(page, posted);
   await page.goto("/creators/?id=sample-one&tab=setup");
-  await expect(page.getByRole("link", { name: /Open creator setup/ }))
-    .toHaveAttribute("href", "http://127.0.0.1:8768/app/creators/sample-one/setup");
+  await expect(page.getByRole("heading", { name: "Their stream" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open creator setup/ })).toHaveCount(0);
   await page.goto("/creators/?id=sample-one&tab=activity");
-  await expect(page.getByRole("link", { name: /Open creator activity/ }))
-    .toHaveAttribute("href", "http://127.0.0.1:8768/app/creators/sample-one/activity");
+  await expect(page.getByRole("heading", { name: "Sample creator", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open creator activity/ })).toHaveCount(0);
 });
 
 test("a missing or unknown creator id shows a usable state", async ({ page }) => {

@@ -6,7 +6,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
-type Profile = { channel: string; live?: boolean; viewers?: number; pic?: string; at?: number };
+type Profile = { channel: string; name?: string; followers?: string; live?: boolean; viewers?: number; pic?: string; at?: number };
+
+// Every field the API returns for a creator, as stored by `DEFAULTS` in studio/creators.py. Setup edits these;
+// the composer reads the clip ones as the starting point for a batch.
 export type LocalCreator = {
   id: string;
   name: string;
@@ -15,10 +18,9 @@ export type LocalCreator = {
   profiles?: Record<string, Profile>;
   profile?: Profile;
   live_job?: string | null;
-  auto_watch?: boolean;
-  captions?: boolean;
   log?: { t: number; msg: string }[];
-  // Saved clip settings. The composer starts from these when a batch is filed under this creator.
+  // Clips
+  captions?: boolean;
   style?: string;
   layout?: string;
   min_len?: number;
@@ -29,6 +31,26 @@ export type LocalCreator = {
   facecam_side?: string;
   facecam_ratio?: number;
   game?: string;
+  buffer_min?: number;
+  // How the AI decides
+  ai_every_min?: number;
+  live_per_hour?: number;
+  decide_mode?: string;
+  min_score?: number;
+  must_clip_min?: number;
+  min_gap_min?: number;
+  trigger_words?: string;
+  auto_watch?: boolean;
+  // Posting
+  autopost?: boolean;
+  accounts?: string[];
+  post_min_score?: number;
+  post_gap_min?: number;
+  daily_cap?: number;
+  privacy?: string;
+  post_footer?: string;
+  rate_per_1k?: number;
+  plan?: string;
 };
 
 type CreatorContext = { creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };

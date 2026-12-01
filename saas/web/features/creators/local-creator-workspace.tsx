@@ -1,14 +1,15 @@
 "use client";
 
-import { ArrowDownWideNarrow, ExternalLink, Film, Filter, LayoutGrid, List } from "lucide-react";
+import { ArrowDownWideNarrow, Film, Filter, LayoutGrid, List } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, buttonClass } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { creatorScope } from "@/features/projects/local-composer-draft";
 import { LinkComposer } from "@/features/projects/local-library";
 import type { UploadLimits } from "@/features/projects/local-upload";
 import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
+import { CreatorActivity, CreatorSetup } from "./local-creator-setup";
 import { CreatorAvatar, creatorStatus, useLocalCreators } from "./local-creators";
 
 const tabs = [["clips", "Clips"], ["setup", "Setup"], ["activity", "Activity"]] as const;
@@ -55,7 +56,7 @@ export function LocalCreatorWorkspace() {
   const preferenceKey = id ? `xoclip.creatorClips.${id}` : "";
 
   useEffect(() => {
-    if (!creator || section !== "clips") return;
+    if (!creator) return;
     const controller = new AbortController();
     async function read<T>(path: string): Promise<T> {
       const response = await fetch(path, { cache: "no-store", signal: controller.signal });
@@ -109,7 +110,6 @@ export function LocalCreatorWorkspace() {
     return <section className="settings-panel"><h1>Creator not found</h1><p>Choose an existing workspace from the sidebar.</p></section>;
   }
 
-  const base = `http://127.0.0.1:8768/app/creators/${encodeURIComponent(creator.id)}`;
   const mine = videos?.filter((video) => video.creator === creator.id);
   const count = mine?.length;
   const activity = creator.log?.length ?? 0;
@@ -138,14 +138,12 @@ export function LocalCreatorWorkspace() {
         <CreatorClips videos={mine} loading={videos === undefined} failures={videos === null} limits={limits}
           creator={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel}
           retry={() => { setVideos(undefined); setLimits(undefined); setAttempt(attempt + 1); }} />
+      ) : section === "setup" ? (
+        <CreatorSetup creator={creator} styles={limits?.styles ?? {}} layouts={limits?.layouts ?? {}}
+          onSaved={() => { reload(); setAttempt(attempt + 1); }}
+          onDeleted={() => { reload(); window.location.assign("/"); }} />
       ) : (
-        <div className="settings-panel">
-          <h2>{tabs.find(([tab]) => tab === section)?.[1]}</h2>
-          <p>Continue in the built-in creator workspace for this section.</p>
-          <a className={buttonClass("secondary", "mt-3")} href={`${base}/${section}`}>
-            Open creator {section} <ExternalLink size={15} aria-hidden="true" />
-          </a>
-        </div>
+        <CreatorActivity creator={creator} />
       )}
     </section>
   );

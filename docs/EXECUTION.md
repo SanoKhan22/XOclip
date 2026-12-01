@@ -194,7 +194,7 @@ Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and rev
 - [x] C1. Creator navigation, picker and New creator flow. Verify browser and isolated data checks.
 - [ ] Review C1 before moving creator Clips, Setup, and Activity off the built-in routes.
 - [x] C2. Creator Clips tab, composer, draft isolation and results navigation. Verified build, type check, nginx configuration and 66 Chromium checks. Isolated Studio created two creators with different saved defaults; each job saved under the creator chosen at submission, an unassigned job stayed unassigned, and settings and jobs survived a restart. A read-only check of the running app listed that creator's two videos and kept the built-in fallback for an unfinished one. Owner review remains open.
-- [ ] C3. Setup, Activity, posting defaults and typed deletion.
+- [x] C3. Setup, Activity, posting defaults and typed deletion. Verified build, type check and 82 Chromium checks (68 prior plus 14 new). Isolated Studio round-tripped every Setup field through `PUT /api/creators/{cid}`, confirmed channel connect/remove/primary selection, refused a mismatched platform link with 400, saw out-of-range numbers clamped by the server, kept a second creator intact through a deletion, returned 404 for a repeat deletion, and preserved non-default settings across a restart. A read-only check of the running app rendered the real creator's saved values and its three Activity entries with no handoff links left. Owner review remains open.
 - [ ] C4. Live recording and parity review. Exercise old data and rollback before any cutover.
 
 #### Local Next.js results backed by the running app

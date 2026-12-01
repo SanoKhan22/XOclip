@@ -404,3 +404,58 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   .creator-picker { position: static; }
   .creator-picker-pop { left: 10px; right: 10px; width: auto; }
 }
+
+/* ---------------------------------------------------------------- creator Setup and Activity
+   Laid out like the built-in `drawCreatorForm` and `drawLog`: a stack of white cards, one per group, with
+   the same field rhythm. The palette, borders and radii are the ones already used elsewhere on the page. */
+.creator-setup { display: grid; gap: 16px; max-width: 1080px; }
+.creator-setup .home-card { margin: 0; }
+.creator-setup h2 { font-size: 17px; font-weight: 700; }
+.settings-help { color: var(--secondary); font-size: 13px; margin: 2px 0 14px; }
+.settings-note { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 10px 0 0; }
+
+.channel-rows { display: grid; gap: 8px; }
+.channel-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface); min-height: 64px; }
+.channel-row input[type="text"], .channel-row > input { flex: 1; min-width: 0; }
+.channel-mark { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; }
+.channel-mark svg { width: 20px; height: 20px; }
+.channel-pic { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #efe7e1; }
+.channel-who { flex: 1; min-width: 0; }
+.channel-who b { display: block; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.channel-who span { font-size: 12px; color: var(--secondary); }
+.channel-main { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--secondary); white-space: nowrap; }
+.channel-main input { accent-color: var(--orange); width: 15px; height: 15px; flex: none; }
+@media (max-width: 640px) { .channel-row { flex-wrap: wrap; } .channel-main { order: 5; } }
+
+.status-badge { margin: 0; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 600; color: var(--secondary); }
+.status-badge.live { border-color: transparent; background: #ffe4d2; color: #8a3c00; }
+
+.switch-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; font-size: 14px; }
+.switch-row input { margin-top: 3px; accent-color: var(--orange); }
+.switch-row span { display: grid; gap: 2px; }
+.switch-row small { color: var(--secondary); font-size: 12px; font-weight: 400; }
+
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-top: 12px; }
+.field-grid label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.field-grid .field-wide { grid-column: 1 / -1; }
+.field-grid input, .field-grid select { width: 100%; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font-size: 14px; font-weight: 400; }
+.field-note { color: var(--secondary); font-size: 12px; font-weight: 400; }
+
+.account-picker { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
+.account-picker label { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+.account-picker input { accent-color: var(--orange); }
+
+.danger-card { border-color: #f3c9c4; }
+.danger-card h2 { color: #b3261e; }
+.typed-confirm { display: grid; gap: 10px; max-width: 420px; }
+.typed-confirm label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.typed-confirm input { padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; }
+
+.save-bar { position: sticky; bottom: 16px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-radius: 14px; background: var(--ink); color: #f4ece6; }
+.save-bar > span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+
+.activity-log { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.activity-log li { display: flex; gap: 14px; padding: 11px 0; font-size: 13px; }
+.activity-log li + li { border-top: 1px solid var(--line); }
+.activity-log time { flex: none; width: 118px; color: var(--secondary); white-space: nowrap; }
+@media (max-width: 640px) { .activity-log li { flex-direction: column; gap: 2px; } .activity-log time { width: auto; } }
