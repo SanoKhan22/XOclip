@@ -4,6 +4,8 @@ import { Folder, Lock, Plug, User, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { LocalAiSettings } from "./local-ai-settings";
+import { request } from "./local-settings-request";
 
 const builtIn = "http://127.0.0.1:8768/app/settings";
 
@@ -23,16 +25,10 @@ type StorageInfo = {
 type Status = { accounts: boolean; user?: { is_admin: boolean } };
 type Data = { status: Status; storage: StorageInfo | null };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { cache: "no-store", ...init });
-  const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "XOclip couldn’t complete the request.");
-  return result;
-}
 
 const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
 
-export function LocalStorageSettings() {
+export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" }) {
   const [data, setData] = useState<Data>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -42,7 +38,7 @@ export function LocalStorageSettings() {
     async function load() {
       try {
         const status = await request<Status>("/api/status", init);
-        const storage = status.user?.is_admin ? await request<StorageInfo>("/api/storage", init) : null;
+        const storage = section === "storage" && status.user?.is_admin ? await request<StorageInfo>("/api/storage", init) : null;
         if (!controller.signal.aborted) setData({ status, storage });
       } catch {
         if (!controller.signal.aborted) setError("Couldn’t load Settings.");
@@ -50,10 +46,9 @@ export function LocalStorageSettings() {
     }
     void load();
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, section]);
 
   const tabs = [
-    ...(data?.status.user?.is_admin ? [{ name: "AI", route: "ai", icon: Zap, detail: "Your AI service, model and key" }] : []),
     ...(data?.status.accounts ? [
       { name: "Profile", route: "profile", icon: User, detail: "Your name, email and how you sign in" },
       { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
@@ -72,20 +67,28 @@ export function LocalStorageSettings() {
       {data && (
         <div className="settings-layout">
           <nav aria-label="Settings sections" className="settings-nav">
+            {data.status.user?.is_admin && (
+              <Link href="/settings/ai/" aria-current={section === "ai" ? "page" : undefined}>
+                <Zap size={17} aria-hidden="true" />
+                <span><strong>AI</strong><small>Your AI service, model and key</small></span>
+              </Link>
+            )}
             {tabs.map(({ name, route, detail, icon: Icon }) => (
               <a key={route} href={`${builtIn}/${route}`}>
                 <Icon size={17} aria-hidden="true" />
                 <span><strong>{name}</strong><small>{detail} · Built-in dashboard</small></span>
               </a>
             ))}
-            {data.storage && (
-              <Link href="/settings/storage/" aria-current="page">
+            {data.status.user?.is_admin && (
+              <Link href="/settings/storage/" aria-current={section === "storage" ? "page" : undefined}>
                 <Folder size={17} aria-hidden="true" />
                 <span><strong>Storage</strong><small>Where videos and clips are kept</small></span>
               </Link>
             )}
           </nav>
-          {data.storage ? <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} /> :
+          {section === "ai" ? (
+            data.status.user?.is_admin ? <LocalAiSettings /> : <section className="settings-panel"><h2>AI</h2><p>An admin manages the AI service.</p></section>
+          ) : data.storage ? <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} /> :
             <section className="settings-panel"><h2>Connected apps</h2><p>Manage where XOclip posts your clips.</p>
               <a className="mt-3 inline-block underline" href={builtIn + "/apps"}>Open connected apps</a>
             </section>}

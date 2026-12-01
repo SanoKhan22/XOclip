@@ -131,7 +131,7 @@ function HomeActivity({ activity, status }: { activity: Overview; status: Studio
             <div><dt>Tokens today</dt><dd>{ai.today_tokens.toLocaleString()}</dd></div>
           </dl>
           <div className="flex flex-wrap gap-2">
-            {!ai.ready && status.user?.is_admin && <a className={buttonClass()} href={studio + "/settings/ai"}>Add AI key</a>}
+            {!ai.ready && status.user?.is_admin && <Link className={buttonClass()} href="/settings/ai/">Add AI key</Link>}
             <a className={buttonClass("quiet", "px-0")} href={studio + "/usage"}>View usage <ArrowRight size={16} aria-hidden="true" /></a>
           </div>
         </section>

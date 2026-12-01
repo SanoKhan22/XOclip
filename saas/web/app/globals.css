@@ -279,3 +279,8 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   .settings-layout { grid-template-columns: 1fr; }
   .settings-nav { grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr)); }
 }
+
+.ai-settings-form { background: white; }
+.ai-settings-form select, .ai-settings-form input[type="password"] { width: 100%; padding: 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: white; }
+.ai-settings-form #ai-model { width: auto; }
+.ai-settings-form small { margin-top: 4px; }

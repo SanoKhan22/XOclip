@@ -1,0 +1,171 @@
+"use client";
+
+import { Check } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { request } from "./local-settings-request";
+
+type Provider = { id: string; label: string; address?: string; needs_key: boolean; key_url?: string; example?: string };
+type AiConfig = {
+  provider: string;
+  models: string[];
+  base_url: string;
+  has_key: boolean;
+  key_hint?: string;
+  ready: boolean;
+  label: string;
+  providers: Provider[];
+};
+
+export function LocalAiSettings() {
+  const [config, setConfig] = useState<AiConfig>();
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    request<AiConfig>("/api/ai", { signal: controller.signal }).then(
+      (value) => { if (!controller.signal.aborted) setConfig(value); },
+      () => { if (!controller.signal.aborted) setFailed(true); },
+    );
+    return () => controller.abort();
+  }, [attempt]);
+
+  return (
+    <section className="settings-panel">
+      <h2>AI</h2>
+      <p>XOclip uses AI to pick moments worth clipping and write hooks, titles and captions. Without a key, clips are picked by loudness.</p>
+      {failed ? (
+        <div className="mt-4">
+          <p role="alert">Couldn’t load AI settings.</p>
+          <Button type="button" className="mt-3" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>Try again</Button>
+        </div>
+      ) : config ? <AiForm initial={config} /> : <p className="mt-4" role="status">Loading AI settings…</p>}
+    </section>
+  );
+}
+
+function AiForm({ initial }: { initial: AiConfig }) {
+  const [config, setConfig] = useState(initial);
+  const [provider, setProvider] = useState(initial.provider);
+  const [address, setAddress] = useState(initial.base_url);
+  const [model, setModel] = useState(initial.models.join(", "));
+  const [key, setKey] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  const modelInput = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const selected = config.providers.find((item) => item.id === provider);
+  const sameProvider = provider === config.provider;
+  const showAddress = provider === "custom" || (sameProvider && Boolean(config.base_url));
+
+  function failure(error: unknown, fallback: string) {
+    const text = error instanceof Error ? error.message : fallback;
+    return key.trim() ? text.split(key.trim()).join("[key]") : text;
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+    } catch (error) {
+      setMessage({ text: failure(error, "XOclip couldn’t complete the request."), error: true });
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
+  const connection = { provider, base_url: showAddress ? address.trim() : "", key: key.trim() || undefined };
+
+  async function testProvider(saved: boolean) {
+    try {
+      const result = await request<{ model: string }>("/api/ai/test", { method: "POST" });
+      setMessage({ text: `${saved ? "Settings saved. " : ""}${result.model} answered.`, error: false });
+    } catch (error) {
+      setMessage({ text: `${saved ? "Settings saved. " : ""}The test failed. ${failure(error, "The service did not answer.")}`, error: true });
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(async () => {
+      const updated = await request<AiConfig>("/api/ai", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...connection, models: model }),
+      });
+      setConfig(updated);
+      setProvider(updated.provider);
+      setAddress(updated.base_url);
+      setModel(updated.models.join(", "));
+      setKey("");
+      await testProvider(true);
+    });
+  }
+
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+        {config.ready ? <span className="status status--ready inline-flex items-center gap-1"><Check size={14} aria-hidden="true" /> Ready</span>
+          : <span className="status status--processing">Not set up</span>}
+        {config.ready && <span>{[config.label, config.models[0]].filter(Boolean).join(" · ")}</span>}
+      </div>
+      <form className="storage-form ai-settings-form" onSubmit={submit}>
+        <label><span>AI service</span>
+          <select name="provider" value={provider} disabled={busy} onChange={(event) => {
+            const next = event.target.value;
+            setProvider(next);
+            setAddress(next === config.provider ? config.base_url : "");
+            setKey("");
+            setModels([]);
+          }}>
+            {config.providers.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <div>
+          <label htmlFor="ai-key">Key</label>
+          <input id="ai-key" name="key" type="password" autoComplete="off" spellCheck={false} value={key} disabled={busy}
+            onChange={(event) => setKey(event.target.value)} aria-describedby="ai-key-help"
+            placeholder={sameProvider && config.has_key ? `Saved${config.key_hint ? `, ends in ${config.key_hint}` : ""}` : selected?.needs_key ? "Paste your key" : "Optional"} />
+          <small id="ai-key-help" className="block text-[var(--secondary)]">
+            {selected?.key_url?.startsWith("https://") && <><a className="underline" href={selected.key_url} target="_blank" rel="noreferrer">Get a key</a>. </>}
+            {sameProvider && config.has_key ? "Leave blank to keep your saved key." : "XOclip stores the key on the server."}
+          </small>
+        </div>
+        {showAddress && <label><span>Address</span>
+          <input type="text" name="address" value={address} disabled={busy} spellCheck={false}
+            placeholder={selected?.address || "http://127.0.0.1:1234/v1"} onChange={(event) => setAddress(event.target.value)} />
+        </label>}
+        <div>
+          <label htmlFor="ai-model">Model</label>
+          <div className="flex flex-wrap gap-2">
+            <input id="ai-model" className="min-w-0 flex-1" ref={modelInput} type="text" name="model" list="ai-models"
+              value={model} placeholder={selected?.example} spellCheck={false} required aria-describedby="ai-model-help"
+              onChange={(event) => setModel(event.target.value)} />
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void run(async () => {
+              const result = await request<{ models: string[] }>("/api/ai/models", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(connection),
+              });
+              setModels(result.models);
+              setMessage({ text: result.models.length ? `${result.models.length} ${result.models.length === 1 ? "model" : "models"} found.` : "The service listed no models. Type the model yourself.", error: false });
+              modelInput.current?.focus();
+            })}>Find models</Button>
+          </div>
+          <datalist id="ai-models">{models.map((item) => <option value={item} key={item} />)}</datalist>
+          <small id="ai-model-help" className="block text-[var(--secondary)]">Separate fallback model IDs with a comma.</small>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy}>Save and test</Button>
+          {config.ready && <Button type="button" variant="secondary" disabled={busy} onClick={() => void run(() => testProvider(false))}>Test again</Button>}
+        </div>
+      </form>
+      {message && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
+    </>
+  );
+}
