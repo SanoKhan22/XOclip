@@ -18,7 +18,7 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Verify staging upload interruption and part retry in a real browser.
 - [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
 - [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
-- [ ] Confirm browser playback and download for the first authenticated staging clip, then exercise hosted interruption recovery.
+- [ ] Repeat the authenticated staging browser workflow with a worker interruption and verify recovery publishes one result.
 
 ## Phase 1 verification
 
@@ -97,7 +97,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Hosted staging
 
-- 2026-12-01 — Traced the owner-submitted staging job `043b2493-bde7-4c9e-8802-240cd4498640`. Supabase confirmed a Google sign-in and a ready 12,076,011-byte upload. Modal logs for revision `a6a4dd3+hosted-staging` showed admission and dispatch at 16:37:29, clip publication at 16:37:55, and one finished attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. Publication took about 26 seconds after logged admission, including about 22 seconds of worker time. The clip list returned 200 at 16:37:57 and the signed-link request returned 200 at 16:38:03. Authenticated browser upload and publication passed. Browser playback and saved download still need confirmation. [Modal app logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
+- 2026-12-01 — Traced the owner-submitted staging job `043b2493-bde7-4c9e-8802-240cd4498640`. Supabase confirmed a Google sign-in and a ready 12,076,011-byte upload. Modal logs for revision `a6a4dd3+hosted-staging` showed admission and dispatch at 16:37:29, clip publication at 16:37:55, and one finished attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. Publication took about 26 seconds after logged admission, including about 22 seconds of worker time. The clip list returned 200 at 16:37:57 and the signed-link request returned 200 at 16:38:03. The owner confirmed that Open clip played the video and Download clip saved the MP4. The first authenticated browser flow passed. [Modal app logs](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 
 - 2026-12-01 — Retested after the owner saved R2 CORS. A signed multipart preflight with the exact staging origin and Content-Type returned 204. The signed PUT returned 200 with the matching origin header, and the upload finalized. Synthetic job `64876f73-2bee-4335-bfda-79a2b8ef6372` and attempt `c296af71-29e3-4704-8980-d853569b38c7` rendered one clip on Modal. The smoke verified ranged playback and a 4,719,200-byte download 24.1 seconds after admission. The invited Google sign-in and browser upload remain open. [Smoke log](https://modal.com/apps/sanokhan22/main/ap-vdplxLmVxK43qzsQb6BcqE)
 
