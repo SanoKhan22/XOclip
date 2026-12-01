@@ -36,6 +36,12 @@ This comparison is based on official product documentation and walkthroughs. The
 
 **Owner decision, 2026-12-01.** The built-in creator dashboard is the design and behavior baseline for the Next.js, TypeScript, Tailwind and shadcn/ui migration. Use the working built-in Home and results routes and the owner’s screenshots as the visual references. Match the navigation, layout, card density, and placement of actions using the same project before asking for review. Changes to the built-in interaction patterns require owner approval.
 
+### Visual and playback acceptance checks
+
+- [ ] Match the built-in Geist typography, including the heading, card title and secondary text sizes, weights, and spacing. Compare Home and the clip results at the same viewport and zoom.
+- [ ] Use the built-in icon designs and placements for navigation, Grid and List, playback, and card actions. Preserve the controls’ labels, tooltips, and keyboard access.
+- [ ] From a clip card, open its player and existing controls in a dialog over the results page. Keep the results route and the grid or list behind it. Verify playback, Close, Escape, backdrop dismissal, and return to the same clip card. Check the dialog at desktop and mobile widths.
+
 ### Creator migration inventory
 
 | Workflow | Available today | Missing from the hosted creator experience |
@@ -63,7 +69,7 @@ The inventory above groups work for planning. Before replacing a screen, expand 
 | Home and All videos | **Make clips** | Keep the built-in Home composer and activity layout. Keep All videos as the entry to saved projects. Show pagination once the project history needs it. |
 | Upload | **Choose MP4** | Offer drag and drop as a convenience alongside the native file chooser. State **MP4, up to 512 MiB** and explain that the video needs audio. Once selected, show filename and size. **Make clips** starts the transfer. Display bytes confirmed by R2 and any current in-flight transfer separately from server processing. |
 | Processing | **Back to Projects** | Use queued and worker stages from the API, such as **Writing the transcript** and **Finding the best moments**. Explain that processing can continue after leaving once the job is accepted. Offer **Cancel processing** with confirmation and show **Cancelling** until the server confirms the final status. |
-| Clip review | **Play a clip** | Keep the built-in source summary, Select, Filter and Sort toolbar, and the card layout with hooks, titles, scores, durations and actions. Verify both Grid and List against the existing dashboard. |
+| Clip review | **Play a clip** | Keep the built-in source summary, Select, Filter and Sort toolbar, and the card layout with hooks, titles, scores, durations and actions. Verify both Grid and List against the existing dashboard. Open playback and clip controls in a dialog over the results. |
 | Failed or empty | A next step the creator can take | Use **Choose another video** for invalid input or no clips. For a service or processing failure, show a short message, what the creator can do, and a copyable job reference once one exists. Show **Try again** only for operations the app can retry safely. |
 
 ### First-load, recovery, and media details

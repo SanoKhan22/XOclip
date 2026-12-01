@@ -17,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Phase 1 verification
 
+- 2026-12-01 — Added the existing Geist typography, icon treatments, and clip dialog to the creator migration acceptance checks. Playwright confirmed the built-in dialog opens on the six-clip project and that Close and Escape return to the same results route.
+
 - 2026-12-01 — Returned creator review to the built-in dashboard on port 8768 after owner feedback. Verified that Home and the six-clip project respond on their existing routes. The Next.js prototype checks below document functional experiments.
 
 - 2026-12-01 — [x] Added the grid/list switch to the Next.js clip review. Grid is the default, and the browser remembers the chosen view. The build, type check, and eight Playwright tests passed on port 8769. The six-clip review project kept all six cards and their text in both layouts. Thumbnails loaded, the last clip played and returned to the list, and the list fit at 1440, 390, and 320 CSS pixels. Owner review remains open.
