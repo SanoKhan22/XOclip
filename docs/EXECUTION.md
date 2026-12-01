@@ -219,7 +219,8 @@ On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJ
 
 - [x] Restore recent hosted jobs after reload. Verify desktop and phone reload without a duplicate admission, plus workspace isolation and cache controls. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
 - [x] Reopen the prior real job as the invited creator after staging deployment. [Owner confirmation](HOSTED-STAGING.md#reopen-recent-jobs)
-- [ ] Add correlated event logs, a small admin view, pause admission, CI checks for hosted entry points, and a staging deploy. Link deployment revisions and incident evidence.
+- [x] Add an operator-only job lookup and pause/resume switch. Verify ordinary and anonymous accounts are denied and accepted jobs remain available while paused.
+- [ ] Verify the operator page with the invited operator on staging. Record the deployment revision and correlated logs.
 - [ ] Start an invited job, inject a failure, and locate its ID and failed stage from the ops view. Verify a release can be rolled back and the admission switch works.
 
 For a task that changes job state, record what happens on retry, timeout, cancellation, and rollback. Changes to PostgreSQL schemas need a migration, a clean-database test, and an upgrade test on existing data where applicable. Keep actual staging credentials in provider settings. Record the presence of configuration in the handoff and keep the values private.

@@ -15,6 +15,7 @@ from saas.storage.r2 import R2Store, StorageUnavailable
 
 from .dependencies import Database, UserId
 from .jobs import router as jobs_router
+from .ops import router as ops_router
 from .settings import Settings
 from .uploads import router as upload_router
 
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.state.job_dispatch = job_dispatch
     app.include_router(upload_router)
     app.include_router(jobs_router)
+    app.include_router(ops_router)
 
     @app.exception_handler(StorageUnavailable)
     async def unavailable(_request: Request, _exc: StorageUnavailable):

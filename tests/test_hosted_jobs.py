@@ -16,13 +16,16 @@ from saas.api.settings import Settings
 
 def main():
     first, second = uuid4(), uuid4()
-    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test")
+    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test",
+                        operator_emails=frozenset({"operator@example.test"}))
     notifications = []
 
     def supabase(request):
         user_id = first if request.headers["authorization"] == "Bearer first" else second
+        email = "operator@example.test" if user_id == first else "creator@example.test"
         return httpx.Response(200, json={"id": str(user_id), "role": "authenticated",
-                                         "app_metadata": {"providers": ["google"]}})
+                                         "app_metadata": {"providers": ["google"]}, "email": email,
+                                         "email_confirmed_at": "2026-12-01T10:00:00Z"})
 
     def dispatch(job_id, attempt_id):
         # A separate connection must see the row when a dispatcher is called.
@@ -73,6 +76,32 @@ def main():
         assert accepted["source_id"] == source and accepted["status"] == "queued"
         assert all(result.json() == accepted for result in results)
         assert len(notifications) == 1 and str(notifications[0][0]) == job_id and notifications[0][2] == ("queued",)
+        ops = "/v1/ops"
+        control = f"{ops}/admission"
+        assert client.get(control, headers=other_headers).status_code == 403
+        assert client.get(control, headers={"Authorization": ""}).status_code == 401
+        assert client.get(control).json()["paused"] is False
+        assert client.put(control, json={"paused": True}, headers=other_headers).status_code == 403
+        assert client.put(control, json={"paused": True}).json()["paused"] is True
+        blocked_key = uuid4()
+        assert submit(source, blocked_key).status_code == 503
+        assert submit(source, key).json()["id"] == job_id
+        assert client.get(f"{prefix}/{job_id}", headers=client.headers).status_code == 200
+        assert len(notifications) == 1
+        with psycopg.connect(settings.database_url) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM xoclip.jobs WHERE idempotency_key = %s",
+                                (blocked_key,)).fetchone() == (0,)
+        inspector = f"{ops}/jobs/{job_id}"
+        assert client.get(inspector, headers=other_headers).status_code == 403
+        inspected = client.get(inspector)
+        assert inspected.status_code == 200 and inspected.headers["Cache-Control"] == "no-store"
+        assert inspected.json()["stage"] == accepted["stage"]
+        attempt = inspected.json()["attempts"][0]
+        assert attempt["id"] == str(notifications[0][1]) and attempt["status"] == "queued"
+        assert "lease_token" not in attempt and "source_id" not in inspected.json()
+        assert client.get(f"{ops}/jobs/{uuid4()}").status_code == 404
+        assert client.put(control, json={"paused": False}).json()["paused"] is False
+        print("PASS operator pause blocks only new jobs and job lookup returns safe attempt state")
         alternate = upload(workspace, first)
         assert submit(alternate, key).status_code == 409
         print("PASS concurrent retries return one job and one attempt, and dispatch runs after commit")

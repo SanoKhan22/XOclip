@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from saas.data import artifacts, jobs, workspaces
+from saas.data import artifacts, jobs, ops, workspaces
 from saas.events import emit
 
 from .dependencies import Database, UserId
@@ -81,9 +81,12 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         if existing["source_id"] != body.source_id:
             raise HTTPException(409, "This idempotency key belongs to a different source.")
         return _view(existing)
+    settings = request.app.state.settings
+    if settings.operator_emails is not None and ops.admission(conn, lock=True)["paused"]:
+        raise HTTPException(503, "New clip jobs are temporarily paused. Your upload is saved.")
     if not jobs.ready_source(conn, workspace_id, body.source_id):
         raise HTTPException(409, "Choose a ready upload in this workspace.")
-    if jobs.active_count(conn, workspace_id) >= request.app.state.settings.max_active_jobs_per_workspace:
+    if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
         raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
 
     job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key)

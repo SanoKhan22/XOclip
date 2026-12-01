@@ -98,6 +98,12 @@ The worker downloads the stored R2 object using its saved ETag and byte count, t
 
 Both responses prevent caching. R2 remains private, and FastAPI checks current workspace membership before it signs the links. The API signs direct R2 access so video bytes stay off the API server.
 
+### Hosted operations
+
+Only a configured operator with a verified Google email can use `/v1/ops`. The staging operator page lives at `/staging/ops/`. It shows job status, the last stage, and worker attempts using a job ID. It omits creator details, filenames, signed media links, and lease tokens. Use the job and attempt IDs to find the corresponding provider logs for a detailed failure category.
+
+The admission switch is shared across API instances. While paused, new jobs receive HTTP 503. Existing jobs, playback, worker recovery, and idempotent replays remain available. Creators can retry a saved upload when admission resumes.
+
 ### Recorded engine contract
 
 `studio.recorded.run()` accepts prepared job state with `dir`, `source`, normalized `options`, `title`, `uploader`, and

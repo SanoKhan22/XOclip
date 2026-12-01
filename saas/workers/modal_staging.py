@@ -15,14 +15,16 @@ api_secret = modal.Secret.from_name("xoclip-staging-api", required_keys=[
     "XOCLIP_HOSTED_DATABASE_URL", "XOCLIP_SUPABASE_URL", "XOCLIP_SUPABASE_PUBLISHABLE_KEY",
     "XOCLIP_STAGING_GOOGLE_EMAILS",
 ])
+operator_secret = modal.Secret.from_name("xoclip-staging-ops", required_keys=["XOCLIP_HOSTED_OPERATOR_EMAILS"])
 api_image = (
     database_image.apt_install("ffmpeg", "ca-certificates")
     .add_local_file(EXPORT / "staging/index.html", str(STATIC / "staging/index.html"), copy=True)
+    .add_local_file(EXPORT / "staging/ops/index.html", str(STATIC / "staging/ops/index.html"), copy=True)
     .add_local_dir(EXPORT / "_next/static", str(STATIC / "_next/static"), copy=True)
 )
 
 
-@app.function(image=api_image, secrets=[api_secret, storage_secret], max_containers=2, timeout=120)
+@app.function(image=api_image, secrets=[api_secret, storage_secret, operator_secret], max_containers=2, timeout=120)
 @modal.asgi_app(label="xoclip-staging")
 def staging():
     from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -49,6 +51,10 @@ def staging():
     @service.get("/staging/", include_in_schema=False)
     def page():
         return FileResponse(STATIC / "staging/index.html", headers={"Cache-Control": "no-store"})
+
+    @service.get("/staging/ops/", include_in_schema=False)
+    def operations():
+        return FileResponse(STATIC / "staging/ops/index.html", headers={"Cache-Control": "no-store"})
 
     @service.get("/staging/config", include_in_schema=False)
     def config():

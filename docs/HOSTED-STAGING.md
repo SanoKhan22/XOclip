@@ -45,3 +45,14 @@ For R2 troubleshooting, use a real signed part URL and send an OPTIONS request w
 - [ ] Exercise failure lookup for an invited job in the hosted ops view once that view is available. Recovery was exercised through the staging API and worker with a synthetic identity.
 
 This staging deployment requires an operator to invoke recovery. The synthetic job spent 172.6 seconds from admission to confirmed media delivery, including the lease wait. [Run evidence](PROGRESS.md#hosted-staging)
+
+## Operator controls
+
+- Apply `0006_hosted_admission.sql` as the migration role. Grant the staging API role SELECT and table-column UPDATE on `paused`, `updated_at`, and `updated_by`. The worker role requires no new grant.
+- The Modal API uses a separate `xoclip-staging-ops` secret with `XOCLIP_HOSTED_OPERATOR_EMAILS`. Put only approved, verified operator emails in that allowlist. The staging invite check still applies.
+- Sign in at `/staging/`, then open `/staging/ops/` in the same tab. Lookup takes a job ID. Record the safe stage and attempt IDs, then correlate them to the worker logs. The pause switch changes new admission only.
+- An older API revision predating the pause check can accept new jobs during rollback. If admission must remain paused, stop new traffic before switching revisions. Keep the additive table and verify its saved state after restoring a compatible release.
+
+- [x] Verify access control and pause/replay behavior against disposable PostgreSQL. Verify the operator controls and safe failed-job lookup in desktop and phone Chromium fixtures.
+- [ ] Confirm the invited operator can open the deployed page and read an existing job.
+- [ ] Rehearse a failed job, pause/resume and rollback on staging.

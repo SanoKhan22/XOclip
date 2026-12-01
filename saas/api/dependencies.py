@@ -24,4 +24,11 @@ def database(request: Request):
 
 
 UserId = Annotated[UUID, Depends(current_user)]
+def operator(request: Request, user_id: UserId):
+    if request.state.verified_email not in (request.app.state.settings.operator_emails or ()):
+        raise HTTPException(403, "An XOclip operator account is required.")
+    return user_id
+
+
+OperatorId = Annotated[UUID, Depends(operator)]
 Database = Annotated[psycopg.Connection, Depends(database, scope="function")]

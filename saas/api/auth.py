@@ -46,10 +46,10 @@ def current_user(request: Request, credentials: Annotated[HTTPAuthorizationCrede
     if (user.get("role") != "authenticated" or user.get("is_anonymous") is True
             or not isinstance(providers, list) or "google" not in providers):
         raise HTTPException(403, "Sign in with a Google account to use XOclip.")
+    email = user.get("email")
+    verified_email = email.casefold() if isinstance(email, str) and user.get("email_confirmed_at") else None
     allowlist = request.app.state.settings.staging_email_allowlist
-    if allowlist is not None:
-        email = user.get("email")
-        if (not user.get("email_confirmed_at") or not isinstance(email, str)
-                or email.casefold() not in allowlist):
-            raise HTTPException(403, "This Google account has not been invited to XOclip staging.")
+    if allowlist is not None and verified_email not in allowlist:
+        raise HTTPException(403, "This Google account has not been invited to XOclip staging.")
+    request.state.verified_email = verified_email
     return user_id
