@@ -1,4 +1,4 @@
-export type Clip = { id: string; title: string; media: string; duration: string; hook?: string; score?: number; description?: string; hashtags?: string[] };
+export type Clip = { id: string; title: string; media?: string; assets?: { cover: string; video: string; download: string }; duration: string; hook?: string; score?: number; description?: string; hashtags?: string[] };
 
 type ProjectSummary = { id: string; title: string; filename: string; date: string; dateTime: string; sourceCover?: string; sourceDuration?: string; sourceDetails?: string };
 
@@ -47,5 +47,6 @@ export const projects: Project[] = [
 export const statusLabel = { ready: "Ready", processing: "Processing", failed: "Failed" } as const;
 
 export function clipAsset(clip: Clip, extension: "jpg" | "mp4") {
+  if (clip.assets) return extension === "jpg" ? clip.assets.cover : clip.assets.video;
   return `/sample/xoclip-demo-${clip.media}.${extension}`;
 }

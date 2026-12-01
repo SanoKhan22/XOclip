@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import { loadLocalProject } from "./local-project";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 
 function ClipReview({ clips }: { clips: Clip[] }) {
@@ -47,7 +48,7 @@ function ClipReview({ clips }: { clips: Clip[] }) {
   function downloadClip(clip: Clip, inDialog = false) {
     return (
       <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label="Download"
-        href={clipAsset(clip, "mp4")} download={`xoclip-${clip.id}.mp4`}>
+        href={clip.assets?.download ?? clipAsset(clip, "mp4")} download={clip.assets ? true : `xoclip-${clip.id}.mp4`}>
         <Download size={15} aria-hidden="true" />{inDialog && "Download"}
       </a>
     );
@@ -86,6 +87,7 @@ function ClipReview({ clips }: { clips: Clip[] }) {
             </button>
           </div>
         </div>
+        {clips.length === 0 && <p>No finished clips in this video.</p>}
         <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
           {clips.map((clip) => (
             <li key={clip.id}>
@@ -153,11 +155,38 @@ function ClipReview({ clips }: { clips: Clip[] }) {
 }
 
 export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
-  const id = useSearchParams().get("job");
-  const project = reviewProject && reviewProject.id === id ? reviewProject : projects.find((item) => item.id === id);
+  const params = useSearchParams();
+  const id = params.get("job");
+  const localId = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1" ? params.get("localJob") : null;
+  const validLocalId = localId && /^[a-zA-Z0-9_-]+$/.test(localId) ? localId : null;
+  const [localResult, setLocalResult] = useState<{ id: string; project: Project | null }>();
+  useEffect(() => {
+    if (!validLocalId) return;
+    const controller = new AbortController();
+    loadLocalProject(validLocalId, controller.signal).then(
+      (project) => {
+        if (!controller.signal.aborted) setLocalResult({ id: validLocalId, project });
+      },
+      () => {
+        if (!controller.signal.aborted) setLocalResult({ id: validLocalId, project: null });
+      },
+    );
+    return () => controller.abort();
+  }, [validLocalId]);
+
+  const project = localId
+    ? localResult?.id === localId ? localResult.project : null
+    : reviewProject && reviewProject.id === id ? reviewProject : projects.find((item) => item.id === id);
+  const localLink = validLocalId && `http://127.0.0.1:8768/app/videos/${validLocalId}`;
+  if (validLocalId && localResult?.id !== validLocalId) return <p role="status">Loading video…</p>;
+
   return (
     <>
-      <Link className="back-link" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
+      {localLink ? (
+        <a className="back-link" href={localLink}><ArrowLeft size={16} aria-hidden="true" /> Open full dashboard</a>
+      ) : (
+        <Link className="back-link" href="/"><ArrowLeft size={16} aria-hidden="true" /> Back to Projects</Link>
+      )}
       {project ? (
         <>
           <div className={project.status === "ready" ? "source-summary" : "page-heading"}>
@@ -197,7 +226,7 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
           )}
         </>
       ) : (
-        <div className="page-heading"><h1>Project unavailable</h1><p>Choose a project from your workspace.</p></div>
+        <div className="page-heading"><h1>Project unavailable</h1><p>{localLink ? "Open the full dashboard to view this video." : "Choose a project from your workspace."}</p></div>
       )}
     </>
   );
