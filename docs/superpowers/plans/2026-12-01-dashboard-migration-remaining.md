@@ -377,7 +377,7 @@ test("only the intended membership is removed", ...);
 
 Source: `pause`, `pcancel`, `pretry`; payload from `GET /api/overview` (`posts`, `paused`).
 
-### Task 6: Queue panel
+### Task 6: Queue panel — DONE
 
 **Files:**
 - Create: `saas/web/features/queue/post-queue.tsx`
@@ -389,7 +389,7 @@ Source: `pause`, `pcancel`, `pretry`; payload from `GET /api/overview` (`posts`,
 - Produces: `PUT /api/settings` `{paused}`; `POST /api/posts/{id}/cancel`; `POST /api/posts/{id}/retry`.
 
 - [x] **Step 1: Write the failing tests** — row statuses (`posted`, `failed`, `inbox`, `posting`, scheduled time), pause toggles the copy between "Paused. Recording and clipping carry on; nothing is posted." and "Queued clips go out at their scheduled time.", Cancel only on scheduled, Retry only on failed, and the empty state "Nothing queued or posted yet."
-- [ ] **Steps 2–5:** implement, run.
+- [x] **Steps 2–5:** implement, run.
 - [x] **Step 6: Commit.**
 
 ---

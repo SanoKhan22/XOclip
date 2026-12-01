@@ -1,5 +1,6 @@
 "use client";
 
+import { PostQueue, type Post } from "@/features/queue/post-queue";
 import { ArrowRight, Clock, Radio, Scissors, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,8 @@ type Overview = {
     earnings: number;
   }[];
   daily: { day: string; clips: number; posted: number }[];
+  paused?: boolean;
+  posts?: Post[];
 };
 
 type StudioStatus = UploadLimits & {
@@ -44,6 +47,31 @@ export function LocalHome() {
   const [composerAttempt, setComposerAttempt] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ activity: Overview; status: StudioStatus } | null>();
+  const [queueBusy, setQueueBusy] = useState(false);
+
+  async function queueAction(path: string, payload?: object, method: "PUT" | "POST" = "POST") {
+    setQueueBusy(true);
+    try {
+      const response = await fetch(path, {
+        method,
+        headers: payload ? { "Content-Type": "application/json" } : undefined,
+        body: payload ? JSON.stringify(payload) : undefined,
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t change the queue.");
+      }
+      // Reload the whole picture, so the tile counts move with the table.
+      const [activity, status] = await Promise.all([read<Overview>("/api/overview", new AbortController().signal),
+        read<StudioStatus>("/api/status", new AbortController().signal)]);
+      setData({ activity, status });
+    } catch {
+      setAttempt(attempt + 1);
+    } finally {
+      setQueueBusy(false);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([read<Overview>("/api/overview", controller.signal), read<StudioStatus>("/api/status", controller.signal)])
@@ -93,12 +121,17 @@ export function LocalHome() {
           </div>
         </section>
       )}
-      {data && <HomeActivity {...data} />}
+      {data && <HomeActivity {...data} queueBusy={queueBusy} queueAction={queueAction} />}
     </div>
   );
 }
 
-function HomeActivity({ activity, status }: { activity: Overview; status: StudioStatus }) {
+function HomeActivity({ activity, status, queueBusy, queueAction }: {
+  activity: Overview;
+  status: StudioStatus;
+  queueBusy: boolean;
+  queueAction: (path: string, payload?: object, method?: "PUT" | "POST") => Promise<void>;
+}) {
   const { openNew } = useLocalCreators();
   const sum = (key: "clips_today" | "posted_today" | "queued" | "failed" | "views" | "earnings") =>
     activity.creators.reduce((total, creator) => total + creator[key], 0);
@@ -173,10 +206,10 @@ function HomeActivity({ activity, status }: { activity: Overview; status: Studio
           </ul> : <p>No creators yet</p>}
           <Button type="button" variant="quiet" className="px-0" onClick={openNew}>New creator <ArrowRight size={16} aria-hidden="true" /></Button>
         </section>
-        <section className="home-card">
-          <h2>Post queue</h2>
-          <a className={buttonClass("quiet", "px-0")} href={studio}>Manage post queue <ArrowRight size={16} aria-hidden="true" /></a>
-        </section>
+        <PostQueue posts={activity.posts ?? []} paused={Boolean(activity.paused)} busy={queueBusy}
+          onPause={(next) => void queueAction("/api/settings", { paused: next }, "PUT")}
+          onCancel={(id) => void queueAction(`/api/posts/${encodeURIComponent(id)}/cancel`)}
+          onRetry={(id) => void queueAction(`/api/posts/${encodeURIComponent(id)}/retry`)} />
       </div>
     </>
   );
