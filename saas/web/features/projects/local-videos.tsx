@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { LinkComposer, postLocal, SaveVideoActions, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
+import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
 const studio = "http://127.0.0.1:8768/app";
@@ -53,7 +54,7 @@ export function LocalVideos() {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [data, setData] = useState<{ jobs: LocalJob[]; creators: Creator[]; now: number; library: LocalLibrary } | null>();
+  const [data, setData] = useState<{ jobs: LocalJob[]; creators: Creator[]; now: number; library: LocalLibrary; limits: UploadLimits } | null>();
 
   useEffect(() => {
     try {
@@ -75,9 +76,9 @@ export function LocalVideos() {
       if (!response.ok) throw new Error("Unable to load videos");
       return response.json();
     }
-    Promise.all([read<LocalJob[]>("/api/jobs"), read<Creator[]>("/api/creators"), read<LocalLibrary>("/api/library")]).then(
-      ([jobs, creators, library]) => {
-        if (!controller.signal.aborted) setData({ jobs, creators, library, now: Date.now() / 1000 });
+    Promise.all([read<LocalJob[]>("/api/jobs"), read<Creator[]>("/api/creators"), read<LocalLibrary>("/api/library"), read<UploadLimits>("/api/status")]).then(
+      ([jobs, creators, library, limits]) => {
+        if (!controller.signal.aborted) setData({ jobs, creators, library, limits, now: Date.now() / 1000 });
       },
       () => {
         if (!controller.signal.aborted) setData(null);
@@ -151,7 +152,7 @@ export function LocalVideos() {
         <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
         <a className="back-link" href={studio + "/videos"}>Open full library</a>
       </div>
-      {data && <LinkComposer creators={data.creators} onQueued={(job) => {
+      {data && <LinkComposer creators={data.creators} limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
       }} />}
