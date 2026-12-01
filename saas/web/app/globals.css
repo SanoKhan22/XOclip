@@ -459,3 +459,52 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .activity-log li + li { border-top: 1px solid var(--line); }
 .activity-log time { flex: none; width: 118px; color: var(--secondary); white-space: nowrap; }
 @media (max-width: 640px) { .activity-log li { flex-direction: column; gap: 2px; } .activity-log time { width: auto; } }
+
+/* ---------------------------------------------------------------- creator Live
+   Laid out like `drawStream` and `liveHtml`: the player with its details beside it, then one card with the
+   recording counters, the two sparklines, the AI decisions and the transcript. */
+.creator-live { display: grid; gap: 16px; max-width: 1080px; }
+.live-stream { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .live-stream { grid-template-columns: 1fr; } }
+.live-player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #17110e; }
+.live-player iframe { width: 100%; height: 100%; border: 0; display: block; }
+.live-noembed { display: grid; place-items: center; gap: 8px; height: 100%; padding: 20px; text-align: center; color: #f4ece6; }
+.live-noembed b { font-size: 14px; }
+.live-noembed span { font-size: 12px; color: #cabbaf; max-width: 34ch; }
+.live-noembed .back-link { color: #f4ece6; }
+.live-info { display: grid; gap: 6px; align-content: start; }
+.live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.live-info h2 { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.live-switch { display: flex; gap: 4px; margin-left: auto; }
+.live-switch button { padding: 3px 8px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--secondary); }
+.live-switch button[aria-pressed="true"] { border-color: transparent; background: var(--ink); color: #f4ece6; }
+.live-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 10px; margin: 6px 0; }
+.live-stats div { display: grid; gap: 1px; }
+.live-stats dt { order: 2; font-size: 11px; color: var(--secondary); }
+.live-stats dd { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-cta { display: grid; gap: 6px; justify-items: start; margin-top: 4px; }
+.live-cta small { color: var(--secondary); font-size: 12px; }
+.live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; }
+.status-badge.live .live-dot { background: #d4380d; }
+
+.live-card { display: grid; gap: 14px; }
+.live-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.live-card-head h2 { font-size: 17px; font-weight: 700; margin-top: 4px; }
+.live-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-actions button { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+.live-stats-row { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 0; border-block: 1px solid var(--line); }
+.live-stat { display: grid; gap: 2px; min-width: 72px; }
+.live-stat b { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-stat > span { font-size: 11px; color: var(--secondary); }
+.live-interval { display: grid; gap: 2px; font-size: 11px; color: var(--secondary); }
+.live-interval select { padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 13px; color: var(--ink); }
+.live-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.live-meter h3 { font-size: 12px; font-weight: 600; color: var(--secondary); margin-bottom: 6px; }
+.live-spark { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 1px; height: 54px; padding: 4px; border-radius: 8px; background: var(--surface); }
+.live-spark i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--orange); }
+.live-spark.chat i { background: #7c5cff; }
+.live-verdicts { display: grid; gap: 3px; font-size: 12px; }
+.live-verdicts li { padding: 3px 0; border-top: 1px solid var(--line); }
+.live-verdicts li:first-child { border-top: 0; }
+.live-said { display: grid; gap: 3px; font-size: 13px; }
+.live-said p { margin: 0; }

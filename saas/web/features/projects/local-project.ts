@@ -40,6 +40,9 @@ export type LocalJob = {
   created?: number;
   uploader?: string;
   took?: number;
+  kind?: string;
+  error?: string;
+  stage_note?: string;
   clips: LocalClip[];
 };
 

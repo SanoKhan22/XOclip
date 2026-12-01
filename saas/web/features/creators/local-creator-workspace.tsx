@@ -9,10 +9,11 @@ import { LinkComposer } from "@/features/projects/local-library";
 import type { UploadLimits } from "@/features/projects/local-upload";
 import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
+import { CreatorLive } from "./local-creator-live";
 import { CreatorActivity, CreatorSetup } from "./local-creator-setup";
 import { CreatorAvatar, creatorStatus, useLocalCreators } from "./local-creators";
 
-const tabs = [["clips", "Clips"], ["setup", "Setup"], ["activity", "Activity"]] as const;
+const tabs = [["clips", "Clips"], ["setup", "Setup"], ["activity", "Activity"], ["live", "Live"]] as const;
 const sorts = [["new", "Newest first"], ["old", "Oldest first"], ["clips", "Most clips"], ["longest", "Longest"], ["title", "Title A–Z"]] as const;
 type Sort = typeof sorts[number][0];
 const defaultFilters = { age: "", clips: "", state: "" };
@@ -54,6 +55,7 @@ export function LocalCreatorWorkspace() {
   const [preferences, setPreferences] = useState(defaults);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
   const preferenceKey = id ? `xoclip.creatorClips.${id}` : "";
+  const [liveJob, setLiveJob] = useState<LocalJob>();
 
   useEffect(() => {
     if (!creator) return;
@@ -85,6 +87,26 @@ export function LocalCreatorWorkspace() {
       }
     } catch { /* Use the default view if storage is unavailable. */ }
   }, [preferenceKey]);
+
+  // A running recording is published on the creator as `live_job`. Keeping the job fresh is what makes the
+  // meters, AI decisions and transcript move, so it polls only while a recording is actually running.
+  const liveId = creator?.live_job ?? undefined;
+  useEffect(() => {
+    if (!liveId) { setLiveJob(undefined); return; }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      if (!document.hidden) {
+        try {
+          const response = await fetch(`/api/jobs/${encodeURIComponent(liveId!)}`, { cache: "no-store", signal: controller.signal });
+          if (response.ok && !controller.signal.aborted) setLiveJob(await response.json());
+        } catch { /* Keep showing the last state; the recording may just have ended. */ }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(read, 2500);
+    }
+    void read();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [liveId]);
 
   const hasActiveJobs = videos?.some(isMaking) ?? false;
   useEffect(() => {
@@ -130,8 +152,9 @@ export function LocalCreatorWorkspace() {
       <nav className="creator-workspace-tabs" aria-label="Creator sections">
         {tabs.map(([tab, title]) => {
           const total = tab === "clips" ? count : tab === "activity" ? activity : 0;
+          const live = tab === "live" && creator.live_job;
           return <a key={tab} href={`/creators/?id=${encodeURIComponent(creator.id)}&tab=${tab}`}
-            aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}</a>;
+            aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
         })}
       </nav>
       {section === "clips" ? (
@@ -142,6 +165,9 @@ export function LocalCreatorWorkspace() {
         <CreatorSetup creator={creator} styles={limits?.styles ?? {}} layouts={limits?.layouts ?? {}}
           onSaved={() => { reload(); setAttempt(attempt + 1); }}
           onDeleted={() => { reload(); window.location.assign("/"); }} />
+      ) : section === "live" ? (
+        <CreatorLive creator={creator} job={liveJob}
+          onJob={(next) => { setLiveJob(next); reload(); }} />
       ) : (
         <CreatorActivity creator={creator} />
       )}

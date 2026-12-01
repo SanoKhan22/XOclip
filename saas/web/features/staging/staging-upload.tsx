@@ -3,7 +3,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { type Clip, type Job, type Links, type RecentJob, type Upload, request, sendParts } from "./staging-client";
+import { StagingError, type Clip, type Job, type Links, type RecentJob, type Upload, request, sendParts } from "./staging-client";
 
 type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
@@ -24,6 +24,8 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // True when this build is served without the hosted API, which is the case on the local review port.
+  const [hostedOnly, setHostedOnly] = useState(false);
   const [pollRetry, setPollRetry] = useState(0);
   const draft = useRef<{ id: string; key: string } | null>(null);
   const user = session?.user.id;
@@ -56,7 +58,11 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
         history.replaceState(null, "", "/staging/");
       }
     }).catch((failure) => {
-      if (!controller.signal.aborted) setError(text(failure));
+      if (controller.signal.aborted) return;
+      // The staging page only works where the hosted API is served: sign-in, R2 uploads and Modal rendering.
+      // On a local build there is no /staging/config at all, so say so plainly instead of showing "failed (404)".
+      if (failure instanceof StagingError && failure.status === 404) { setHostedOnly(true); return; }
+      setError(text(failure));
     });
     return () => { controller.abort(); dispose(); };
   }, []);
@@ -211,8 +217,20 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
         <h1 className="text-3xl font-semibold">Make clips from a video</h1>
         <p className="text-sm">Upload an MP4 you have permission to use. Its clips will be generated in the cloud.</p>
       </header>
-      {!session && <Button onClick={() => void signIn()} disabled={!auth}>Sign in with Google</Button>}
-      {session && (
+      {hostedOnly ? (
+        <div className="grid gap-3 rounded-xl border p-5">
+          <p className="font-medium">This page runs on the cloud staging site only.</p>
+          <p className="text-sm">
+            Signing in, private R2 uploads and Modal clip generation need the hosted API, which this local build does
+            not serve. The rest of this dashboard works locally; open the cloud staging site to test hosted clips.
+          </p>
+          <p className="text-sm">
+            Local dashboard: <a className="underline" href="http://127.0.0.1:8769/">127.0.0.1:8769</a> ·
+            Cloud staging: <span className="break-all">sanokhan22--xoclip-staging.us-east.modal.run/staging/</span>
+          </p>
+        </div>
+      ) : !session && <Button onClick={() => void signIn()} disabled={!auth}>Sign in with Google</Button>}
+      {session && !hostedOnly && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">{session.user.email}</p>
@@ -258,7 +276,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
         </section>
       )}
       {error && <p role="alert" className="rounded-lg border p-3">{error}</p>}
-      {session && job && (
+      {session && job && !hostedOnly && (
         <section className="space-y-3 rounded-xl border p-5" aria-label="Clip job">
           <h2 className="text-xl font-semibold">Clip job</h2>
           <p role="status">{job.stage || job.status}{active ? ` · ${Math.round(job.progress * 100)}%` : ""}</p>
