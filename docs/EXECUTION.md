@@ -99,7 +99,7 @@ Start with one working vertical slice. Keep proposed entry points under the dire
 - [x] Add a PostgreSQL migration for personal workspaces and membership in `saas/data/migrations/`. Test a clean database and an upgrade alongside existing data.
 - [x] Add the hosted FastAPI entry point in `saas/api/`. Verify bearer tokens with the configured Supabase project and derive identity from the verified user. Provide a user lookup, idempotent personal workspace creation, and membership-scoped workspace lookup.
 - [x] Test invalid and expired bearer tokens, authentication service failure, simultaneous workspace creation, and cross-workspace reads against PostgreSQL with a Supabase HTTP fixture.
-- [ ] In staging, configure Supabase Google OAuth and verify a real Google sign-in and bearer request. The staging settings and browser sign-in flow are pending. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+- [x] Configure Supabase Google OAuth and verify a real Google sign-in and bearer request in staging. [Staging record](PROGRESS.md#hosted-staging)
 
 Run `python -m pip install -r saas/api/requirements.txt` in the hosted API environment. Set `XOCLIP_HOSTED_DATABASE_URL`, `XOCLIP_SUPABASE_URL`, and `XOCLIP_SUPABASE_PUBLISHABLE_KEY` through environment settings. Apply [the migration](../saas/data/migrations/0001_identity.sql) once with `psql -X -v ON_ERROR_STOP=1 -1` using the migration role. Give the API role schema `USAGE` and table `SELECT` and `INSERT` on the two hosted tables. Keep the schema out of Supabase's exposed Data API schemas. Start with `python -m uvicorn saas.api.app:create_app --factory`.
 
@@ -110,7 +110,8 @@ The [hosted CI job](../.github/workflows/ci.yml) runs `python tests/test_hosted_
 - [x] Add PostgreSQL upload session records and workspace-scoped endpoints to create a session, inspect received parts, sign individual parts, and finalize.
 - [x] Use private R2 multipart storage. Bind each URL to the generated key, upload ID, part number and expected size. Verify committed object ownership, exact byte count, video and audio streams before a source is ready.
 - [x] Test resuming with received parts, repeated finalization, recovery after completion, expiry, oversized or unapproved media, and cross-workspace access. Include the checks in the hosted CI job.
-- [ ] Verify a browser upload and retry against the staging R2 bucket after its endpoint, scoped credentials, CORS policy, and upload screen are configured.
+- [x] Verify a browser upload against the staging R2 bucket using its scoped credentials and CORS policy. [Staging record](PROGRESS.md#hosted-staging)
+- [ ] Verify an interrupted upload and part retry against staging R2 in a real browser. The existing browser fixture covers the retry interaction.
 
 Apply [the upload migration](../saas/data/migrations/0002_upload_sessions.sql) with the migration role. Grant the API role `SELECT` and `INSERT` on `xoclip.upload_sessions` and `UPDATE` on `status` and `object_etag`. Install FFmpeg so the hosted API can use `ffprobe` for stream inspection. Reverting API code leaves existing sessions and the migration in place.
 
