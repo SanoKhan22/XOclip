@@ -15,6 +15,7 @@ class Settings:
     operator_emails: frozenset[str] | None = field(default=None, repr=False)
     max_daily_jobs_per_workspace: int | None = None
     job_quota_exempt_email: str | None = field(default=None, repr=False)
+    max_daily_source_seconds: int | None = None
 
     def __post_init__(self):
         url = urlsplit(self.supabase_url)
@@ -27,6 +28,8 @@ class Settings:
             raise ValueError("XOCLIP_HOSTED_MAX_ACTIVE_JOBS must be positive.")
         if self.max_daily_jobs_per_workspace is not None and self.max_daily_jobs_per_workspace < 1:
             raise ValueError("XOCLIP_HOSTED_MAX_DAILY_JOBS must be positive.")
+        if self.max_daily_source_seconds is not None and self.max_daily_source_seconds < 1:
+            raise ValueError("XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS must be positive.")
         if self.job_quota_exempt_email is not None and self.job_quota_exempt_email not in (self.operator_emails or ()):
             raise ValueError("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL must belong to a configured operator.")
 
@@ -38,6 +41,7 @@ class Settings:
                 return frozenset(email.strip().casefold() for email in value.split(",") if email.strip())
             return None
         daily = os.environ.get("XOCLIP_HOSTED_MAX_DAILY_JOBS")
+        daily_source = os.environ.get("XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS")
         return cls(
             database_url=os.environ["XOCLIP_HOSTED_DATABASE_URL"],
             supabase_url=os.environ["XOCLIP_SUPABASE_URL"],
@@ -47,4 +51,5 @@ class Settings:
             operator_emails=emails("XOCLIP_HOSTED_OPERATOR_EMAILS"),
             max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
             job_quota_exempt_email=os.environ.get("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL", "").strip().casefold() or None,
+            max_daily_source_seconds=int(daily_source) if daily_source is not None else None,
         )

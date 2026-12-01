@@ -1,6 +1,7 @@
 """FastAPI entry point for the hosted XOclip application."""
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Callable, Literal
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from saas.data import workspaces
+from saas.data import jobs, workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
@@ -33,6 +34,13 @@ class Account(BaseModel):
 
 class PersonalWorkspace(Workspace):
     job_quota_exempt: bool = False
+
+
+class ProcessingUsage(BaseModel):
+    used_seconds: int
+    limit_seconds: int | None
+    remaining_seconds: int | None
+    resets_at: datetime
 
 
 def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTransport | None = None,
@@ -71,6 +79,14 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     @app.get("/v1/me", response_model=Account)
     def account(user_id: UserId, conn: Database):
         return {"id": user_id, "workspaces": workspaces.list_for_user(conn, user_id)}
+
+    @app.get("/v1/me/processing-usage", response_model=ProcessingUsage)
+    def processing_usage(request: Request, response: Response, user_id: UserId, conn: Database):
+        response.headers["Cache-Control"] = "no-store"
+        usage = jobs.source_usage(conn, user_id)
+        limit = None if has_job_quota_exemption(request) else settings.max_daily_source_seconds
+        used = usage["used_seconds"]
+        return {**usage, "limit_seconds": limit, "remaining_seconds": max(0, limit - used) if limit is not None else None}
 
     @app.post("/v1/workspaces/personal", response_model=PersonalWorkspace, response_model_exclude_defaults=True)
     def personal_workspace(request: Request, response: Response, user_id: UserId, conn: Database):

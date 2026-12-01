@@ -20,8 +20,9 @@ def for_member(conn, workspace_id, upload_id, user_id, *, lock=False):
     return conn.execute(query, (workspace_id, upload_id, user_id)).fetchone()
 
 
-def finish(conn, upload_id, status, etag=None):
+def finish(conn, upload_id, status, etag=None, source_seconds=None):
     return conn.execute(
-        "UPDATE xoclip.upload_sessions SET status = %s, object_etag = %s WHERE id = %s RETURNING *",
-        (status, etag, upload_id),
+        """UPDATE xoclip.upload_sessions SET status = %s, object_etag = %s, source_seconds = %s
+        WHERE id = %s RETURNING *""",
+        (status, etag, source_seconds, upload_id),
     ).fetchone()

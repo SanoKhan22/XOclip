@@ -1,7 +1,8 @@
 """Admit an authenticated workspace's ready uploads into the durable job queue."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from math import ceil
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -85,9 +86,23 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
     settings = request.app.state.settings
     if settings.operator_emails is not None and ops.admission(conn, lock=True)["paused"]:
         raise HTTPException(503, "New clip jobs are temporarily paused. Your upload is saved.")
-    if not jobs.ready_source(conn, workspace_id, body.source_id):
+    source = jobs.ready_source(conn, workspace_id, body.source_id)
+    if source is None:
         raise HTTPException(409, "Choose a ready upload in this workspace.")
+    source_seconds = source["source_seconds"]
     if not has_job_quota_exemption(request):
+        source_limit = settings.max_daily_source_seconds
+        if source_limit is not None:
+            if source_seconds is None:
+                raise HTTPException(409, "Verify the length of this upload before making clips.")
+            if source_seconds > source_limit:
+                raise HTTPException(422, "This video exceeds your daily processing allowance. Trim it and try again.")
+            jobs.lock_account_usage(conn, user_id)
+            usage = jobs.source_usage(conn, user_id)
+            if usage["used_seconds"] + source_seconds > source_limit:
+                retry_after = max(1, ceil((usage["resets_at"] - datetime.now(timezone.utc)).total_seconds()))
+                raise HTTPException(429, "This video exceeds your remaining processing time. Use a shorter video or try again after midnight UTC.",
+                                    headers={"Retry-After": str(retry_after)})
         if settings.max_daily_jobs_per_workspace is not None:
             daily = jobs.daily_admissions(conn, workspace_id)
             if daily["used"] >= settings.max_daily_jobs_per_workspace:
@@ -96,9 +111,10 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
             raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
 
-    job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key)
+    job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key, source_seconds)
     dispatch = request.app.state.job_dispatch
-    background.add_task(emit, "job.admitted", job_id=job["id"], attempt_id=job["attempt_id"], component="api")
+    background.add_task(emit, "job.admitted", job_id=job["id"], attempt_id=job["attempt_id"], component="api",
+                        source_seconds=source_seconds)
     if dispatch is not None:
         # The function-scoped transaction commits before the response's background tasks run.
         background.add_task(_notify, dispatch, job["id"], job["attempt_id"])

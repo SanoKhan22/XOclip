@@ -4,6 +4,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime
 from uuid import uuid4
 
 import httpx
@@ -40,14 +41,15 @@ def main():
             ).fetchone()))
         raise TimeoutError("simulated dispatch timeout")
 
-    def upload(workspace, owner, status="ready"):
+    def upload(workspace, owner, status="ready", *, seconds=None):
         source = uuid4()
         with psycopg.connect(settings.database_url) as conn:
             conn.execute(
                 """INSERT INTO xoclip.upload_sessions
-                (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag)
-                VALUES (%s, %s, %s, 'test.mp4', 100, %s, 'test', %s, %s)""",
-                (source, workspace, owner, str(source), status, '"verified"' if status == "ready" else None),
+                (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag,
+                 source_seconds)
+                VALUES (%s, %s, %s, 'test.mp4', 100, %s, 'test', %s, %s, %s)""",
+                (source, workspace, owner, str(source), status, '"verified"' if status == "ready" else None, seconds),
             )
         return str(source)
 
@@ -177,8 +179,9 @@ def main():
 
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
-            """INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, status, created_at)
-            VALUES (%s, %s, %s, %s, 'done', date_trunc('day', now(), 'UTC') - interval '1 second')""",
+            """INSERT INTO xoclip.jobs
+            (workspace_id, source_id, created_by, idempotency_key, status, created_at, source_seconds)
+            VALUES (%s, %s, %s, %s, 'done', date_trunc('day', now(), 'UTC') - interval '1 second', 1200)""",
             (other_workspace, other_source, second, uuid4()),
         )
     quota = replace(settings, max_daily_jobs_per_workspace=2)
@@ -229,6 +232,48 @@ def main():
             assert client.put("/v1/ops/admission", json={"paused": False}).status_code == 200
         print("PASS only the configured verified operator bypasses both job quotas and still respects pause")
 
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("INSERT INTO xoclip.workspace_members VALUES (%s, %s, 'member')", (workspace, second))
+    long = upload(workspace, first, seconds=7200)
+    twelve = upload(workspace, first, seconds=720)
+    nine = upload(other_workspace, second, seconds=540)
+    eight = upload(other_workspace, second, seconds=480)
+    usage_path = "/v1/me/processing-usage"
+    duration_quota = replace(exempt, max_daily_jobs_per_workspace=None, max_active_jobs_per_workspace=10,
+                             max_daily_source_seconds=1200)
+    with TestClient(create_app(duration_quota, **settings_args)) as client:
+        client.headers["Authorization"] = "Bearer second"
+
+        def reserve(path, item, key):
+            return client.post(path, headers={"Idempotency-Key": str(key)},
+                               json={"source_id": item, "source_seconds": 1})
+
+        response = client.get(usage_path)
+        assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+        assert client.get(usage_path, headers={"Authorization": ""}).status_code == 401
+        assert response.json()["used_seconds"] == 0 and response.json()["remaining_seconds"] == 1200
+        assert datetime.fromisoformat(response.json()["resets_at"]).strftime("%H:%M:%S%z") == "00:00:00+0000"
+        assert reserve(prefix, long, uuid4()).status_code == 422
+        assert reserve(prefix, source, uuid4()).status_code == 409
+        pair = [(prefix, twelve, uuid4()), (foreign_prefix, nine, uuid4())]
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            results = list(threads.map(lambda args: reserve(*args), pair))
+        assert sorted(result.status_code for result in results) == [202, 429], [r.text for r in results]
+        (path, item, key), accepted = next((args, result) for args, result in zip(pair, results)
+                                          if result.status_code == 202)
+        used = 720 if item == twelve else 540
+        assert reserve(path, item, key).json()["id"] == accepted.json()["id"]
+        assert client.get(usage_path).json()["used_seconds"] == used
+        assert reserve(foreign_prefix, eight, uuid4()).status_code == 202
+        assert client.get(usage_path).json()["remaining_seconds"] == 1200 - used - 480
+        assert reserve(foreign_prefix, eight, uuid4()).status_code == 429
+        assert client.post(f"{path}/{accepted.json()['id']}/cancel").status_code == 200
+        assert client.get(usage_path).json()["used_seconds"] == used + 480
+        client.headers["Authorization"] = "Bearer first"
+        assert reserve(prefix, long, uuid4()).status_code == 202
+        owner_usage = client.get(usage_path).json()
+        assert owner_usage["used_seconds"] == 7200 and owner_usage["limit_seconds"] is None
+        print("PASS verified seconds are reserved once across workspaces, reset at UTC midnight, and keep the admin exemption")
 
 
 

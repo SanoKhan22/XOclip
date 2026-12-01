@@ -72,7 +72,7 @@ The pilot accepts MP4 files up to 512 MiB with video and audio streams. It uses 
 | `POST /` | Create an upload from `filename` and byte `size`. Return its ID, deadline, and part size. |
 | `GET /{upload_id}` | Return status and the part numbers received at the expected size. Use this to resume. |
 | `POST /{upload_id}/parts/{number}` | Return a signed PUT URL with the expected byte length and lifetime. Part numbers start at 1. |
-| `POST /{upload_id}/finalize` | Verify exact part and object sizes, object ownership, and MP4 streams. Return the same ready source ID on retry. |
+| `POST /{upload_id}/finalize` | Verify exact part and object sizes, object ownership, MP4 streams and playable duration. Return the same ready source ID on retry. |
 
 Migration `0002_upload_sessions.sql` stores the R2 key, multipart ID, expected size, deadline, and final ETag in the private `xoclip.upload_sessions` table. The ready upload ID is the source reference for job admission. The API derives storage identifiers and parts from its database and R2, so the client submits bytes and uses XOclip IDs to request changes.
 
@@ -86,8 +86,13 @@ The API admits only ready sources in the authenticated workspace. It commits the
 | `GET /v1/workspaces/{workspace_id}/jobs` | Return up to 10 recent jobs, newest first, with source filenames and job status. Require workspace membership and prevent caching. |
 | `GET /v1/workspaces/{workspace_id}/jobs/{job_id}` | Return the job ID, source ID, timestamp, status, stage, progress from 0 to 1, and cancellation flag. |
 | `POST /v1/workspaces/{workspace_id}/jobs/{job_id}/cancel` | Cancel a queued job and free its active slot. For a running job, record the request and keep it active until the worker stops. |
+| `GET /v1/me/processing-usage` | Return source seconds used and remaining today, the daily limit, and the next reset for the signed-in account. Unlimited accounts receive a null limit and remaining balance. |
 
-Staging starts with a configurable limit of three new jobs per workspace per UTC day. Count accepted jobs using their creation timestamps. A completed, failed or cancelled job still counts. An idempotent replay or recovery attempt uses its existing job and does not consume another daily slot. New submissions over the limit get HTTP 429 and a Retry-After header for the next UTC day. A job-count limit bounds admissions. Track provider spend separately before inviting the pilot cohort. One explicitly configured operator with a verified email bypasses the daily and active-job limits. The global pause, upload validation, worker capacity, and provider limits still apply.
+Give pilot accounts 20 minutes of recorded source video each UTC day, shared across every workspace they use. Measure the stored MP4 on the server, round partial seconds up, and reserve the verified seconds when admitting the job. Show used and remaining time in the upload form. A single video must fit within the account's remaining time. For the pilot, accepted jobs keep their reservation through failure or cancellation. A submission replay or worker recovery reuses the same reservation. Earlier jobs without a recorded duration remain readable. Verify older ready uploads before admitting new quota-limited jobs from them.
+
+Staging also limits each workspace to three new jobs per UTC day and one active job. Count accepted jobs by creation timestamp. A daily allowance rejection returns HTTP 429 with Retry-After. The configured operator with a verified email bypasses the daily job, active job and source time limits. Global pause, upload validation, worker capacity and provider limits still apply. Track provider spend before expanding the pilot.
+
+Hosted live clipping requires its own allowance of 10 minutes per account per UTC day before it is enabled. Record live usage separately and enforce the deadline from the hosted worker across reconnects and restarts. Apply the same verified operator exemption. The current live recording workflow runs in local Studio.
 
 Queued attempts survive dispatch timeouts. The worker claims an attempt using a 120-second PostgreSQL lease, renewed every 30 seconds. Progress and completion require the current lease token. The dispatcher can replace expired attempts up to three total attempts, or cancel the job if cancellation was requested. The replacement restarts from the verified source. Checkpoint summaries retain stage, progress, and counts without storing transcript text. Charging credits remains a separate billing step.
 

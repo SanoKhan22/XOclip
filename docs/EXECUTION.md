@@ -243,6 +243,11 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 - [ ] **2.1 Private pilot cohort.** Invite 5–10 creators, cap usage and spend, and record consent before saving any clip samples for review. Test invite admission and pausing.
   - [x] Add a UTC daily job limit with idempotent replay and concurrent admission checks. Use 3 as the starting staging value. [Pilot usage checks](HOSTED-STAGING.md#pilot-usage-limit)
   - [x] Add an exemption from both pilot job quotas for the single verified operator designated by the owner. Verify API admission and the hosted form.
+  - [ ] Enforce 1,200 verified source seconds per account per UTC day. Store the duration at upload verification, reserve it with job admission, and expose used and remaining time to the signed-in creator.
+    - [x] Verify forged or missing duration, concurrent submissions across workspaces, replay, UTC reset, cancellation accounting, and the admin exemption.
+    - [x] Verify the hosted dashboard shows the allowance and refreshes it after admission.
+    - [ ] Apply the migration and verify in hosted staging before expanding invites.
+  - [ ] Gate hosted live clipping on a separate 600-second daily allowance per verified account. Persist the reservation, stop ingestion at the funded deadline, and verify that reconnects, simultaneous sessions and worker restarts cannot extend it. Local Studio has a separate Live workflow.
   - [x] Verify configured limits against staging with a synthetic workspace. [Pilot usage checks](HOSTED-STAGING.md#pilot-usage-limit)
   - [ ] Set and verify a provider spending guard before expanding invites.
 - [ ] **2.2 Measure creator outcomes.** Review first-playable time, jobs that finish, clips downloaded or kept, missed moments, repeat submissions, and compute cost. Report sample size and group by source length. Use feedback to order improvements.

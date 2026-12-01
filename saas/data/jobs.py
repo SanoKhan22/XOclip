@@ -5,6 +5,9 @@ def lock_admission(conn, workspace_id):
     # Serialize quota checks and new admissions within each workspace.
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (str(workspace_id),))
 
+def lock_account_usage(conn, user_id):
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 1))", (str(user_id),))
+
 
 def by_key(conn, workspace_id, idempotency_key):
     return conn.execute(
@@ -15,9 +18,9 @@ def by_key(conn, workspace_id, idempotency_key):
 
 def ready_source(conn, workspace_id, source_id):
     return conn.execute(
-        "SELECT 1 FROM xoclip.upload_sessions WHERE workspace_id = %s AND id = %s AND status = 'ready'",
+        "SELECT source_seconds FROM xoclip.upload_sessions WHERE workspace_id = %s AND id = %s AND status = 'ready'",
         (workspace_id, source_id),
-    ).fetchone() is not None
+    ).fetchone()
 
 
 def active_count(conn, workspace_id):
@@ -40,17 +43,30 @@ def daily_admissions(conn, workspace_id):
     ).fetchone()
 
 
-def create(conn, workspace_id, source_id, user_id, idempotency_key):
+def source_usage(conn, user_id):
+    return conn.execute(
+        """WITH day AS (SELECT date_trunc('day', now(), 'UTC') AS starts_at)
+        SELECT COALESCE((SELECT sum(source_seconds) FROM xoclip.jobs
+                         WHERE created_by = %s AND source_seconds IS NOT NULL
+                           AND created_at >= day.starts_at
+                           AND created_at < day.starts_at + interval '24 hours'), 0) AS used_seconds,
+               day.starts_at + interval '24 hours' AS resets_at
+        FROM day""",
+        (user_id,),
+    ).fetchone()
+
+
+def create(conn, workspace_id, source_id, user_id, idempotency_key, source_seconds=None):
     return conn.execute(
         """WITH new_job AS (
-            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key)
-            VALUES (%s, %s, %s, %s) RETURNING *
+            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, source_seconds)
+            VALUES (%s, %s, %s, %s, %s) RETURNING *
         ), first_attempt AS (
             INSERT INTO xoclip.job_attempts (job_id, attempt_no)
             SELECT id, 1 FROM new_job RETURNING id
         )
         SELECT new_job.*, first_attempt.id AS attempt_id FROM new_job CROSS JOIN first_attempt""",
-        (workspace_id, source_id, user_id, idempotency_key),
+        (workspace_id, source_id, user_id, idempotency_key, source_seconds),
     ).fetchone()
 
 

@@ -80,14 +80,15 @@ jobs:
           leases=saas/data/migrations/0004_worker_leases.sql
           artifacts=saas/data/migrations/0005_clip_artifacts.sql
           admission=saas/data/migrations/0006_hosted_admission.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission"; do
+          source_usage=saas/data/migrations/0007_source_usage.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
             -c "CREATE ROLE xoclip_api_test LOGIN PASSWORD 'local_ci_only';
                 GRANT USAGE ON SCHEMA xoclip TO xoclip_api_test;
                 GRANT SELECT, INSERT ON xoclip.workspaces, xoclip.workspace_members, xoclip.upload_sessions TO xoclip_api_test;
-                GRANT UPDATE (status, object_etag) ON xoclip.upload_sessions TO xoclip_api_test;
+                GRANT UPDATE (status, object_etag, source_seconds) ON xoclip.upload_sessions TO xoclip_api_test;
                 GRANT SELECT, INSERT ON xoclip.jobs, xoclip.job_attempts TO xoclip_api_test;
                 GRANT UPDATE (status, stage, cancel_requested_at, progress) ON xoclip.jobs TO xoclip_api_test;
                 GRANT UPDATE (status, lease_token, lease_expires_at, checkpoint) ON xoclip.job_attempts TO xoclip_api_test;
@@ -116,6 +117,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$leases"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$artifacts"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$admission"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$source_usage"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.workspaces')" = 1

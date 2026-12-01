@@ -98,13 +98,13 @@ class R2Store:
         self._call("complete_multipart_upload", key, UploadId=multipart_id, IfNoneMatch="*",
                    MultipartUpload={"Parts": completed})
 
-    def valid_video(self, key, etag):
+    def video_seconds(self, key, etag):
         result = self._call("get_object", key, Range="bytes=0-63", IfMatch=etag)
         try:
             with closing(result["Body"]) as body:
                 header = body.read()
             if not has_mp4_header(header):
-                return False
+                return None
             return probe_mp4(self._sign("get_object", key, 60, IfMatch=etag), etag=etag)
         except (BotoCoreError, ProbeUnavailable):
             raise StorageUnavailable from None

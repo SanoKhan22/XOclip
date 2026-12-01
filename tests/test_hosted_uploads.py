@@ -56,9 +56,9 @@ class StorageFixture:
         if self.fail_after_completion:
             raise StorageUnavailable
 
-    def valid_video(self, key, etag):
+    def video_seconds(self, key, etag):
         assert self.objects[key]["etag"] == etag
-        return self.objects[key]["valid"]
+        return 360 if self.objects[key]["valid"] else None
 
     def delete(self, key):
         del self.objects[key]
@@ -112,7 +112,8 @@ def verify_storage_adapter():
         subprocess.run([*ffmpeg, "-t", "1", "-c:a", "aac", str(audio)], check=True, timeout=15)
         with visual.open("rb") as handle:
             assert has_mp4_header(handle.read(64))
-        assert probe_mp4(visual) and not probe_mp4(audio) and not has_mp4_header(b"not a video")
+        assert probe_mp4(visual) == 1 and type(probe_mp4(visual)) is int
+        assert not probe_mp4(audio) and not has_mp4_header(b"not a video")
     print("PASS FFprobe distinguishes an MP4 video with audio from audio-only content")
 
 
@@ -155,6 +156,7 @@ def main():
         with ThreadPoolExecutor(max_workers=2) as threads:
             ready, retry = threads.map(lambda _: client.post(url + "/finalize"), range(2))
         assert ready.status_code == 200 and ready.json()["status"] == "ready", ready.text
+        assert ready.json()["source_seconds"] == 360
         assert retry.json() == client.post(url + "/finalize").json() == ready.json() and storage.completions == 1
         assert client.post(url + "/parts/2").status_code == 409
         for suffix, call in (("", client.get), ("/parts/1", client.post), ("/finalize", client.post)):

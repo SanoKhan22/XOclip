@@ -32,6 +32,7 @@ class UploadSession(BaseModel):
     status: Literal["pending", "ready", "rejected", "expired"]
     expires_at: datetime
     uploaded_parts: list[int]
+    source_seconds: int | None = None
 
 
 class PartURL(BaseModel):
@@ -66,7 +67,8 @@ def _view(row, received=()):
     if status == "pending" and _remaining(row) <= 0:
         status = "expired"
     return {"id": row["id"], "filename": row["filename"], "size": row["size_bytes"], "part_size": PART_SIZE,
-            "status": status, "expires_at": row["expires_at"], "uploaded_parts": sorted(received)}
+            "status": status, "expires_at": row["expires_at"], "uploaded_parts": sorted(received),
+            "source_seconds": row["source_seconds"]}
 
 
 def _require_pending(row):
@@ -123,7 +125,13 @@ def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Respons
 def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database, store: Storage):
     row = _session(conn, workspace_id, upload_id, user_id, lock=True)
     if row["status"] == "ready":
-        return _view(row)
+        if row["source_seconds"] is not None:
+            return _view(row)
+        # Older ready uploads have a verified object but lack a measured duration.
+        source_seconds = store.video_seconds(row["object_key"], row["object_etag"])
+        if source_seconds is None:
+            raise HTTPException(422, "Could not verify the length of this video. Upload a new copy.")
+        return _view(uploads.finish(conn, upload_id, "ready", row["object_etag"], source_seconds))
     if row["status"] == "rejected":
         raise HTTPException(422, "The uploaded file was rejected.")
     _require_pending(row)
@@ -143,8 +151,10 @@ def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Databas
 
     if obj["upload_id"] != str(upload_id):
         raise HTTPException(409, "The stored object does not match this upload.")
-    if obj["size"] != row["size_bytes"] or not store.valid_video(key, obj["etag"]):
+    source_seconds = store.video_seconds(key, obj["etag"]) if obj["size"] == row["size_bytes"] else None
+    if source_seconds is None:
         store.delete(key)
         uploads.finish(conn, upload_id, "rejected")
-        return JSONResponse({"detail": "Upload an MP4 video with audio at the declared size."}, status_code=422)
-    return _view(uploads.finish(conn, upload_id, "ready", obj["etag"]))
+        return JSONResponse({"detail": "Upload an MP4 with audio and a readable video length at the declared size."},
+                            status_code=422)
+    return _view(uploads.finish(conn, upload_id, "ready", obj["etag"], source_seconds))
