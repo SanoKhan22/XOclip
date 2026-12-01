@@ -16,8 +16,8 @@ test("Home shows saved activity and opens the working dashboard links", async ({
   await expect(page.getByRole("link", { name: "Make clips" })).toHaveAttribute("href", "/videos/");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/settings(?:\/.*)?$/);
-  await expect(page.getByText("Connected apps", { exact: true }).first()).toBeVisible();
+  await expect(page).toHaveURL(/:8769\/settings\/$/);
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
 });
 
 test("Home can retry a failed activity request", async ({ page }) => {

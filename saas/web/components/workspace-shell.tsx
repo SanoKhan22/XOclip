@@ -9,7 +9,7 @@ import { buttonClass } from "@/components/ui/button";
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
-  const studio = "http://127.0.0.1:8768/app";
+  const settings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
     <div className={local ? "workspace workspace-local" : "workspace"}>
@@ -27,7 +27,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
             </nav>
-            <a className="rail-link local-settings" href={studio + "/settings"}><Settings size={16} aria-hidden="true" /> Settings</a>
+            <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
           </>
         ) : (
           <>
@@ -41,7 +41,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 
       <div className="workspace-body">
         <header className="topbar">
-          <span className="topbar-label">{local && pathname === "/" ? "Home" : local && pathname.replace(/\/$/, "") === "/videos" ? "All videos" : "Creator workspace"}</span>
+          <span className="topbar-label">{local && pathname === "/" ? "Home" : local && pathname.replace(/\/$/, "") === "/videos" ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
           {!local && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}

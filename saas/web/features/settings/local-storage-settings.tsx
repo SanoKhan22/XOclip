@@ -1,0 +1,181 @@
+"use client";
+
+import { Folder, Lock, Plug, User, Zap } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+
+const builtIn = "http://127.0.0.1:8768/app/settings";
+
+type StorageInfo = {
+  path: string;
+  drive: string;
+  free_gb: number;
+  total_gb: number;
+  used_gb: number;
+  min_free_gb: number;
+  full: boolean;
+  fixed: boolean;
+  pending: string;
+  local: boolean;
+};
+
+type Status = { accounts: boolean; user?: { is_admin: boolean } };
+type Data = { status: Status; storage: StorageInfo | null };
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", ...init });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "XOclip couldn’t complete the request.");
+  return result;
+}
+
+const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
+
+export function LocalStorageSettings() {
+  const [data, setData] = useState<Data>();
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const init = { signal: controller.signal };
+    async function load() {
+      try {
+        const status = await request<Status>("/api/status", init);
+        const storage = status.user?.is_admin ? await request<StorageInfo>("/api/storage", init) : null;
+        if (!controller.signal.aborted) setData({ status, storage });
+      } catch {
+        if (!controller.signal.aborted) setError("Couldn’t load Settings.");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [attempt]);
+
+  const tabs = [
+    ...(data?.status.user?.is_admin ? [{ name: "AI", route: "ai", icon: Zap, detail: "Your AI service, model and key" }] : []),
+    ...(data?.status.accounts ? [
+      { name: "Profile", route: "profile", icon: User, detail: "Your name, email and how you sign in" },
+      { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
+    ] : []),
+    { name: "Connected apps", route: "apps", icon: Plug, detail: "Where your clips get posted" },
+  ];
+
+  return (
+    <section className="settings-page">
+      <h1>Settings</h1>
+      {error && <div className="settings-panel">
+        <p role="alert">{error}</p>
+        <Button type="button" className="mt-3" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Try again</Button>
+      </div>}
+      {!data && !error && <p role="status">Loading Settings…</p>}
+      {data && (
+        <div className="settings-layout">
+          <nav aria-label="Settings sections" className="settings-nav">
+            {tabs.map(({ name, route, detail, icon: Icon }) => (
+              <a key={route} href={`${builtIn}/${route}`}>
+                <Icon size={17} aria-hidden="true" />
+                <span><strong>{name}</strong><small>{detail} · Built-in dashboard</small></span>
+              </a>
+            ))}
+            {data.storage && (
+              <Link href="/settings/storage/" aria-current="page">
+                <Folder size={17} aria-hidden="true" />
+                <span><strong>Storage</strong><small>Where videos and clips are kept</small></span>
+              </Link>
+            )}
+          </nav>
+          {data.storage ? <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} /> :
+            <section className="settings-panel"><h2>Connected apps</h2><p>Manage where XOclip posts your clips.</p>
+              <a className="mt-3 inline-block underline" href={builtIn + "/apps"}>Open connected apps</a>
+            </section>}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function StoragePanel({ info, onChange }: { info: StorageInfo; onChange: (info: StorageInfo) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [path, setPath] = useState("");
+  const [move, setMove] = useState(true);
+  const pendingRequest = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  const percent = info.total_gb ? Math.min(100, Math.max(1, 100 * (info.total_gb - info.free_gb) / info.total_gb)) : 0;
+
+  async function run(action: () => Promise<void>) {
+    if (pendingRequest.current) return;
+    pendingRequest.current = true;
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await action();
+    } catch (error) {
+      setMessage({ text: error instanceof Error ? error.message : "Couldn’t update Storage.", error: true });
+    } finally {
+      pendingRequest.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function update(payload: { path: string; move: boolean } | { cancel: true }) {
+    const updated = await request<StorageInfo>("/api/storage", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    onChange(updated);
+    setEditing(false);
+    setPath("");
+    setMessage({ text: "Storage settings updated.", error: false });
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(() => update({ path: path.trim(), move }));
+  }
+
+  return (
+    <section className="settings-panel">
+      <h2>Storage</h2>
+      <p>Everything XOclip keeps is in one folder: your videos, clips, recordings, creators and settings. You can open it, back it up, or move it to a drive with more room.</p>
+      {info.full && <p className="storage-note" role="status">This drive is almost full. {gb(info.free_gb)} is free on {info.drive}. XOclip needs at least {gb(info.min_free_gb)} to take new videos.</p>}
+      {info.pending && (
+        <div className="storage-note">
+          <p>The folder changes to <strong>{info.pending}</strong> the next time XOclip starts.</p>
+          <Button type="button" variant="quiet" disabled={busy} onClick={() => void run(() => update({ cancel: true }))}>Undo</Button>
+        </div>
+      )}
+      <div className="storage-path">
+        <code>{info.path}</code>
+        {info.local && <Button type="button" variant="secondary" disabled={busy} onClick={() => void run(async () => {
+          await request("/api/storage/open", { method: "POST" });
+          setMessage({ text: "Opened the storage folder.", error: false });
+        })}><Folder size={16} aria-hidden="true" /> Open folder</Button>}
+      </div>
+      <progress className="storage-progress" value={percent} max={100} aria-label="Drive space used" />
+      <div className="storage-numbers">
+        <span>XOclip uses <strong>{gb(info.used_gb)}</strong></span>
+        <span><strong>{gb(info.free_gb)}</strong> free of {gb(info.total_gb)} on {info.drive}</span>
+      </div>
+      {message && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
+      {info.fixed ? <p className="mt-4">This folder is set with <code>XOCLIP_DATA</code> in the <code>.env</code> file.</p> :
+        editing ? (
+          <form className="storage-form" onSubmit={submit}>
+            <label>New folder<input type="text" value={path} required spellCheck={false} onChange={(event) => setPath(event.target.value)} /></label>
+            {info.local && <Button type="button" variant="secondary" disabled={busy} onClick={() => void run(async () => {
+              const result = await request<{ path: string }>("/api/storage/pick", { method: "POST" });
+              if (result.path) setPath(result.path);
+            })}>Browse</Button>}
+            <label className="storage-move"><input type="checkbox" checked={move} onChange={(event) => setMove(event.target.checked)} /> Move everything that is in the current folder there too</label>
+            <p>The change takes effect the next time XOclip starts.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={busy}>Use this folder</Button>
+              <Button type="button" variant="quiet" disabled={busy} onClick={() => { setEditing(false); setMessage(undefined); }}>Cancel</Button>
+            </div>
+          </form>
+        ) : <Button type="button" variant="secondary" className="mt-4" disabled={busy} onClick={() => setEditing(true)}>Change folder</Button>}
+    </section>
+  );
+}
