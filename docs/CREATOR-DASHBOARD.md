@@ -1,13 +1,14 @@
 # XOclip creator dashboard implementation plan
 
-**Status** Phase 1.3a fixture preview is ready for owner review.
+**Status** The built-in XOclip dashboard is the creator review surface. The Stage A prototype was reviewed, and its layout was declined.
 
 Agents should start with [AGENTS.md](../AGENTS.md), confirm scope in the [PRD](PRD.md), and use the [execution checklist](EXECUTION.md#13a-creator-dashboard) and [progress log](PROGRESS.md) for phase status. Use the executing-plans skill when implementing this plan. Keep the boxes open until the stated checks pass. Record the command, result, revision, and job ID when applicable in [PROGRESS.md](PROGRESS.md).
 
 ## Stage reviews
 
 - [x] Build Stage A's sample screens and verify the exported preview on desktop and a mobile viewport.
-- [ ] Review the Stage A preview with the owner and record any changes to navigation, wording, clip selection, and download placement.
+- [x] Record owner feedback on Stage A. The built-in Home and clip results are the approved visual references.
+- [ ] Review the Next.js port of the built-in layout with the owner on the same six-clip project before advancing the dashboard migration.
 - [ ] Review Sano's static logo, five reactions, and liquid shape motion separately using the [brand and mascot plan](SANO-MASCOT.md). Capture owner approval before replacing the current mark or integrating motion.
 - [ ] Review Stage B's Projects contract and verify it against the current backend.
 - [ ] Review Stage C's signed-in shell and Google callback.
@@ -21,7 +22,7 @@ Pause after each stage for owner review before beginning the next one. Run the f
 
 An invited creator with a podcast, interview, or commentary recording should be able to sign in, submit one MP4, come back while it is processing, and find a captioned clip worth downloading. Someone returning for the third time should be able to find last week's clip by its source video and go straight to playback.
 
-Use **Projects** as the signed-in home. One submitted video processing job is one project for this release. Clips live inside their project. The job status, selection, and download controls belong in the same project view. Keep the existing XOclip orange and espresso brand, a calm light workspace, and generous room for portrait media. Use the existing local dashboard as a reference for upload wording, stage labels, and batch-user needs.
+Keep the built-in **Home** as the signed-in landing page, with the link and upload composer first and the activity and usage cards below. **All videos** leads to saved projects. One submitted video processing job is one project for this release. Results keep the source-video summary, grid/list toolbar, and portrait clip cards with their existing controls.
 
 ## 2. Research and design choices
 
@@ -33,7 +34,7 @@ This comparison is based on official product documentation and walkthroughs. The
 | YouTube Studio | A visible upload entry leads into a staged flow. Checks can run in the background. The Content area gives creators a place to return. | Keep **Upload video** visible and separate file-transfer progress from processing. Put jobs back in Projects as soon as the API accepts them. [YouTube Studio upload flow](https://support.google.com/youtube/answer/57407?hl=en) |
 | Descript | Creators can locate a moment by text and turn it into a separate editable clip while retaining the source. | Start with clip titles and source time ranges. If beta users regularly want to adjust cuts, prototype transcript search and trim in a dedicated editor reached from the selected clip. [Descript clipping workflow](https://www.descript.com/tools/video-clip-maker) |
 
-**Owner decision, 2026-12-01.** The built-in creator dashboard is the design and behavior baseline for the Next.js, TypeScript, Tailwind and shadcn/ui migration. Compare equivalent projects against the local dashboard. Use the Stage A side panel and mobile preview as reviewable options. Decide upcoming workflows individually.
+**Owner decision, 2026-12-01.** The built-in creator dashboard is the design and behavior baseline for the Next.js, TypeScript, Tailwind and shadcn/ui migration. Use the working built-in Home and results routes and the owner’s screenshots as the visual references. Match the navigation, layout, card density, and placement of actions using the same project before asking for review. Changes to the built-in interaction patterns require owner approval.
 
 ### Creator migration inventory
 
@@ -59,10 +60,10 @@ The inventory above groups work for planning. Before replacing a screen, expand 
 | Screen | First action | Behavior and copy |
 |---|---|---|
 | Sign in | **Continue with Google** | Explain that XOclip turns a long video into captioned clips. Use small helper text to describe pilot access. If Google is cancelled or the session has expired, show a clear sign-in action and recover the same internal route. |
-| Projects | **Upload video** | Empty state shows what the first upload produces and the upload button. With data, show recent project filename, date, and status in full-width rows sorted newest first. Show **Load more** only when there is another page. Put sign-out in the account menu. |
+| Home and All videos | **Make clips** | Keep the built-in Home composer and activity layout. Keep All videos as the entry to saved projects. Show pagination once the project history needs it. |
 | Upload | **Choose MP4** | Offer drag and drop as a convenience alongside the native file chooser. State **MP4, up to 512 MiB** and explain that the video needs audio. Once selected, show filename and size. **Make clips** starts the transfer. Display bytes confirmed by R2 and any current in-flight transfer separately from server processing. |
 | Processing | **Back to Projects** | Use queued and worker stages from the API, such as **Writing the transcript** and **Finding the best moments**. Explain that processing can continue after leaving once the job is accepted. Offer **Cancel processing** with confirmation and show **Cancelling** until the server confirms the final status. |
-| Clip review | **Select a clip** | Browse titled thumbnails and durations. Open the selected preview, play it, and download that MP4. Back to clips returns to the grid. |
+| Clip review | **Play a clip** | Keep the built-in source summary, Select, Filter and Sort toolbar, and the card layout with hooks, titles, scores, durations and actions. Verify both Grid and List against the existing dashboard. |
 | Failed or empty | A next step the creator can take | Use **Choose another video** for invalid input or no clips. For a service or processing failure, show a short message, what the creator can do, and a copyable job reference once one exists. Show **Try again** only for operations the app can retry safely. |
 
 ### First-load, recovery, and media details

@@ -11,11 +11,13 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] Finish Phase 1.1a with a Google sign-in on staging and a bearer request from the browser flow.
 - [ ] Verify Phase 1.1b against staging R2 with browser CORS and real multipart PUTs.
-- [ ] Review a six-clip Next.js project against the built-in creator dashboard, then begin the workspace Projects API contract in Stage B. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
+- [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
 - [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
 - [ ] Run one authenticated upload through the hosted worker to a playable clip before expanding the hosted feature set.
 
 ## Phase 1 verification
+
+- 2026-12-01 — Returned creator review to the built-in dashboard on port 8768 after owner feedback. Verified that Home and the six-clip project respond on their existing routes. The Next.js prototype checks below document functional experiments.
 
 - 2026-12-01 — [x] Added the grid/list switch to the Next.js clip review. Grid is the default, and the browser remembers the chosen view. The build, type check, and eight Playwright tests passed on port 8769. The six-clip review project kept all six cards and their text in both layouts. Thumbnails loaded, the last clip played and returned to the list, and the list fit at 1440, 390, and 320 CSS pixels. Owner review remains open.
 
@@ -69,7 +71,7 @@ steps, verification, debugging, and agent handoffs.
 
 | Date | Decision | Reason |
 |---|---|---|
-| 2026-12-01 | Use the built-in dashboard as the creator migration baseline. | The owner prefers its batch browsing workflow. Port it into Next.js and shadcn/ui and review new features separately. |
+| 2026-12-01 | Use the built-in dashboard as the creator migration baseline. | The owner prefers its batch browsing workflow. The owner declined the Stage A layout. Port the built-in Home and results into Next.js and shadcn/ui and review design changes separately. |
 | 2026-12-01 | Use the owner's yellow XO face for the proposed logo and Sano mascot. | One recognizable face can connect onboarding, processing, and results. Review the static mark and motion separately so the mascot supports the workflow and status remains clear in still mode. |
 | 2026-12-01 | Start the hosted web app on Next.js 16.4.6 and migrate one reviewed workflow at a time. | The tested Next.js 15 dependency tree returned npm audit findings. The selected Next.js 16 build passed the audit and static export. Incremental migration keeps each replacement testable before retiring the legacy page. |
 | 2026-11-30 | Start the foundation branch from the initial release in a separate worktree. | The initial release can be run and tested as each responsibility is separated. Keep the existing SaaS work available for comparison. |

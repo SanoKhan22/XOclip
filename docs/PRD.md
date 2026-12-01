@@ -12,7 +12,7 @@ XOclip helps creators turn long videos and live streams into captioned short cli
 | Hosted data | `saas/data/` | PostgreSQL migrations and workspace storage. |
 | Hosted workers | `saas/workers/` | Modal entry points that claim jobs, call the engine, report progress, and publish finished clips. |
 | Shared hosted rules | `saas/` when implemented | Hosted data model and business rules for jobs, entitlements, and billing. |
-| Hosted web | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. The Stage A preview uses sample projects. |
+| Hosted web | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. Use the built-in XOclip Home and clip results as the visual and behavior baseline when porting to Next.js. The built-in dashboard remains the review surface until a matching port is approved. |
 | Verification and delivery | `tests/`, `.github/workflows/`, `deploy/` | Tests, CI and deployment configuration. |
 
 Keep the dependency direction from hosted Python services to the shared engine. Clients depend on typed API contracts. Put provider integration at the boundary that uses it. Review moves separately from behavior changes so regressions are easy to attribute and undo.
