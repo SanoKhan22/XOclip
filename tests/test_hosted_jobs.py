@@ -145,6 +145,9 @@ def main():
         assert [job["created_at"] for job in records] == sorted(
             (job["created_at"] for job in records), reverse=True
         )
+        older = client.get(prefix, params={"before": records[0]["id"]})
+        assert older.status_code == 200 and older.json() == records[1:]
+        assert client.get(prefix, params={"before": str(uuid4())}).json() == []
         assert client.get(prefix, headers=other_headers).status_code == 404
         assert client.get(foreign_prefix).status_code == 404
         assert client.get(foreign_prefix, headers=other_headers).json() == []

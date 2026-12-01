@@ -83,7 +83,7 @@ The API admits only ready sources in the authenticated workspace. It commits the
 | Route | Result |
 |---|---|
 | `POST /v1/workspaces/{workspace_id}/jobs` | Accept a `source_id` and UUID `Idempotency-Key`. Return HTTP 202 and the job. Reusing the key with the same source returns the existing job and its current status. Reusing it for a different source returns HTTP 409. A new job over the active limit returns HTTP 429. |
-| `GET /v1/workspaces/{workspace_id}/jobs` | Return up to 10 recent jobs, newest first, with source filenames and job status. Require workspace membership and prevent caching. |
+| `GET /v1/workspaces/{workspace_id}/jobs` | Return up to 10 jobs, newest first, with source filenames and job status. Pass the last job ID as `before` to get older rows. Require workspace membership and prevent caching. |
 | `GET /v1/workspaces/{workspace_id}/jobs/{job_id}` | Return the job ID, source ID, timestamp, status, stage, progress from 0 to 1, and cancellation flag. |
 | `POST /v1/workspaces/{workspace_id}/jobs/{job_id}/cancel` | Cancel a queued job and free its active slot. For a running job, record the request and keep it active until the worker stops. |
 | `GET /v1/me/processing-usage` | Return source seconds used and remaining today, the daily limit, and the next reset for the signed-in account. Unlimited accounts receive a null limit and remaining balance. |

@@ -23,6 +23,7 @@ api_image = (
     .env({"XOCLIP_HOSTED_MAX_DAILY_JOBS": os.environ.get("XOCLIP_STAGING_DAILY_JOBS", "3"),
           "XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS": "1200"})
     .add_local_file(EXPORT / "index.html", str(STATIC / "index.html"), copy=True)
+    .add_local_file(EXPORT / "videos/index.html", str(STATIC / "videos/index.html"), copy=True)
     .add_local_file(EXPORT / "xoclip-mark.svg", str(STATIC / "xoclip-mark.svg"), copy=True)
     .add_local_file(EXPORT / "staging/index.html", str(STATIC / "staging/index.html"), copy=True)
     .add_local_file(EXPORT / "staging/ops/index.html", str(STATIC / "staging/ops/index.html"), copy=True)
@@ -54,6 +55,10 @@ def staging():
     @service.get("/", include_in_schema=False)
     def home():
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+    @service.get("/videos/", include_in_schema=False)
+    def videos():
+        return FileResponse(STATIC / "videos/index.html", headers={"Cache-Control": "no-store"})
 
     @service.get("/xoclip-mark.svg", include_in_schema=False)
     def mark():

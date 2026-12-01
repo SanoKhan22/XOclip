@@ -34,7 +34,7 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
   await expect(nav.getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main")).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(page.getByRole("heading", { name: "Make clips from a video" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What do you want to clip today?" })).toBeVisible();
   await nav.getByRole("link", { name: "Recent jobs" }).click();
   await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
   await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
@@ -106,7 +106,7 @@ for (const quotaExempt of [true, false]) {
   });
 }
 
-test("hosted Home shows the recorded allowance and refreshes it after admission", async ({ page }) => {
+test("hosted Home uploads once and opens the saved video and clip in All videos", async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
       access_token: "pilot-token", refresh_token: "pilot-refresh",
@@ -128,17 +128,66 @@ test("hosted Home shows the recorded allowance and refreshes it after admission"
     json: { id: "source", status: "ready", source_seconds: 480 },
   }));
   const queued = { ...job, status: "queued", stage: "Queued", progress: 0 };
+  let submissions = 0;
   await page.route(`**${jobs}`, (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: [] });
+    if (route.request().method() === "GET") return route.fulfill({ json: submissions ? [job] : [] });
+    submissions += 1;
     used = 480;
     return route.fulfill({ json: queued });
   });
-  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: queued }));
+  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
+  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({ json: [{ id: "clip01", title: "Pilot clip" }] }));
+  await page.route(`**${jobs}/pilot-job/clips/clip01/links`, (route) => route.fulfill({
+    json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/pilot-download" },
+  }));
   await page.goto("/");
   await expect(page.getByText("20 min remaining today")).toBeVisible();
   await page.getByLabel("Video file").setInputFiles({
     name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
   });
   await page.getByRole("button", { name: "Make clips" }).click();
+  await expect(page).toHaveURL(/\/videos\/\?job=pilot-job$/);
+  await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Open clip" }).click();
+  await expect(page.getByRole("dialog", { name: "Pilot clip" }).getByRole("link", { name: "Download clip" }))
+    .toHaveAttribute("href", "/pilot-download");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Pilot clip" })).toBeVisible();
+  expect(submissions).toBe(1);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("12 min remaining today")).toBeVisible();
+});
+
+test("All videos loads older history without creating a job", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  const firstPage = Array.from({ length: 10 }, (_, n) =>
+    ({ ...job, id: `video-${n}`, filename: `Video ${n}.mp4`, status: "failed" }));
+  await page.route(`**${jobs}`, (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: firstPage });
+  });
+  await page.route(`**${jobs}/video-0`, (route) => route.fulfill({ json: firstPage[0] }));
+  await page.route(`**${jobs}?before=video-9`, (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    return route.fulfill({ json: [{ ...job, id: "older-video", filename: "Older video.mp4", status: "failed" }] });
+  });
+  await page.goto("/videos/");
+  await expect(page.getByRole("button", { name: /Video 9\.mp4/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Older video/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Load more videos" }).click();
+  await expect(page.getByRole("button", { name: /Older video/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more videos" })).toHaveCount(0);
 });

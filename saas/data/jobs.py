@@ -79,7 +79,7 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False):
     return conn.execute(query, (workspace_id, job_id, user_id)).fetchone()
 
 
-def recent_for_member(conn, workspace_id, user_id, *, limit):
+def recent_for_member(conn, workspace_id, user_id, *, limit, before=None):
     return conn.execute(
         """SELECT jobs.*, uploads.filename
         FROM xoclip.jobs AS jobs
@@ -87,8 +87,11 @@ def recent_for_member(conn, workspace_id, user_id, *, limit):
         JOIN xoclip.upload_sessions AS uploads ON uploads.id = jobs.source_id
             AND uploads.workspace_id = jobs.workspace_id
         WHERE jobs.workspace_id = %s AND members.user_id = %s
+          AND (%s::uuid IS NULL OR (jobs.created_at, jobs.id) < (
+              SELECT cursor.created_at, cursor.id FROM xoclip.jobs AS cursor
+              WHERE cursor.workspace_id = jobs.workspace_id AND cursor.id = %s))
         ORDER BY jobs.created_at DESC, jobs.id DESC LIMIT %s""",
-        (workspace_id, user_id, limit),
+        (workspace_id, user_id, before, before, limit),
     ).fetchall()
 
 

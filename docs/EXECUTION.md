@@ -227,6 +227,8 @@ On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJ
 - [ ] Exercise failure lookup from the invited operator browser.
 - [x] Add hosted Home to the shared Next.js dashboard. Reuse cloud sign-in, upload, recent jobs, playback and download in the invited build. [Hosted Home checks](HOSTED-STAGING.md#hosted-home)
 - [x] Review hosted Home with an invited account and verify a previously saved clip opens from the new root route. [Owner confirmation](HOSTED-STAGING.md#hosted-home)
+- [x] Connect the main Home composer to hosted file uploads and All Videos. Verify admission, quota readback, reload without duplicate submission, paged history, and clip preview and download on desktop and phone.
+- [ ] Review the hosted Home and All Videos slice with the owner. Compare its dashboard layout and playback with the built-in reference before continuing to recorded link inputs or hosted Live.
 
 For a task that changes job state, record what happens on retry, timeout, cancellation, and rollback. Changes to PostgreSQL schemas need a migration, a clean-database test, and an upgrade test on existing data where applicable. Keep actual staging credentials in provider settings. Record the presence of configuration in the handoff and keep the values private.
 

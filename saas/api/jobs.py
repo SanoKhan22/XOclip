@@ -122,11 +122,12 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
 
 
 @router.get("", response_model=list[RecentJob])
-def recent(workspace_id: UUID, response: Response, user_id: UserId, conn: Database):
+def recent(workspace_id: UUID, response: Response, user_id: UserId, conn: Database, before: UUID | None = None):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     response.headers["Cache-Control"] = "no-store"
-    return [_view(row) for row in jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT)]
+    return [_view(row) for row in jobs.recent_for_member(conn, workspace_id, user_id,
+                                                        limit=RECENT_JOBS_LIMIT, before=before)]
 
 
 @router.get("/{job_id}", response_model=Job)

@@ -1,8 +1,9 @@
 "use client";
 
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { Film, Scissors, Upload as UploadIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import {
   StagingError, type Clip, type Job, type Links, type ProcessingUsage, type RecentJob, type Upload, request, sendParts,
 } from "./staging-client";
@@ -11,6 +12,10 @@ type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
 const HOSTED_HOME_RETURN = "xoclip-hosted-home-return";
+const PAGE_SIZE = 10;
+const jobLabels: Record<Job["status"], string> = {
+  queued: "Queued", running: "Processing", done: "Clips ready", failed: "Failed", cancelled: "Cancelled",
+};
 
 function processingTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -18,7 +23,7 @@ function processingTime(seconds: number) {
   return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
 }
 
-export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
+export function StagingUpload({ dashboard = false, library = false }: { dashboard?: boolean; library?: boolean }) {
   const [auth, setAuth] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState("");
@@ -30,8 +35,13 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [recentJobs, setRecentJobs] = useState<RecentJob[]>();
   const [historyError, setHistoryError] = useState("");
   const [historyRetry, setHistoryRetry] = useState(0);
+  const [olderAvailable, setOlderAvailable] = useState(false);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const [olderError, setOlderError] = useState("");
   const [clips, setClips] = useState<Clip[]>([]);
   const [links, setLinks] = useState<Record<string, Links>>({});
+  const [selectedClip, setSelectedClip] = useState<Clip>();
+  const [previewError, setPreviewError] = useState("");
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,6 +49,9 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   const [hostedOnly, setHostedOnly] = useState(false);
   const [pollRetry, setPollRetry] = useState(0);
   const draft = useRef<{ id: string; key: string } | null>(null);
+  const olderRequest = useRef<AbortController | null>(null);
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const previewRequest = useRef<AbortController | null>(null);
   const user = session?.user.id;
   const token = session?.access_token ?? "";
   const endpoint = user && workspace ? `/v1/workspaces/${workspace}` : "";
@@ -52,9 +65,10 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
         auth: { flowType: "pkce", storage: window.sessionStorage },
       });
       const { data } = client.auth.onAuthStateChange((_event, next) => {
-        if (next && location.pathname === "/staging/" && sessionStorage.getItem(HOSTED_HOME_RETURN) === "1") {
+        const destination = sessionStorage.getItem(HOSTED_HOME_RETURN);
+        if (next && location.pathname === "/staging/" && (destination === "1" || destination === "/videos/")) {
           sessionStorage.removeItem(HOSTED_HOME_RETURN);
-          location.replace("/");
+          location.replace(destination === "1" ? "/" : destination);
           return;
         }
         setSession(next);
@@ -117,16 +131,28 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
       .then((jobs) => {
         if (controller.signal.aborted) return;
         setRecentJobs(jobs);
-        setJob((selected) => selected ?? jobs[0]);
+        const requested = library ? new URLSearchParams(location.search).get("job") : null;
+        // A newly admitted job might not have a list row yet, but it already has a stable API ID.
+        const byId = requested && /^[a-zA-Z0-9-]{1,64}$/.test(requested)
+          ? jobs.find((row) => row.id === requested) ?? { id: requested, status: "queued" as const, stage: "Loading video…", progress: 0 }
+          : undefined;
+        setJob((selected) => selected ?? byId ?? jobs[0]);
         setHistoryError("");
+        setOlderLoading(false);
+        setOlderAvailable(jobs.length === PAGE_SIZE);
       })
       .catch((failure) => {
         if (!controller.signal.aborted) setHistoryError(text(failure));
       });
-    return () => controller.abort();
-  }, [endpoint, historyRetry, token]);
+    return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
+  }, [endpoint, historyRetry, library, token]);
 
   const jobId = job?.id;
+  useEffect(() => {
+    if (selectedClip && !previewDialog.current?.open) previewDialog.current?.showModal();
+  }, [selectedClip]);
+  useEffect(() => () => previewRequest.current?.abort(), [jobId, token]);
+
   useEffect(() => {
     if (!endpoint || !token || !jobId) return;
     const controller = new AbortController();
@@ -155,7 +181,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   async function signIn() {
     if (!auth) return;
     setError("");
-    if (dashboard) sessionStorage.setItem(HOSTED_HOME_RETURN, "1");
+    if (dashboard || library) sessionStorage.setItem(HOSTED_HOME_RETURN, library ? "/videos/" : "1");
     else sessionStorage.removeItem(HOSTED_HOME_RETURN);
     const { error: failure } = await auth.auth.signInWithOAuth({
       provider: "google",
@@ -180,6 +206,8 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
     setJob(undefined);
     setRecentJobs(undefined);
     setHistoryError("");
+    setOlderError("");
+    setOlderLoading(false);
     setFile(undefined);
     setClips([]);
     setLinks({});
@@ -230,6 +258,7 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
       setLinks({});
       draft.current = null;
       setUsageRefresh((value) => value + 1);
+      if (dashboard) location.assign(`/videos/?job=${encodeURIComponent(result.id)}`);
     } catch (failure) {
       setError(text(failure));
       if (failure instanceof StagingError && failure.status === 429) setUsageRefresh((value) => value + 1);
@@ -240,24 +269,116 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
   }
 
   async function openClip(clip: Clip) {
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    if (library) {
+      setSelectedClip(clip);
+      setPreviewError("");
+      setLinks({});
+    }
     try {
-      const result = await request<Links>(`${endpoint}/jobs/${jobId}/clips/${clip.id}/links`, token);
-      setLinks((current) => ({ ...current, [`${jobId}/${clip.id}`]: result }));
+      const result = await request<Links>(`${endpoint}/jobs/${jobId}/clips/${clip.id}/links`, token,
+        { signal: controller.signal });
+      if (!controller.signal.aborted) setLinks((current) => ({ ...current, [`${jobId}/${clip.id}`]: result }));
     } catch (failure) {
-      setError(text(failure));
+      if (!controller.signal.aborted) (library ? setPreviewError : setError)(text(failure));
     }
   }
 
+  function closePreview() {
+    previewRequest.current?.abort();
+    setSelectedClip(undefined);
+  }
+
+  async function loadOlder() {
+    const before = recentJobs?.at(-1)?.id;
+    if (!before || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setOlderLoading(true);
+    setOlderError("");
+    try {
+      const next = await request<RecentJob[]>(`${endpoint}/jobs?before=${encodeURIComponent(before)}`, token,
+        { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setRecentJobs((previous) => [...(previous ?? []), ...next]);
+      setOlderAvailable(next.length === PAGE_SIZE);
+    } catch (failure) {
+      if (!controller.signal.aborted) setOlderError(text(failure));
+    } finally {
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        setOlderLoading(false);
+      }
+    }
+  }
+
+  function selectJob(row: RecentJob) {
+    if (row.id === jobId) return;
+    setJob(row);
+    setClips([]);
+    setLinks({});
+    setError("");
+  }
+
   const active = job?.status === "queued" || job?.status === "running";
-  const activeJobBlocksSubmission = active && !quotaExempt;
-  const Content = dashboard ? "section" : "main";
+  const activeJobBlocksSubmission = !quotaExempt && (active
+    || recentJobs?.some((row) => row.status === "queued" || row.status === "running"));
+  const Content = dashboard || library ? "section" : "main";
+  const selectedMedia = selectedClip && links[`${jobId}/${selectedClip.id}`];
+  const signInButton = <Button onClick={() => void signIn()} disabled={!auth}>Sign in with Google</Button>;
+  const accountBar = session && (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm break-all">{session.user.email}</p>
+      <Button onClick={() => void signOut()} disabled={busy}>Sign out</Button>
+    </div>
+  );
+  const form = session && (
+    <form className={dashboard ? "library-composer grid gap-3" : "grid gap-3 rounded-xl border p-5"}
+      onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      {usage && usage.remaining_seconds !== null && usage.limit_seconds !== null && (
+        <p className="text-sm" aria-live="polite">
+          <strong>{processingTime(usage.remaining_seconds)} remaining today</strong>
+          {" · "}{processingTime(usage.used_seconds)} used of {processingTime(usage.limit_seconds)}.
+          {" "}The allowance is based on your source video length and resets at midnight UTC.
+        </p>
+      )}
+      {usage && quotaExempt && (
+        <p className="text-sm">{processingTime(usage.used_seconds)} of source video used today. Admin access.</p>
+      )}
+      <label htmlFor="staging-video" className="font-medium">Video file</label>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <input id="staging-video" className="max-w-full" type="file" accept=".mp4,video/mp4"
+          disabled={!recentJobs || busy || activeJobBlocksSubmission}
+          onChange={(event) => { setFile(event.target.files?.[0]); draft.current = null; setError(""); }} />
+        <Button type="submit" disabled={!file || !recentJobs || busy || activeJobBlocksSubmission}>
+          <Scissors size={16} aria-hidden="true" /> Make clips
+        </Button>
+      </div>
+      {progress && <p role="status">{progress}</p>}
+    </form>
+  );
   return (
-    <Content className={dashboard ? "mx-auto max-w-2xl space-y-6" : "mx-auto max-w-2xl space-y-6 px-5 py-12"}>
-      <header className="space-y-2">
-        {!dashboard && <p className="text-sm font-semibold">XOclip staging</p>}
-        <h1 className="text-3xl font-semibold">Make clips from a video</h1>
-        <p className="text-sm">Upload an MP4 you have permission to use. Its clips will be generated in the cloud.</p>
-      </header>
+    <Content className={dashboard ? "creator-home" : library ? "video-library space-y-6" : "mx-auto max-w-2xl space-y-6 px-5 py-12"}>
+      {dashboard ? (
+        <section className="home-composer">
+          <h1>What do you want to clip today?</h1>
+          <p>Upload an MP4 to make captioned shorts.</p>
+          {session ? form : !hostedOnly && signInButton}
+        </section>
+      ) : library ? (
+        <header className="video-library-header flex flex-wrap items-center gap-3">
+          <h1>All videos</h1>
+          <a className={buttonClass()} href="/"><UploadIcon size={16} aria-hidden="true" /> Upload video</a>
+        </header>
+      ) : (
+        <header className="space-y-2">
+          <p className="text-sm font-semibold">XOclip staging</p>
+          <h1 className="text-3xl font-semibold">Make clips from a video</h1>
+          <p className="text-sm">Upload an MP4 you have permission to use. Its clips will be generated in the cloud.</p>
+        </header>
+      )}
       {hostedOnly ? (
         <div className="grid gap-3 rounded-xl border p-5">
           <p className="font-medium">This page runs on the cloud staging site only.</p>
@@ -270,86 +391,90 @@ export function StagingUpload({ dashboard = false }: { dashboard?: boolean }) {
             Cloud staging: <span className="break-all">sanokhan22--xoclip-staging.us-east.modal.run/staging/</span>
           </p>
         </div>
-      ) : !session && <Button onClick={() => void signIn()} disabled={!auth}>Sign in with Google</Button>}
-      {session && !hostedOnly && (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm">{session.user.email}</p>
-            <Button onClick={() => void signOut()} disabled={busy}>Sign out</Button>
-          </div>
-          <form className="grid gap-3 rounded-xl border p-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            {usage && usage.remaining_seconds !== null && usage.limit_seconds !== null && (
-              <p className="text-sm" aria-live="polite">
-                <strong>{processingTime(usage.remaining_seconds)} remaining today</strong>
-                {" · "}{processingTime(usage.used_seconds)} used of {processingTime(usage.limit_seconds)}.
-                {" "}The allowance is based on your source video length and resets at midnight UTC.
-              </p>
-            )}
-            {usage && quotaExempt && (
-              <p className="text-sm">{processingTime(usage.used_seconds)} of source video used today. Admin access.</p>
-            )}
-            <label htmlFor="staging-video" className="font-medium">Video file</label>
-            <input id="staging-video" type="file" accept=".mp4,video/mp4" disabled={!recentJobs || busy || activeJobBlocksSubmission}
-              onChange={(event) => { setFile(event.target.files?.[0]); draft.current = null; setError(""); }} />
-            <Button type="submit" disabled={!file || !recentJobs || busy || activeJobBlocksSubmission}>Make clips</Button>
-            {progress && <p role="status">{progress}</p>}
-          </form>
-        </>
-      )}
+      ) : session ? accountBar : !dashboard && signInButton}
+      {!dashboard && !library && !hostedOnly && form}
       {session && historyError && (
         <div className="space-y-2">
           <p role="alert">Couldn’t load your recent jobs. {historyError}</p>
           <Button variant="secondary" onClick={() => setHistoryRetry((value) => value + 1)}>Retry recent jobs</Button>
         </div>
       )}
-      {(dashboard || (session && !!recentJobs?.length)) && (
+      {(dashboard || library || (session && !!recentJobs?.length)) && (
         <section className="space-y-3 rounded-xl border p-5" aria-labelledby="recent-clip-jobs">
-          <h2 id="recent-clip-jobs" className="text-xl font-semibold">Recent jobs</h2>
-          {dashboard && !session && <p className="text-sm">Sign in to see your past jobs.</p>}
-          {dashboard && session && recentJobs?.length === 0 && <p className="text-sm">Your videos will appear here after you make clips.</p>}
-          {dashboard && session && !recentJobs && !historyError && <p role="status">Loading recent jobs…</p>}
-          <ul className="space-y-2">
-            {session && recentJobs?.map((row) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="recent-clip-jobs" className="text-xl font-semibold">{library ? "Your videos" : "Recent jobs"}</h2>
+            {dashboard && <a className="back-link" href="/videos/">View all videos</a>}
+          </div>
+          {(dashboard || library) && !session && <p className="text-sm">Sign in to see your videos.</p>}
+          {(dashboard || library) && session && recentJobs?.length === 0 && <p className="text-sm">Your videos will appear here after you make clips.</p>}
+          {(dashboard || library) && session && !recentJobs && !historyError && <p role="status">Loading videos…</p>}
+          <ul className={library ? "saved-videos-grid" : "space-y-2"}>
+            {session && recentJobs?.map((row) => library ? (
+              <li key={row.id}>
+                <button type="button" className="saved-video-card w-full text-left aria-pressed:border-[var(--orange)]"
+                  aria-pressed={row.id === jobId} onClick={() => selectJob(row)}>
+                  <span className="saved-video-cover"><Film size={28} aria-hidden="true" /></span>
+                  <span className="saved-video-text"><strong>{row.filename}</strong><small>{jobLabels[row.status]}</small></span>
+                </button>
+              </li>
+            ) : (
               <li key={row.id}>
                 <Button variant={row.id === jobId ? "primary" : "secondary"} className="max-w-full break-all"
-                  aria-pressed={row.id === jobId} disabled={busy} onClick={() => {
-                    if (row.id === jobId) return;
-                    setJob(row);
-                    setClips([]);
-                    setLinks({});
-                    setError("");
-                  }}>
+                  aria-pressed={row.id === jobId} disabled={busy} onClick={() => selectJob(row)}>
                   {row.filename} · {row.status}
                 </Button>
               </li>
             ))}
           </ul>
+          {library && session && olderAvailable && (
+            <Button variant="secondary" disabled={olderLoading} onClick={() => void loadOlder()}>
+              {olderLoading ? "Loading…" : "Load more videos"}
+            </Button>
+          )}
+          {library && olderError && <p role="alert">{olderError}</p>}
         </section>
       )}
       {error && <p role="alert" className="rounded-lg border p-3">{error}</p>}
       {session && job && !hostedOnly && (
         <section className="space-y-3 rounded-xl border p-5" aria-label="Clip job">
-          <h2 className="text-xl font-semibold">Clip job</h2>
+          <h2 className="text-xl font-semibold break-all">
+            {library ? recentJobs?.find((row) => row.id === job.id)?.filename ?? "Clip job" : "Clip job"}
+          </h2>
           <p role="status">{job.stage || job.status}{active ? ` · ${Math.round(job.progress * 100)}%` : ""}</p>
           <p className="break-all text-sm">Job ID {job.id}</p>
           {error && <Button onClick={() => { setError(""); setPollRetry((value) => value + 1); }}>Refresh status</Button>}
           {job.status === "done" && !clips.length && <p>No clips available yet.</p>}
-          {clips.map((clip) => {
+          <ul className={library ? "clip-grid" : "space-y-3"}>{clips.map((clip) => {
             const media = links[`${job.id}/${clip.id}`];
             return (
-              <article key={clip.id} className="space-y-3 border-t pt-3">
+              <li key={clip.id} className={library ? "clip-card space-y-3 p-3" : "space-y-3 border-t pt-3"}>
                 <h3 className="font-medium">{clip.title || clip.id}</h3>
-                <Button onClick={() => void openClip(clip)}>{media ? "Refresh clip links" : "Open clip"}</Button>
-                {media && (
+                <Button onClick={() => void openClip(clip)}>{!library && media ? "Refresh clip links" : "Open clip"}</Button>
+                {!library && media && (
                   <>
                     <video controls playsInline src={media.preview_url} className="max-h-96 max-w-full" />
                     <a className="block underline" href={media.download_url}>Download clip</a>
                   </>
                 )}
-              </article>
+              </li>
             );
-          })}
+          })}</ul>
         </section>
+      )}
+      {library && session && (
+        <dialog ref={previewDialog} className="clip-dialog p-5 space-y-4" aria-labelledby="hosted-clip-title"
+          onClose={closePreview}>
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <h2 id="hosted-clip-title" className="font-semibold break-all">{selectedClip?.title || selectedClip?.id}</h2>
+            <Button variant="secondary" onClick={() => previewDialog.current?.close()}>Close</Button>
+          </div>
+          {selectedMedia ? (
+            <>
+              <video controls playsInline src={selectedMedia.preview_url} className="mx-auto max-h-[60dvh] max-w-full" />
+              <a className={buttonClass()} href={selectedMedia.download_url}>Download clip</a>
+            </>
+          ) : previewError ? <p role="alert">{previewError}</p> : <p role="status">Loading clip…</p>}
+        </dialog>
       )}
     </Content>
   );
