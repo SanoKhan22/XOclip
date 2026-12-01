@@ -101,7 +101,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Hosted staging
 
-- 2026-12-01 — Deployed recent-job recovery as revision `fe1ca8b`. The workspace-scoped GET returned newest-first history with no-store in disposable PostgreSQL tests. Chromium desktop and phone fixtures refreshed during processing and after completion with one submission, first locally and then against the deployed export. Live health passed and anonymous access to the new GET returned 401. Verifying the earlier real job under the invited Google account remains open. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
+- 2026-12-01 — Deployed recent-job recovery as revision `fe1ca8b`. The workspace-scoped GET returned newest-first history with no-store in disposable PostgreSQL tests. Chromium desktop and phone fixtures refreshed during processing and after completion with one submission, first locally and then against the deployed export. Live health passed and anonymous access to the new GET returned 401. The owner confirmed that the earlier completed job reopened from Recent Jobs after refreshing the live staging page. [Staging checks](HOSTED-STAGING.md#reopen-recent-jobs)
 
 - 2026-12-01 — Ran Chromium against the staging origin with a 20 MiB synthetic MP4, fixture identity and API metadata, and actual signed private R2 transfers. Injected a network interruption before the second PUT. R2 `ListParts` confirmed part 1 was 16,777,216 bytes before retry. The browser requested parts 1, 2 and 2, and the final provider listing contained 16,777,216 and 4,194,304 bytes. No live job was created. Aborted the isolated multipart session after verification. Invited sign-in, interruption, finalization and job admission in a single browser run remain open.
 

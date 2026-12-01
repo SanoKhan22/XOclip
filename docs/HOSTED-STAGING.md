@@ -35,7 +35,7 @@ For R2 troubleshooting, use a real signed part URL and send an OPTIONS request w
 
 - [x] Verify that the workspace job list is private and newest first in hosted API tests. It returns up to ten jobs with no-store caching.
 - [x] In desktop and phone browser fixtures, refresh during processing and after completion. The page reopens the job, can request clip links, and does not upload or submit it again.
-- [ ] Verify the previously completed real job reopens after refreshing the live staging page under the invited Google account.
+- [x] Verify the previously completed real job reopens after refreshing the live staging page under the invited Google account. The owner confirmed it opened from Recent Jobs.
 
 ## Worker interruption check
 
