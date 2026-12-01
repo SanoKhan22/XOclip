@@ -45,6 +45,15 @@ This comparison is based on official product documentation and walkthroughs. The
 | Creator sources and capture | The local app has creator profiles, link input, live capture and layout/caption controls. | [ ] Port these after reviewing hosted source support, limits, and cost per workflow. |
 | Additional product features | The roadmap covers editing, branding, paid usage, operations and integrations. | [ ] Decide timing separately for transcript/silence editing, reusable presets and brand assets, Sano, billing, team access, publishing analytics, mobile clients and public API/MCP. |
 
+### Feature parity before cutover
+
+The inventory above groups work for planning. Before replacing a screen, expand its row into a checklist of every reachable action, shortcut, setting, and saved result. Use the running legacy screen, its route and event handlers, and existing tests to establish the baseline. Include actions behind menus, on mobile, and under different account roles.
+
+- [ ] For each action, record the starting data, steps, expected result and persistence after reload. Capture a baseline fixture or test before porting it.
+- [ ] Run the same tasks against both implementations with equivalent data. For example, open a six-clip project, filter it, select two clips, download the ZIP, and verify that it contains exactly the selected media. Check the visible result and the stored state.
+- [ ] Verify previously saved projects, links, clips, settings and memberships on an isolated upgrade fixture wherever the change affects them. Exercise failure, retry and cancellation for operations that can leave partial work.
+- [ ] Record the checks, failures fixed, remaining gaps, and rollback procedure in the progress log. Keep the existing route available for every outstanding behavior. Switch the default only after parity is verified, rollback is tested, and the owner reviews the replacement. Any deliberate change to an existing feature requires an explicit product decision.
+
 ## 3. Screen and interaction specification
 
 | Screen | First action | Behavior and copy |

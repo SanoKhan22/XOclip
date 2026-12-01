@@ -19,6 +19,8 @@ in reviewable slices. Each slice should map the legacy workflow, verify the new 
 review before starting the next slice. Retire a legacy screen only after its replacement passes the relevant
 checks and the owner approves the cutover.
 
+Use the [feature parity checklist](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover) for every dashboard cutover. Preserve existing behavior and saved data across upgrades. Record owner-approved behavior changes explicitly.
+
 ## Marking work done
 
 - Commit each verified, coherent change on the working branch before handing it over for review. Give each
