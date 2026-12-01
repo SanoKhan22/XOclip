@@ -18,6 +18,7 @@ api_secret = modal.Secret.from_name("xoclip-staging-api", required_keys=[
 operator_secret = modal.Secret.from_name("xoclip-staging-ops", required_keys=["XOCLIP_HOSTED_OPERATOR_EMAILS"])
 api_image = (
     database_image.apt_install("ffmpeg", "ca-certificates")
+    .env({"XOCLIP_HOSTED_MAX_DAILY_JOBS": os.environ.get("XOCLIP_STAGING_DAILY_JOBS", "3")})
     .add_local_file(EXPORT / "index.html", str(STATIC / "index.html"), copy=True)
     .add_local_file(EXPORT / "xoclip-mark.svg", str(STATIC / "xoclip-mark.svg"), copy=True)
     .add_local_file(EXPORT / "staging/index.html", str(STATIC / "staging/index.html"), copy=True)

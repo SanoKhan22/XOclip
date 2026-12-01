@@ -27,6 +27,19 @@ def active_count(conn, workspace_id):
     ).fetchone()["active"]
 
 
+def daily_admissions(conn, workspace_id):
+    return conn.execute(
+        """WITH day AS (SELECT date_trunc('day', now(), 'UTC') AS starts_at)
+        SELECT (SELECT count(*) FROM xoclip.jobs
+                WHERE workspace_id = %s AND created_at >= day.starts_at
+                  AND created_at < day.starts_at + interval '24 hours') AS used,
+               greatest(1, ceil(extract(epoch FROM
+                    (day.starts_at + interval '24 hours' - clock_timestamp()))))::integer AS retry_after
+        FROM day""",
+        (workspace_id,),
+    ).fetchone()
+
+
 def create(conn, workspace_id, source_id, user_id, idempotency_key):
     return conn.execute(
         """WITH new_job AS (

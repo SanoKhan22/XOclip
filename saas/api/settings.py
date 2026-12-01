@@ -13,6 +13,7 @@ class Settings:
     max_active_jobs_per_workspace: int = 3
     staging_email_allowlist: frozenset[str] | None = field(default=None, repr=False)
     operator_emails: frozenset[str] | None = field(default=None, repr=False)
+    max_daily_jobs_per_workspace: int | None = None
 
     def __post_init__(self):
         url = urlsplit(self.supabase_url)
@@ -23,6 +24,8 @@ class Settings:
             raise ValueError("The hosted database URL and Supabase publishable key are required.")
         if self.max_active_jobs_per_workspace < 1:
             raise ValueError("XOCLIP_HOSTED_MAX_ACTIVE_JOBS must be positive.")
+        if self.max_daily_jobs_per_workspace is not None and self.max_daily_jobs_per_workspace < 1:
+            raise ValueError("XOCLIP_HOSTED_MAX_DAILY_JOBS must be positive.")
 
     @classmethod
     def from_env(cls):
@@ -31,6 +34,7 @@ class Settings:
             if value is not None:
                 return frozenset(email.strip().casefold() for email in value.split(",") if email.strip())
             return None
+        daily = os.environ.get("XOCLIP_HOSTED_MAX_DAILY_JOBS")
         return cls(
             database_url=os.environ["XOCLIP_HOSTED_DATABASE_URL"],
             supabase_url=os.environ["XOCLIP_SUPABASE_URL"],
@@ -38,4 +42,5 @@ class Settings:
             max_active_jobs_per_workspace=int(os.environ.get("XOCLIP_HOSTED_MAX_ACTIVE_JOBS", "3")),
             staging_email_allowlist=emails("XOCLIP_STAGING_GOOGLE_EMAILS"),
             operator_emails=emails("XOCLIP_HOSTED_OPERATOR_EMAILS"),
+            max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
         )

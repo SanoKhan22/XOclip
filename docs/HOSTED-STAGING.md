@@ -68,3 +68,11 @@ Hosted Home uses the shared workspace layout and the verified cloud upload, rece
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
 - [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)
 - [x] Verify access with an invited Google session and replay an existing clip on the deployed Home route. The owner confirmed playback from Recent jobs.
+
+## Pilot usage limit
+
+- Set `XOCLIP_STAGING_DAILY_JOBS` at deployment to change the staging default of 3 new jobs per workspace per UTC day. The hosted API reads `XOCLIP_HOSTED_MAX_DAILY_JOBS`. The workspace concurrency cap still applies independently.
+- Count UTC-day admissions regardless of outcome. A repeat with the same idempotency key and source still returns its original job, even at the quota. The counter resets at midnight UTC. The API reports retry time in seconds.
+- [x] Verify quota enforcement with a limit of 2 in disposable PostgreSQL. Three concurrent requests yield two accepted jobs and one 429. Yesterday's job is excluded, cancelled jobs still count, and a replay reuses its existing result.
+- [ ] Verify the limit against the staging database without consuming the invited user's quota.
+- [ ] Set and verify the provider spending guard and confirm the pilot cohort before issuing invites.

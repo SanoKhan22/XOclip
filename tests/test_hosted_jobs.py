@@ -3,6 +3,7 @@
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
@@ -169,6 +170,36 @@ def main():
             conn.execute("UPDATE xoclip.jobs SET status = 'cancelled', stage = 'Cancelled' WHERE id = %s", (running_id,))
             conn.execute("UPDATE xoclip.job_attempts SET status = 'cancelled' WHERE job_id = %s", (running_id,))
         print("PASS cancelling running work records a request and keeps it counted until the worker stops")
+
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, status, created_at)
+            VALUES (%s, %s, %s, %s, 'done', date_trunc('day', now(), 'UTC') - interval '1 second')""",
+            (other_workspace, other_source, second, uuid4()),
+        )
+    quota = replace(settings, max_daily_jobs_per_workspace=2)
+    with TestClient(create_app(quota, **settings_args)) as client:
+        client.headers["Authorization"] = "Bearer second"
+        keys = [uuid4() for _ in range(3)]
+
+        def submit_daily(key):
+            return client.post(foreign_prefix, headers={"Idempotency-Key": str(key)}, json={"source_id": other_source})
+
+        with ThreadPoolExecutor(max_workers=3) as threads:
+            results = list(threads.map(submit_daily, keys))
+        assert sorted(result.status_code for result in results) == [202, 202, 429]
+        accepted_key, accepted = next((key, result.json()) for key, result in zip(keys, results)
+                                      if result.status_code == 202)
+        denied = next(result for result in results if result.status_code == 429)
+        assert "midnight UTC" in denied.json()["detail"]
+        assert 1 <= int(denied.headers["Retry-After"]) <= 86400
+        assert client.post(f"{foreign_prefix}/{accepted['id']}/cancel").json()["status"] == "cancelled"
+        assert submit_daily(uuid4()).status_code == 429
+        replay = submit_daily(accepted_key)
+        assert replay.status_code == 202 and replay.json()["id"] == accepted["id"]
+        assert client.get(foreign_prefix).status_code == 200
+        print("PASS the daily UTC quota excludes yesterday and preserves cancellations and replays")
+
 
 
 if __name__ == "__main__":

@@ -86,6 +86,11 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         raise HTTPException(503, "New clip jobs are temporarily paused. Your upload is saved.")
     if not jobs.ready_source(conn, workspace_id, body.source_id):
         raise HTTPException(409, "Choose a ready upload in this workspace.")
+    if settings.max_daily_jobs_per_workspace is not None:
+        daily = jobs.daily_admissions(conn, workspace_id)
+        if daily["used"] >= settings.max_daily_jobs_per_workspace:
+            raise HTTPException(429, "Daily clip job limit reached. Try again after midnight UTC.",
+                                headers={"Retry-After": str(daily["retry_after"])})
     if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
         raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
 

@@ -241,6 +241,8 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 ## Phases 2 and 3 — Learn, then expand
 
 - [ ] **2.1 Private pilot cohort.** Invite 5–10 creators, cap usage and spend, and record consent before saving any clip samples for review. Test invite admission and pausing.
+  - [x] Add a UTC daily job limit with idempotent replay and concurrent admission checks. Use 3 as the starting staging value. [Pilot usage checks](HOSTED-STAGING.md#pilot-usage-limit)
+  - [ ] Verify configured limits against staging and set a provider spending guard before expanding invites.
 - [ ] **2.2 Measure creator outcomes.** Review first-playable time, jobs that finish, clips downloaded or kept, missed moments, repeat submissions, and compute cost. Report sample size and group by source length. Use feedback to order improvements.
 - [ ] **3.1 Paid credits.** Add an append-only ledger, an auditable quota or reservation, payment event deduplication, and refunds. Test replay, concurrent submissions, failed jobs, and reconciliation in test mode before live billing.
 - [ ] **3.2 Expand creator workflows.** Choose the next editor, live clipping, brand, publishing, or team capability based on observed demand. Give each feature its own task, flag if needed, release check, and rollback.
