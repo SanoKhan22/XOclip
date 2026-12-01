@@ -7,7 +7,8 @@ import { useLocalCreators } from "@/features/creators/local-creators";
 import { Button } from "@/components/ui/button";
 import { LinkComposer, postLocal, SaveVideoActions, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
-import { eligibleJobKeys, isAllPicked, jobKey, selectableKeys, selectedClips, withJob, type Selection } from "@/features/library/selection";
+import { eligibleJobKeys, isAllPicked, jobKey, selectedClips, selectedForDelete, withJob, type Selection } from "@/features/library/selection";
+import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -57,6 +58,8 @@ export function LocalVideos() {
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<Selection>(() => new Set());
   const [notice, setNotice] = useState("");
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const undo = useUndoDelete();
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -153,7 +156,7 @@ export function LocalVideos() {
     try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Keep this choice in memory. */ }
   }
 
-  const videos = data ? visibleVideos(data.jobs, preferences, data.now) : [];
+  const videos = data ? visibleVideos(data.jobs, preferences, data.now).filter((job) => !hidden.has(job.id)) : [];
   const activeFilters = Object.values(preferences.filters).filter(Boolean).length;
   const filterFields = [
     { key: "creator", label: "Creator", options: [["", "Anyone"], ...(creators ?? []).map(({ id, name }) => [id, name])] },
@@ -181,6 +184,12 @@ export function LocalVideos() {
       </nav>
       {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
       {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
+      {undo.shown && (
+        <div className="undo-toast" role="status">
+          <span>{String(undo.shown.label)} deleted</span>
+          <Button type="button" variant="secondary" className="px-2" onClick={undo.undo}>Undo</Button>
+        </div>
+      )}
       <div hidden={section !== "videos"}>
       <div className="video-library-tools">
         <div className="clip-switch" role="group" aria-label="Video layout">
@@ -197,7 +206,30 @@ export function LocalVideos() {
           onSelectAll={() => setSelection(new Set(eligibleJobKeys(videos)))}
           onUnselectAll={() => setSelection(new Set())}
           onDownload={() => setNotice("Download is wired in the next step.")}
-          onDelete={() => setNotice("Delete is wired in the next step.")}
+          onDelete={() => {
+            if (!data) return;
+            const { videos: pickedVideos, clips: pickedClips } = selectedForDelete(selection, data.jobs);
+            const clipsInVideos = data.jobs.filter((job) => pickedVideos.includes(job.id))
+              .reduce((total, job) => total + job.clips.length, 0);
+            const restore = () => setHidden(new Set());
+            const keys = [...pickedVideos.map((id) => id), ...pickedClips.map(([job]) => job)];
+            setHidden(new Set(keys));
+            setSelecting(false);
+            setSelection(new Set());
+            undo.begin(deleteLabel(pickedVideos.length, pickedClips.length, clipsInVideos), async () => {
+              const result = await deleteNow(pickedVideos, pickedClips);
+              setData((current) => current && {
+                ...current,
+                jobs: current.jobs.filter((job) => !pickedVideos.includes(job.id)).map((job) => ({
+                  ...job,
+                  clips: job.clips.filter((clip) => !pickedClips.some(([jobId, clipId]) => jobId === job.id && clipId === clip.id)),
+                })),
+              });
+              setHidden(new Set());
+              const left = skippedMessage(result.skipped);
+              if (left) { setNotice(""); setSaveError(left); }
+            }, restore);
+          }}
           onCancel={() => { setSelecting(false); setSelection(new Set()); }}
           onFilter={() => setPanel(panel === "filter" ? null : "filter")}
           onSort={() => setPanel(panel === "sort" ? null : "sort")}

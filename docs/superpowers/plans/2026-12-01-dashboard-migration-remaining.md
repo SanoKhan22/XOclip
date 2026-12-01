@@ -219,7 +219,7 @@ git add saas/web/features/library/selection.ts saas/web/features/library/selecti
 git commit -m "Add the library selection model and toolbar"
 ```
 
-### Task 2: Delete with an 8-second undo
+### Task 2: Delete with an 8-second undo — DONE
 
 **Files:**
 - Create: `saas/web/features/library/undo-delete.ts`
