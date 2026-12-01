@@ -363,13 +363,13 @@ test("only the intended membership is removed", ...);
 
 - [x] **Step 6: Commit**
 
-### Task 5: Per-video menu
+### Task 5: Per-video menu — DONE
 
 **Files:** modify `local-videos.tsx`, `project-detail.tsx`; test `saas/web/e2e/local-video-menu.spec.ts`
 
-- [ ] Build the `vmenu` equivalent: `Open`, `Download clips`, `Take out of this collection` (only in a collection), `Delete`. Close on outside click and Escape, as `if (S.vmenu && !e.target.closest(".vmenu, [data-act=vmenu]"))`.
-- [ ] Tests for open/close, each item, and the menu not surviving navigation.
-- [ ] Commit.
+- [x] Build the `vmenu` equivalent: `Open`, `Download clips`, `Take out of this collection` (only in a collection), `Delete`. Close on outside click and Escape, as `if (S.vmenu && !e.target.closest(".vmenu, [data-act=vmenu]"))`.
+- [x] Tests for open/close, each item, and the menu not surviving navigation.
+- [x] Commit.
 
 ---
 

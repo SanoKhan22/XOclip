@@ -173,7 +173,7 @@ export function LocalVideos() {
     return pictures;
   }
 
-  function renderVideo(job: LocalJob) {
+  function renderVideo(job: LocalJob, inCollection?: string) {
     return (
       <div>
         <VideoCard job={job} creator={creators?.find((item) => item.id === job.creator)?.name} />
@@ -182,6 +182,12 @@ export function LocalVideos() {
             <VideoCardMarks videoKey={`j:${job.id}`} favourites={data.library.favourites} collections={data.library.collections} busy={saving}
               canDownload={job.clips.some((clip) => clip.status === "done")}
               onDownloadAll={() => setNotice(startZip(finishedPairs(job)))}
+              inCollection={Boolean(inCollection)}
+              onOpen={() => { window.location.assign(`/project/?localJob=${encodeURIComponent(job.id)}`); }}
+              onUncollect={inCollection ? () => {
+                void save(`/api/collections/${encodeURIComponent(inCollection)}/clips`, { remove: [`j:${job.id}`] });
+                setNotice("Taken out of the collection");
+              } : undefined}
               onFavourite={(add) => void save("/api/library/favourite", add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
               onCollect={(collectionId, add) => void save(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
                 add ? { add: [`j:${job.id}`] } : { remove: [`j:${job.id}`] })}
@@ -344,7 +350,7 @@ export function LocalVideos() {
           <Button type="button" variant="quiet" onClick={() => setSelectedCollection(undefined)}>All collections</Button>
           <SavedLibraryItems keys={collection.clips} jobs={data.jobs} renderVideo={(job) => (
             <>
-              {renderVideo(job)}
+              {renderVideo(job, collection.id)}
               <Button type="button" variant="quiet" className="px-2" aria-label="Take out of this collection"
                 onClick={() => {
                   void save(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { remove: [`j:${job.id}`] });

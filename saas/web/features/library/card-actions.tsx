@@ -1,7 +1,7 @@
 "use client";
 
-import { Download, Folder, Heart, Send, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Download, Film, Folder, Heart, MoreHorizontal, Send, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
 // The controls the built-in page draws on every card, copied from `clipHtml` and `markBtns` in
@@ -65,20 +65,43 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
 }
 
 // A video card carries the two marks and its own delete, which is what `markBtns` plus `vmenu` give it.
-export function VideoCardMarks({ videoKey, favourites, collections, busy, canDownload, onFavourite, onCollect, onDownloadAll, onDelete }: {
+export function VideoCardMarks({ videoKey, favourites, collections, busy, canDownload, inCollection, onFavourite, onCollect, onDownloadAll, onOpen, onUncollect, onDelete }: {
   videoKey: string;
   favourites: string[];
   collections: Collection[];
   busy?: boolean;
   // The built-in card only offers this when the video has at least one finished clip.
   canDownload?: boolean;
+  // Inside a collection the menu gains "Take out of this collection", as in `vmenu` in the built-in page.
+  inCollection?: boolean;
   onFavourite: (add: boolean) => void;
   onCollect: (collectionId: string, add: boolean) => void;
   onDownloadAll?: () => void;
+  onOpen: () => void;
+  onUncollect?: () => void;
   onDelete: () => void;
 }) {
   const kept = favourites.includes(videoKey);
   const [picking, setPicking] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
+
+  // `if (S.vmenu && !e.target.closest(".vmenu, [data-act=vmenu]"))` in the built-in page.
+  useEffect(() => {
+    if (!menu) return;
+    function onPointer(event: MouseEvent) {
+      if (!menuBox.current?.contains(event.target as Node)) setMenu(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenu(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
   return (
     <div className="library-save-actions">
       <Button type="button" variant="quiet" className="px-2" aria-pressed={kept} disabled={busy}
@@ -112,6 +135,32 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
       <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title="Delete this video" disabled={busy} onClick={onDelete}>
         <Trash2 size={16} aria-hidden="true" />
       </Button>
+      <div className="colcard-menu" ref={menuBox}>
+        <Button type="button" variant="quiet" className="px-2" aria-label="More for this video" title="More for this video"
+          aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <MoreHorizontal size={16} aria-hidden="true" />
+        </Button>
+        {menu && (
+          <div className="vmenu vmenu-card" role="menu">
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); onOpen(); }}>
+              <Film size={14} aria-hidden="true" /> Open
+            </button>
+            {canDownload && onDownloadAll && (
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); onDownloadAll(); }}>
+                <Download size={14} aria-hidden="true" /> Download clips
+              </button>
+            )}
+            {inCollection && onUncollect && (
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); onUncollect(); }}>
+                <X size={14} aria-hidden="true" /> Take out of this collection
+              </button>
+            )}
+            <button type="button" role="menuitem" onClick={() => { setMenu(false); onDelete(); }}>
+              <Trash2 size={14} aria-hidden="true" /> Delete
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
