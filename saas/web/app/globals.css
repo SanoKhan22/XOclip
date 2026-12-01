@@ -76,6 +76,17 @@ a, button { cursor: pointer; }
 .clip-cover .clip-score { left: 8px; right: auto; background: var(--orange); color: var(--ink); }
 .clip-title { display: block; padding: 0 12px 12px; color: var(--secondary); }
 .clip-card strong { display: block; padding: 10px 12px; }
+.clip-heading { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.clip-heading h2 { margin: 0; }
+.clip-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.clip-switch button { display: grid; place-items: center; width: 40px; height: 36px; border-radius: 5px; }
+.clip-switch button:hover, .clip-switch button[aria-pressed=true] { background: #ffeddb; color: #813c0e; }
+.clip-list { display: grid; gap: 8px; }
+.clip-list .clip-card { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; max-width: none; }
+.clip-list .clip-cover img { aspect-ratio: 1; }
+.clip-list .clip-cover span { top: auto; bottom: 3px; right: 3px; }
+.clip-list .clip-cover .clip-score { left: 3px; right: auto; }
+.clip-description { display: block; overflow-wrap: anywhere; }
 .review-panel { position: sticky; top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .review-panel video { display: block; margin: 0 auto 12px; width: min(100%, 28vh); aspect-ratio: 9/16; border-radius: 8px; background: var(--espresso); }
 

@@ -1,13 +1,25 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Download, Film } from "lucide-react";
+import { ArrowLeft, CircleAlert, Download, Film, LayoutGrid, List } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 
 function ClipReview({ clips }: { clips: Clip[] }) {
+  const [view, setView] = useState<"grid" | "list">("grid");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("xoclip.clipView") === "list") setView("list");
+    } catch { /* Storage can be disabled. */ }
+  }, []);
+
+  function changeView(next: "grid" | "list") {
+    setView(next);
+    try { localStorage.setItem("xoclip.clipView", next); } catch { /* Keep this choice in memory. */ }
+  }
+
   const selectedId = useSearchParams().get("clip");
   const selected = clips.find((clip) => clip.id === selectedId);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -39,8 +51,18 @@ function ClipReview({ clips }: { clips: Clip[] }) {
   return (
     <div className={selected ? "review-layout review-open" : "review-layout"}>
       <section className="clip-library" aria-label="Project clips">
-        <h2>Clips <small>{clips.length}</small></h2>
-        <ul className="clip-grid">
+        <div className="clip-heading">
+          <h2>Clips <small>{clips.length}</small></h2>
+          <div className="clip-switch" role="group" aria-label="Clip layout">
+            <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
+              <LayoutGrid size={18} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="List view" title="List view" aria-pressed={view === "list"} onClick={() => changeView("list")}>
+              <List size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
           {clips.map((clip) => (
             <li key={clip.id}>
               <button type="button" className="clip-card" aria-pressed={selected === clip}
@@ -50,8 +72,10 @@ function ClipReview({ clips }: { clips: Clip[] }) {
                   <span>{clip.duration}</span>
                   {clip.score !== undefined && <span className="clip-score" aria-label={`AI score ${clip.score}`}>{clip.score}</span>}
                 </span>
-                <strong>{clip.hook || clip.title}</strong>
-                {clip.hook && <small className="clip-title">{clip.title}</small>}
+                <span className="clip-description">
+                  <strong>{clip.hook || clip.title}</strong>
+                  {clip.hook && <small className="clip-title">{clip.title}</small>}
+                </span>
               </button>
             </li>
           ))}

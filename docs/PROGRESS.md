@@ -17,7 +17,9 @@ steps, verification, debugging, and agent handoffs.
 
 ## Phase 1 verification
 
-- 2026-12-01 — Creator migration step 1 is ready for owner review. The loopback Next.js preview at port 8769, path `/project/?job=local-review`, uses the same six finished clips as the built-in project. Checked all six hooks, titles, scores, rounded durations, thumbnail loads and last-clip playback/return at 1440px and 390px. Build, type check and six existing browser tests passed. The review JSON is supplied at build time via `XOCLIP_REVIEW_FIXTURE`; its media is local to the review export. A normal build uses the repository samples. Grid/list switching and filters are subsequent review steps.
+- 2026-12-01 — [x] Added the grid/list switch to the Next.js clip review. Grid is the default, and the browser remembers the chosen view. The build, type check, and eight Playwright tests passed on port 8769. The six-clip review project kept all six cards and their text in both layouts. Thumbnails loaded, the last clip played and returned to the list, and the list fit at 1440, 390, and 320 CSS pixels. Owner review remains open.
+
+- 2026-12-01 — Creator migration step 1 is ready for owner review. The loopback Next.js preview at port 8769, path `/project/?job=local-review`, uses the same six finished clips as the built-in project. Checked all six hooks, titles, scores, rounded durations, thumbnail loads and last-clip playback/return at 1440px and 390px. Build, type check and six existing browser tests passed. The review JSON is supplied at build time via `XOCLIP_REVIEW_FIXTURE`; its media is local to the review export. A normal build uses the repository samples.
 
 - 2026-12-01 — Revised Stage A clip review to open on a thumbnail grid. Verified the desktop side panel, mobile preview, return to grid, playback and matching MP4 download. The static build, type check and six desktop/mobile Playwright tests passed against the Docker preview on port 8769. Owner review remains open.
 

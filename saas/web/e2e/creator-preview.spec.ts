@@ -54,3 +54,26 @@ test("empty account leads to the file picker without horizontal overflow", async
   await expect(page.getByText("File selected for this preview.", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+test("creators can change clip layout and return to it after previewing", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Creator interview/ }).click();
+  const grid = page.getByRole("button", { name: "Grid view" });
+  const list = page.getByRole("button", { name: "List view" });
+  const cards = page.getByRole("region", { name: "Project clips" }).getByRole("listitem");
+  const titles = await cards.allTextContents();
+  await expect(grid).toHaveAttribute("aria-pressed", "true");
+  await list.click();
+  await page.reload();
+  await expect(list).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveText(titles);
+  const first = await cards.nth(0).boundingBox();
+  const second = await cards.nth(1).boundingBox();
+  expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+  await cards.first().getByRole("button").click();
+  await page.getByRole("button", { name: "Back to clips" }).click();
+  await expect(list).toHaveAttribute("aria-pressed", "true");
+  await grid.click();
+  await expect(grid).toHaveAttribute("aria-pressed", "true");
+  expect((await cards.nth(1).boundingBox())!.y).toBe((await cards.first().boundingBox())!.y);
+});
