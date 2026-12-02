@@ -120,6 +120,12 @@ Favourites and collections belong to the signed-in member of a workspace. Both a
 
 Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
 
+### Hosted clip remakes
+
+A remake queues a revision of a published clip in the same workspace. The saved clip ID and current media stay available while the remake is queued, runs or fails. The worker must publish the replacement video, cover and metadata together. Edits use original source timestamps and the 3–180-second editor range. Each clip allows one queued or running remake.
+
+Recorded jobs and remakes share the workspace's active-job limit. Remakes have a separate daily count that uses the configured daily job limit and resets at midnight UTC. The verified quota-exempt operator can bypass these workspace limits. The admission pause and one-active-remake-per-clip rule apply to every account.
+
 ### Hosted operations
 
 Only a configured operator with a verified Google email can use `/v1/ops`. The staging operator page lives at `/staging/ops/`. It shows job status, the last stage, and worker attempts using a job ID. It omits creator details, filenames, signed media links, and lease tokens. Use the job and attempt IDs to find the corresponding provider logs for a detailed failure category.

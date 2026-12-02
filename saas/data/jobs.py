@@ -25,8 +25,12 @@ def ready_source(conn, workspace_id, source_id):
 
 def active_count(conn, workspace_id):
     return conn.execute(
-        "SELECT count(*) AS active FROM xoclip.jobs WHERE workspace_id = %s AND status IN ('queued', 'running')",
-        (workspace_id,),
+        """SELECT (
+                SELECT count(*) FROM xoclip.jobs WHERE workspace_id = %s AND status IN ('queued', 'running')
+            ) + (
+                SELECT count(*) FROM xoclip.clip_remakes WHERE workspace_id = %s AND status IN ('queued', 'running')
+            ) AS active""",
+        (workspace_id, workspace_id),
     ).fetchone()["active"]
 
 

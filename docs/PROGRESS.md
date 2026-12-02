@@ -9,7 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] Add durable remake revisions and connect the verified renderer to scoped FastAPI and Modal dispatch.
+- [ ] Connect queued remake revisions to leased Modal execution and atomic publication, then wire the existing editor.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
@@ -18,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Added migration 0010 and the scoped remake submission and status API. PostgreSQL 17 clean and upgrade checks and all 32 hosted checks passed with a restricted API role. Verified request replay, changed payload rejection, the daily limit, shared active capacity, foreign workspace denial and the original signed links while a replacement is queued. Modal dispatch, atomic publication and the editor remain pending. [Remake checklist](EXECUTION.md#recorded-clip-trim-and-remake)
 
 - 2026-12-02 — Added the isolated recorded-remake renderer. It validates edits at 0.01-second precision, enforces an inclusive 3–180-second duration, and probes the original MP4 before rendering. An FFmpeg fixture extended a three-second clip to five seconds and rendered a three-second trim. It verified vertical output, timed captions with simulated speech recognition, a JPEG cover, and preserved source bytes. Thirty-one hosted checks passed with disposable PostgreSQL 17 and the limited API role. The API, publication transaction, Modal dispatch and editor remain pending. The signed-in saved-library review remains open because the browser session was inaccessible. [Execution checklist](EXECUTION.md#recorded-clip-trim-and-remake)
 
@@ -183,6 +185,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-02 — Queue remake revisions separately with a stable clip reference. Give remakes their own daily count using the pilot's configured daily job limit, and count recorded jobs and remakes together for active workspace capacity. This preserves the recorded source-minute allowance and limits concurrent processing. [Remake contract](PRD.md#hosted-clip-remakes)
 
 - 2026-12-02 — Use the 8769 shell on both the loopback and HTTPS dashboard so agents maintain one creator UI. Keep the existing Google return path inside the shell and keep the HTTPS host available for the FastAPI backend and remote pilot access. The numeric loopback URL is the primary review address. [Rollout checklist](EXECUTION.md#cloud-dashboard-cutover)
 

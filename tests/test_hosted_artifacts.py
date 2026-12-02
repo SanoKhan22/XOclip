@@ -65,6 +65,34 @@ def engine(state, *, update, checkpoint, log, clip_ready):
     update(state, status="done", stage="Done", progress=1.0, clips=clips)
 
 
+def check_remake_requests(client, workspace, other_workspace, job_id, other_headers, original, database_url):
+    base = f"/v1/workspaces/{workspace}/jobs/{job_id}/clips"
+    path = base + "/clip01/remakes"
+    edit = {"start": 1.25, "end": 6.25, "style": "clean", "captions": False}
+    key = {"Idempotency-Key": str(uuid4())}
+    assert client.post(path, headers=key, json={**edit, "start": -1}).status_code == 422
+    assert client.post(path, headers=key, json={**edit, "end": 12}).status_code == 422
+    queued = client.post(path, headers=key, json=edit)
+    assert queued.status_code == 202, queued.text
+    revision = queued.json()
+    assert revision["status"] == "queued" and revision["clip_id"] == "clip01"
+    assert queued.headers["cache-control"] == "no-store"
+    assert client.post(path, headers=key, json={**edit, "start": "1.250"}).json() == revision
+    assert client.post(path, headers=key, json={**edit, "end": 7}).status_code == 409
+    assert client.post(path, headers={"Idempotency-Key": str(uuid4())}, json=edit).status_code == 409
+    daily = client.post(base + "/clip02/remakes", headers={"Idempotency-Key": str(uuid4())}, json=edit)
+    assert daily.status_code == 429 and int(daily.headers["retry-after"]) > 0
+    status_path = f"{path}/{revision['id']}"
+    assert client.get(status_path).json() == revision
+    assert client.get(status_path, headers=other_headers).status_code == 404
+    assert client.get(status_path.replace(workspace, other_workspace), headers=other_headers).status_code == 404
+    assert client.get(status_path.replace("clip01", "clip02")).status_code == 404
+    assert client.get(base + "/clip01/links").json() == original
+    with workspaces.open_database(database_url) as conn:
+        assert jobs.active_count(conn, workspace) == 1
+    print("PASS remake validation, replay, quota and isolation preserve the original clip links")
+
+
 def check_saved_library(client, workspace, other_workspace, job_id, other_headers, conn):
     base = f"/v1/workspaces/{workspace}"
     assert client.get(base + "/library").json() == {"favourites": [], "collections": []}
@@ -109,7 +137,7 @@ def check_saved_library(client, workspace, other_workspace, job_id, other_header
 
 def main():
     first, second = uuid4(), uuid4()
-    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test")
+    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test", max_daily_jobs_per_workspace=1)
     storage = StorageFixture()
     events = []
 
@@ -128,13 +156,13 @@ def main():
         with workspaces.open_database(settings.database_url) as conn:
             return operation(conn, *args, **kwargs)
 
-    def seed_upload(conn, workspace, user):
+    def seed_upload(conn, workspace, user, source_seconds=None):
         source = uuid4()
         conn.execute(
             """INSERT INTO xoclip.upload_sessions
-            (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag)
-            VALUES (%s, %s, %s, 'fixture.mp4', 100, %s, 'fixture', 'ready', '"saved-etag"')""",
-            (source, workspace, user, str(source)),
+            (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag, source_seconds)
+            VALUES (%s, %s, %s, 'fixture.mp4', 100, %s, 'fixture', 'ready', '"saved-etag"', %s)""",
+            (source, workspace, user, str(source), source_seconds),
         )
         return source
 
@@ -146,7 +174,7 @@ def main():
         other_headers = {"Authorization": "Bearer second"}
         workspace = client.post("/v1/workspaces/personal").json()["id"]
         other_workspace = client.post("/v1/workspaces/personal", headers=other_headers).json()["id"]
-        source_id = transaction(seed_upload, workspace, first)
+        source_id = transaction(seed_upload, workspace, first, 9)
         admitted = client.post(f"/v1/workspaces/{workspace}/jobs", headers={"Idempotency-Key": str(uuid4())},
                                json={"source_id": str(source_id)})
         assert admitted.status_code == 202, admitted.text
@@ -179,6 +207,9 @@ def main():
             assert client.get(path, headers=other_headers).status_code == 404
         assert len(storage.signatures) == 2
         print("PASS a lost delivery response leaves one MP4 and one JPEG per clip and only the owner workspace can get links")
+
+        check_remake_requests(client, workspace, other_workspace, job["id"], other_headers,
+                              signed.json(), settings.database_url)
 
         with workspaces.open_database(settings.database_url) as conn:
             check_saved_library(client, workspace, other_workspace, job["id"], other_headers, conn)
