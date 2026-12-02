@@ -9,7 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] **Start here.** Reproduce and automate [recorded-job recovery](EXECUTION.md#a1-automatic-recorded-job-recovery) with disposable Postgres and a fake dispatcher.
+- [ ] **Recorded recovery rollout.** The offline implementation and tests passed. Verify the budget and complete the [cloud rollout and smoke checks](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Extend the [operator view](EXECUTION.md#a2-minimum-operator-view) and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
 - [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
@@ -17,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Implemented recorded dispatch recovery with a two-minute reservation, 30-minute hold after acknowledgement, and opt-in two-minute Modal schedule. Disposable PostgreSQL 17 verified failed dispatch, overlapping recovery, stale claims, one published clip and one 30-second allowance charge. The existing CI fixtures left unrelated queued jobs in the shared test database, so the new case isolates those synthetic rows. Clean and upgrade migrations passed. No cloud job was started. [Recovery delivery and rollout](EXECUTION.md#a1-automatic-recorded-job-recovery)
 
 - 2026-12-02 — Added a local-only recorded-job capacity simulator and verified hourly arrivals, a 10,000-job burst, account limits, retry work, and budget math without cloud renders. The [capacity runbook](CAPACITY.md) records assumptions, local API/Postgres load testing, and the remaining capped cloud calibration.
 

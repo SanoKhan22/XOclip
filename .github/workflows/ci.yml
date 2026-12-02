@@ -89,7 +89,8 @@ jobs:
           video_deletion=saas/data/migrations/0013_video_deletion.sql
           creators=saas/data/migrations/0014_creators.sql
           creator_jobs=saas/data/migrations/0015_creator_jobs.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs"; do
+          recorded_dispatch=saas/data/migrations/0016_recorded_dispatch.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -101,7 +102,7 @@ jobs:
                 GRANT UPDATE (status, object_etag, source_seconds) ON xoclip.upload_sessions TO xoclip_api_test;
                 GRANT SELECT, INSERT ON xoclip.jobs, xoclip.job_attempts TO xoclip_api_test;
                 GRANT UPDATE (status, stage, cancel_requested_at, progress, deleted_at) ON xoclip.jobs TO xoclip_api_test;
-                GRANT UPDATE (status, lease_token, lease_expires_at, checkpoint) ON xoclip.job_attempts TO xoclip_api_test;
+                GRANT UPDATE (status, lease_token, lease_expires_at, checkpoint, dispatch_after) ON xoclip.job_attempts TO xoclip_api_test;
                 GRANT SELECT, INSERT ON xoclip.clip_artifacts TO xoclip_api_test;
                 GRANT SELECT, UPDATE ON xoclip.hosted_admission TO xoclip_api_test;
                 GRANT SELECT, INSERT, UPDATE, DELETE ON xoclip.library_collections TO xoclip_api_test;
@@ -142,6 +143,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$video_deletion"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$creators"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$creator_jobs"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$recorded_dispatch"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

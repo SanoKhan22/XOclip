@@ -158,6 +158,8 @@ Recorded jobs and remakes share the workspace's active-job limit. Remakes have a
 
 Only a configured operator with a verified Google email can use `/v1/ops`. The staging operator page lives at `/staging/ops/`. It shows job status, the last stage, and worker attempts using a job ID. It omits creator details, filenames, signed media links, and lease tokens. Use the job and attempt IDs to find the corresponding provider logs for a detailed failure category.
 
+Recorded attempts keep a dispatch eligibility timestamp. The API and recovery process reserve an eligible attempt for two minutes before submitting it to Modal. A confirmed submission defers redispatch for 30 minutes if the attempt remains queued. Worker claims and publication leases still control who can render and publish. The scheduled recovery pass is enabled explicitly at deploy time, runs every two minutes, and processes up to 20 expired leases and two due recorded dispatches per pass. These are pilot bounds. Queue-age measurements and provider usage determine whether to raise them.
+
 The admission switch is shared across API instances. While paused, new jobs receive HTTP 503. Existing jobs, playback, worker recovery, and idempotent replays remain available. Creators can retry a saved upload when admission resumes.
 
 ### Recorded engine contract

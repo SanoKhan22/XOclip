@@ -152,3 +152,32 @@ def recover_expired(conn, *, limit):
         )
         recovered += 1
     return recovered
+
+
+def reserve_dispatch(conn, *, limit, attempt_id=None):
+    """Temporarily reserve queued attempts before calling the external dispatcher."""
+    return conn.execute(
+        """WITH due AS (
+            SELECT a.id
+            FROM xoclip.job_attempts a JOIN xoclip.jobs j ON j.id = a.job_id
+            WHERE a.status = 'queued' AND a.dispatch_after <= now()
+                AND j.status = 'queued' AND j.cancel_requested_at IS NULL
+                AND (%s::uuid IS NULL OR a.id = %s)
+            ORDER BY a.dispatch_after, a.created_at, a.id
+            LIMIT %s FOR UPDATE OF a SKIP LOCKED
+        )
+        UPDATE xoclip.job_attempts a
+        SET dispatch_after = now() + interval '2 minutes'
+        FROM due WHERE a.id = due.id
+        RETURNING a.id AS attempt_id, a.job_id, a.dispatch_after""",
+        (attempt_id, attempt_id, limit),
+    ).fetchall()
+
+
+def acknowledge_dispatch(conn, reservation):
+    # A running worker or a newer reservation wins over a late acknowledgement.
+    conn.execute(
+        """UPDATE xoclip.job_attempts SET dispatch_after = now() + interval '30 minutes'
+        WHERE id = %(attempt_id)s AND status = 'queued' AND dispatch_after = %(dispatch_after)s""",
+        reservation,
+    )

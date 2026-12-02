@@ -74,32 +74,40 @@ def render_remake(remake_id: str) -> str:
         store.close()
 
 
-@app.function(image=database_image, secrets=[database_secret], timeout=60, max_containers=1)
-def dispatch_pending() -> dict:
-    """Recover expired leases and dispatch a small batch when invoked in staging."""
-    from saas.data import attempts, jobs, remakes, workspaces
-    from saas.events import configure, emit
+def spawn_recorded(job_id, attempt_id):
+    render_attempt.spawn(str(job_id), str(attempt_id))
+
+
+def _recover_recorded():
+    from saas.events import configure
+    from saas.workers.dispatch import recover_recorded
 
     configure()
+    return recover_recorded(os.environ[DATABASE_KEY], spawn_recorded)
+
+
+recovery_schedule = modal.Period(minutes=2) if os.environ.get("XOCLIP_SCHEDULE_RECORDED_RECOVERY") == "1" else None
+
+
+@app.function(image=database_image, secrets=[database_secret], schedule=recovery_schedule,
+              timeout=60, max_containers=1)
+def recover_recorded_pending() -> dict:
+    return _recover_recorded()
+
+
+@app.function(image=database_image, secrets=[database_secret], timeout=60, max_containers=1)
+def dispatch_pending() -> dict:
+    """Manually recover recorded jobs and remakes."""
+    from saas.data import remakes, workspaces
+    from saas.events import emit
+
+    recorded = _recover_recorded()
     with workspaces.open_database(os.environ[DATABASE_KEY]) as conn:
         conn.execute("SET LOCAL lock_timeout = '5s'")
         conn.execute("SET LOCAL statement_timeout = '10s'")
-        recovered = attempts.recover_expired(conn, limit=20)
-        batch = jobs.pending_attempts(conn, limit=2)
         recovered_remakes = remakes.recover_expired(conn, limit=20)
         remake_batch = remakes.pending(conn, limit=2)
 
-    dispatched = 0
-    for attempt in batch:
-        try:
-            render_attempt.spawn(str(attempt["job_id"]), str(attempt["attempt_id"]))
-        except Exception as exc:
-            emit("job.dispatch_failed", job_id=attempt["job_id"], attempt_id=attempt["attempt_id"],
-                 component="dispatcher", error_code=type(exc).__name__, level=logging.WARNING)
-        else:
-            dispatched += 1
-            emit("job.dispatched", job_id=attempt["job_id"], attempt_id=attempt["attempt_id"],
-                 component="dispatcher")
     dispatched_remakes = 0
     for remake in remake_batch:
         fields = {"job_id": remake["job_id"], "attempt_id": remake["attempt_id"],
@@ -111,5 +119,5 @@ def dispatch_pending() -> dict:
         else:
             dispatched_remakes += 1
             emit("remake.dispatched", **fields)
-    return {"recovered": recovered, "dispatched": dispatched,
+    return {**recorded,
             "recovered_remakes": recovered_remakes, "dispatched_remakes": dispatched_remakes}

@@ -245,11 +245,17 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 ### A1. Automatic recorded-job recovery
 
-- [ ] Trace admission, immediate dispatch, recovery selection and worker claim in `saas/api/jobs.py`, `saas/data/jobs.py`, `saas/data/attempts.py` and `saas/workers/modal_app.py`. Record how queued, cancelled and expired attempts are selected and which locks guard transitions.
-- [ ] Extend `tests/test_hosted_jobs.py` and `tests/test_hosted_worker.py` where applicable. Use disposable Postgres and a fake dispatcher. Reproduce a committed job whose first dispatch fails and whose next recovery pass dispatches the same attempt. Cover overlapping passes, an expired lease, cancellation, and a delayed worker that starts after a newer claim.
-- [ ] Implement bounded periodic recovery using the existing recovery entry point. Choose and document cadence, batch size, how an in-flight dispatch avoids duplicate work, and the rollback switch before deploying. Keep database transactions short and keep worker claims and publication idempotent.
-- [ ] Verify a failed dispatch recovers without a manual call, duplicate delivery attempts cannot publish a second result or charge the account twice, and cancelled jobs stay out of dispatch. Keep the tests offline with fake storage and rendering where possible.
-- [ ] Record `job_id`, `attempt_id`, revision and stage for admission, dispatch failure, recovered dispatch, claim and publication. Correlate a fixture from admission to completion and document which log entry identifies the first failing stage. Keep provider credentials, signed URLs and private media out of logs.
+- [x] Trace admission, immediate dispatch, recovery selection and worker claim in `saas/api/jobs.py`, `saas/data/jobs.py`, `saas/data/attempts.py` and `saas/workers/modal_app.py`. Record how queued, cancelled and expired attempts are selected and which locks guard transitions.
+- [x] Extend `tests/test_hosted_worker.py` alongside the existing admission checks in `tests/test_hosted_jobs.py`. Use disposable Postgres and a fake dispatcher. Reproduce a committed job whose first dispatch fails and whose next recovery pass dispatches the same attempt. Cover overlapping passes, an expired lease, cancellation, and a delayed worker that starts after a newer claim.
+- [x] Implement bounded periodic recovery using the existing recovery entry point. Choose and document cadence, batch size, how an in-flight dispatch avoids duplicate work, and the rollback switch before deploying. Keep database transactions short and keep worker claims and publication idempotent.
+- [x] Verify the local recovery pass retries failed dispatch, concurrent passes send once, an expired claim gets a replacement, and publication and the 30-second charge happen once. Verify cancellation and stale claims. Use disposable PostgreSQL 17 and fake storage and rendering.
+- [x] Record `job_id`, `attempt_id`, revision and stage for admission, dispatch failure, recovered dispatch, claim and publication. Correlate the recovery fixture’s dispatch timeout, retry, replacement claim and publication. The first failing event is `job.dispatch_failed` with `TimeoutError`. Keep provider credentials, signed URLs and private media out of logs.
+
+#### A1 rollout and rollback
+
+- [ ] Verify the cloud budget before enabling the scheduled function. Apply migration `0016_recorded_dispatch.sql`, then grant `UPDATE (dispatch_after)` on `xoclip.job_attempts` to the deployed API and worker database roles. Verify both profiles can read and update the dispatch timestamp. Existing API releases can use the database with the additive column present.
+- [ ] Deploy with `XOCLIP_SCHEDULE_RECORDED_RECOVERY=1` to opt in to a two-minute Modal schedule. Confirm scheduled invocations and correlate one approved recovery smoke. A failed submission first becomes due two minutes after reservation. A confirmed but still-unclaimed submission becomes due after 30 minutes. Manual `dispatch_pending` also handles remakes.
+- [ ] To stop scheduled recovery, redeploy with the flag unset. Existing jobs and playback remain available. Retain the additive migration during rollback. Check the backlog and any acknowledged or leased attempts before manual intervention.
 
 ### A2. Minimum operator view
 

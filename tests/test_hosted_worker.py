@@ -21,7 +21,7 @@ def main():
         with workspaces.open_database(database_url) as conn:
             return operation(conn, *args, **kwargs)
 
-    def seed(conn, size):
+    def seed(conn, size, source_seconds=None):
         workspace = workspaces.ensure_personal(conn, user)["id"]
         source = uuid4()
         conn.execute(
@@ -30,7 +30,7 @@ def main():
             VALUES (%s, %s, %s, 'fixture.mp4', %s, %s, 'fixture', 'ready', '"saved-etag"')""",
             (source, workspace, user, size, str(source)),
         )
-        return jobs.create(conn, workspace, source, user, uuid4())
+        return jobs.create(conn, workspace, source, user, uuid4(), source_seconds)
 
     def expire(claim):
         with workspaces.open_database(database_url) as conn:
@@ -156,6 +156,54 @@ def main():
     assert saved["checkpoint"] == {"blocks": 1, "clips_rendered": 1}
     print("PASS source staging, workspace engine context, durable checkpoint, and scratch cleanup"
           + (" with a decoded render" if source_file else ""))
+
+
+    from saas.workers.dispatch import dispatch_recorded, recover_recorded
+
+    # Earlier CI scripts leave synthetic jobs queued in the shared disposable database.
+    with workspaces.open_database(database_url) as conn:
+        conn.execute("UPDATE xoclip.job_attempts SET dispatch_after = now() + interval '1 hour' WHERE status = 'queued'")
+    pending = transaction(seed, 100, 30)
+    cancelled = transaction(seed, 100)
+    transaction(jobs.request_cancel, cancelled["id"], queued=True)
+    target = (pending["id"], pending["attempt_id"])
+
+    def timeout(*_args):
+        raise TimeoutError("fixture")
+
+    assert not dispatch_recorded(database_url, timeout, *target)
+    assert recover_recorded(database_url, lambda *_: None)["dispatched"] == 0
+    with workspaces.open_database(database_url) as conn:
+        conn.execute("UPDATE xoclip.job_attempts SET dispatch_after = now() WHERE id = %s", (target[1],))
+
+    sent = []
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        list(threads.map(lambda _: recover_recorded(database_url, lambda *ids: sent.append(ids)), range(2)))
+    assert sent == [target], sent
+    assert recover_recorded(database_url, lambda *_: None)["dispatched"] == 0
+
+    recovered = transaction(attempts.claim, *target, lease_seconds=120)
+    assert recovered is not None
+    assert transaction(attempts.claim, *target, lease_seconds=120) is None
+    expire(recovered)
+    sent.clear()
+    result = recover_recorded(database_url, lambda *ids: sent.append(ids))
+    assert result == {"recovered": 1, "dispatched": 1}
+    replacement, = sent
+    assert replacement[0] == target[0] and replacement[1] != target[1]
+    assert transaction(attempts.claim, *target, lease_seconds=120) is None
+    source_file = None
+    prepared = {**pending, "attempt_id": replacement[1]}
+    assert run_attempt(database_url, StoreFixture(), *replacement, engine=fake_engine)["status"] == "done"
+    assert run_attempt(database_url, StoreFixture(), *replacement, engine=fake_engine)["status"] == "skipped"
+    with workspaces.open_database(database_url) as conn:
+        output = conn.execute(
+            """SELECT count(*) AS clips FROM xoclip.clip_artifacts c
+            JOIN xoclip.job_attempts a ON a.id = c.attempt_id WHERE a.job_id = %s""", (target[0],),
+        ).fetchone()
+        assert output["clips"] == 1
+        assert jobs.processing_usage(conn, user)["used_seconds"] == 30
+    print("PASS dispatch retry, overlapping recovery, cancellation, replacement and one publication/charge")
 
 
 if __name__ == "__main__":
