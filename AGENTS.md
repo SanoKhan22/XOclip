@@ -14,10 +14,10 @@ creators, code, data, and cost. Update the PRD and record the dated reason in th
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
 
-**XOclip is one cloud SaaS.** `saas/web/` is the only frontend. Port 8769 is a development preview
-of that application. HTTPS staging and production deploy the same routes and components against hosted services.
-Use the 8769 dashboard shell for all cloud-connected screens on every origin. Keep the Google return route
-inside that shell. Verify the sidebar and mobile menu on both the preview and the hosted export when they change.
+**XOclip is one cloud SaaS.** `saas/web/` is the only frontend. Serve the dashboard at
+`http://127.0.0.1:8769/` for current reviews. The Modal deployment serves FastAPI and workers only.
+Keep browser API requests relative to the dashboard origin, with the upstream configured in the proxy.
+Deploy this same Next.js app when `xoclip.com` is ready. Keep the Google return route inside the dashboard.
 
 The browser uses Supabase Auth for Google and verified email sign-in and sends its access token to
 `saas/api/`. FastAPI checks workspace membership and entitlement, persists records in Supabase Postgres,

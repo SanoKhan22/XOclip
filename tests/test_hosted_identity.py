@@ -65,6 +65,12 @@ def main():
 
     with TestClient(create_app(settings, auth_transport=httpx.MockTransport(supabase))) as client:
         assert client.get("/healthz").json() == {"ok": True}
+        config = client.get("/staging/config")
+        assert config.status_code == 200 and config.headers["Cache-Control"] == "no-store"
+        assert config.json() == {"url": settings.supabase_url, "publishable_key": settings.supabase_publishable_key}
+        for path in ("/", "/videos/", "/staging/", "/staging/ops/"):
+            assert client.get(path).status_code == 404, path
+        print("PASS FastAPI provides browser auth configuration and serves only API routes")
         assert client.get("/openapi.json").json()["paths"]["/v1/me"]["get"]["security"]
         requests = [None, "Basic c2Vzc2lvbg==", "Bearer", "Bearer expired", "Bearer invalid"]
         for authorization in requests:

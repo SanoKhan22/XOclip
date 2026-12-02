@@ -25,9 +25,9 @@ Use the owner-supplied XO-face artwork as the source for the XOclip logo and San
 
 XOclip is one cloud SaaS. `saas/web/` uses Supabase Auth for Google and verified email sign-in and sends the access token to `saas/api/`. FastAPI owns workspace authorization and durable state in Supabase Postgres. It dispatches processing to Modal and authorizes direct transfers to private Cloudflare R2. Workers reuse the Python clipping engine and publish results to R2.
 
-The cutover requires port 8769, HTTPS staging and production to run the same Next.js screens. Their deployment configuration selects the cloud environment. Remove the Studio proxy and frontend mode switches at cutover. Home, All Videos, Creators, Setup, Live, Settings, Profile, Usage and the Clip Dialog remain in the single dashboard.
+Use port 8769 as the sole dashboard origin during development and pilot review. The loopback proxy forwards relative cloud requests to the API-only Modal deployment. The existing Google callback returns to 8769. Supabase Auth and R2 authorize the dashboard callback and upload origin respectively. Remove the Studio proxy and frontend mode switches as their cloud replacements pass verification. Home, All Videos, Creators, Setup, Live, Settings, Profile, Usage and the Clip Dialog remain in the single dashboard.
 
-Use the 8769 dashboard shell on every origin, including its responsive sidebar. Serve the Google return path inside that shell. The loopback origin is for local review. The hosted HTTPS origin serves the FastAPI backend and gives invited testers remote access to the same dashboard. Its hostname can move when the API, Google return URLs and R2 origins move together.
+When `xoclip.com` is ready, deploy the same Next.js app behind that domain and route its API requests to FastAPI. Add the exact branded Google return URL to Supabase and the branded upload origin to R2 at that cutover. Reuse the current workspace and private media when deploying against the existing database and bucket.
 
 Enable recorded links through the existing composer as each supported source passes cloud validation. Apply the same server-verified duration and admission rules used for uploads. See the [frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cloud cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 

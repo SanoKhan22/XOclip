@@ -1,24 +1,19 @@
-# XOclip hosted staging check
+# XOclip cloud API and local dashboard
 
-Use this check alongside the [execution plan](EXECUTION.md#cloud-dashboard-cutover). Port 8769 and the hosted HTTPS origin serve the same Next.js dashboard shell. The hosted deployment also runs the FastAPI backend used by both origins and dispatches jobs to Modal. Use an allowlisted Google account and a synthetic MP4 with video and audio. Keep the bucket private and the database URL in a staging secret.
-
-- [ ] Verify Google OAuth can start from the exact staging HTTPS URL and return to it. Verify an anonymous, expired, uninvited and unverified session cannot provision a workspace. Test genuine browser sign-in once the test account is available.
-- [ ] Deploy the hosted API with one active job per staging workspace and a separate limited database role. Verify upload session creation, exact-origin R2 PUT preflight, transfer and part retry, and finalization.
-- [ ] Verify the API passes the committed job and attempt to Modal. Use the existing worker with private R2 storage and a checked database certificate. Record disposition and timing with IDs.
-- [ ] Poll status through the API. Verify the browser can play a private clip, download it and refresh expired links. Verify a repeated admission key yields one job. Leave live acceptance open until those checks run.
-- [ ] Record the deployed revision, timings, any provider actions still needed, and which observed evidence came from local fixtures versus staging. Roll back by rolling out the last verified revision and its static export. Preserve database records and private objects from completed runs.
+Use [port 8769](http://127.0.0.1:8769/) for the dashboard. The Modal app publishes the API and worker functions.
+Keep the bucket private and the database URL in the scoped Modal secrets.
 
 ## Deployment
 
-- Build the hosted static Next.js export with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1` and with `XOCLIP_REVIEW_FIXTURE` and `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS` unset. Set `XOCLIP_STAGING_WEB_EXPORT` to an isolated build output directory when working next to a running local preview.
-- Keep the existing worker secrets separate from `xoclip-staging-api`. The latter contains the API role's pooler URL, Supabase URL and publishable key, `XOCLIP_STAGING_GOOGLE_EMAILS`, and `XOCLIP_HOSTED_MAX_ACTIVE_JOBS=1`. The API role uses the same table permissions described in the execution plan. The API does not require access to the Auth schema or permission to write clip artifacts.
-- Set `XOCLIP_HOSTED_DB_CA_FILE` to the Supabase database CA and `XOCLIP_REVISION` to the verified source revision. Run `modal deploy --name xoclip-hosted-staging -m saas.workers.modal_staging`. This deploys the page/API and the recorded worker. The API dispatches each newly accepted job after its admission transaction commits. The staging recovery function is available for manual dispatch of queued or expired work.
-- Allow the exact Google return URLs for each origin in Supabase Auth, including `http://127.0.0.1:8769/staging/` for the preview. Allow the corresponding **origins** without paths in the upload bucket's CORS PUT rule. Preserve other active origins and keep the bucket private.
-- Check `GET /healthz`, Home at `/`, the Google return route at `/staging/`, and that `GET /v1/me` without a session returns HTTP 401. Check that Google returns to `/staging/` and then resumes the screen where sign-in began. An invited user can provision a workspace and submit an MP4. A browser without an invited verified Google session cannot provision, upload or submit.
+- Build the local static export with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm --prefix saas/web run build`. The latter flag remains for Studio workflows awaiting cloud cutover.
+- Set `XOCLIP_HOSTED_DB_CA_FILE` to the Supabase database CA and `XOCLIP_REVISION` to the verified source revision. Run `modal deploy --name xoclip-cloud-api --strategy rolling -m saas.workers.modal_api`. The API schedules work after admission commits. The deployed recovery function can redispatch queued work or recover expired leases.
+- In the [8769 nginx config](../deploy/nginx-local-creator.conf), set the cloud route's `proxy_pass` to the deployed API origin. Run `docker exec xoclip-creator-local nginx -t` before reloading. The dashboard build uses relative API paths.
+- Keep `http://127.0.0.1:8769/staging/` in Supabase's auth redirect allowlist and `http://127.0.0.1:8769` in the private R2 bucket's upload CORS rule. The current Google and R2 configuration works with the local browser origin.
+- Verify API health, auth config, protected routes, and the 8769 dashboard. Confirm an invited session can reopen an existing job and submit an MP4. Roll back by redeploying a verified API-only release and reloading the prior verified proxy configuration as needed. Preserve the database and R2 objects.
 
-For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Never record the signed URL or session token.
+For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Keep signed URLs and tokens out of logs.
 
-## Latest verification
+## Historical pilot verification
 
 [Hosted dashboard](https://sanokhan22--xoclip-staging.us-east.modal.run/) · [Modal deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging) · [Progress and run IDs](PROGRESS.md#hosted-staging)
 
@@ -52,7 +47,7 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 - The Modal API uses a separate `xoclip-staging-ops` secret with `XOCLIP_HOSTED_OPERATOR_EMAILS`. Put only approved, verified operator emails in that allowlist. The staging invite check still applies.
 - Sign in at `/staging/`, then open `/staging/ops/` in the same tab. Lookup takes a job ID. Record the safe stage and attempt IDs, then correlate them to the worker logs. The pause switch changes new admission only.
 - An older API revision predating the pause check can accept new jobs during rollback. If admission must remain paused, stop new traffic before switching revisions. Keep the additive table and verify its saved state after restoring a compatible release.
-- The current Modal plan rejects `modal app rollback`. Use a rolling redeployment from the last verified source revision and its matching static export instead. Prepare both the target and current builds before starting. Confirm the staging queue is clear. Deploy with `modal deploy --name xoclip-hosted-staging --strategy rolling -m saas.workers.modal_staging` and the corresponding `XOCLIP_REVISION` and `XOCLIP_STAGING_WEB_EXPORT`. Verify health, creator routes, operator routes where supported, and the saved data after switching. Keep the database and R2 objects in place throughout.
+- The current Modal plan rejects `modal app rollback`. Use a rolling redeployment from the last verified source revision and its matching static export instead. Prepare both the target and current builds before starting. Confirm the staging queue is clear. For the current API-only deployment, use the command in [Deployment](#deployment). Verify health, creator routes, operator routes where supported, and the saved data after switching. Keep the database and R2 objects in place throughout.
 
 - [x] Verify access control and pause/replay behavior against disposable PostgreSQL. Verify the operator controls and safe failed-job lookup in desktop and phone Chromium fixtures.
 - [x] Deploy the page and verify live health, anonymous API denial and a read-only smoke against staging PostgreSQL. Run hosted browser fixture coverage against the live export. [Progress record](PROGRESS.md#hosted-staging)
@@ -61,7 +56,7 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 - [x] Run the previous API revision in isolation against upgraded staging data. Verify health, saved job readback and signed clip-link issuance.
 - [x] Rehearse a live staging traffic switch using a previous-build redeployment. Verify creator health, preserved data, and the restored operator page and permission gate. [Run evidence](PROGRESS.md#hosted-staging)
 
-## Hosted Home
+## Historical hosted Home verification
 
 Hosted Home uses the shared workspace layout and the verified cloud upload, recent jobs, preview and download components. Access to data and submission still requires an invited Google session. The hosted root has links only for the creator workflows enabled in this pilot. Google returns through the existing allowlisted staging callback, which brings creators back to Home when sign-in started there.
 

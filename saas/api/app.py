@@ -82,6 +82,11 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     async def unavailable(_request: Request, _exc: StorageUnavailable):
         return JSONResponse({"detail": "Upload storage is temporarily unavailable."}, status_code=503)
 
+    @app.get("/staging/config", include_in_schema=False)
+    def browser_auth_config():
+        return JSONResponse({"url": settings.supabase_url, "publishable_key": settings.supabase_publishable_key},
+                            headers={"Cache-Control": "no-store"})
+
     @app.get("/healthz")
     def health():
         return {"ok": True}
