@@ -267,7 +267,7 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 ### A3. Capacity and budget release gate
 
-- [ ] Run synthetic admission and polling with disposable Postgres and no cloud worker. Test a large queued backlog and vary arrival rate independently. Check replay, repeat submissions, connection pressure, p95 API latency, and oldest queued age. Record workload, results and errors in the progress log.
+- [x] Run synthetic admission and polling with disposable Postgres and no cloud worker. See the [baseline](CAPACITY.md#baseline-on-disposable-postgresql-17). Test a large queued backlog and vary arrival rate independently. Check replay, repeat submissions, connection pressure, p95 API latency, and oldest queued age. Record workload, results and errors in the progress log.
 - [ ] Before live calibration, verify the workspace usage and spend limits and agree a batch ceiling. Confirm the operator can stop new admissions. Use the existing pilot worker cap for the first short representative runs.
 - [ ] Measure admission to claim, claim to publication, time to playable clip, failure and retry count, and billable usage. Feed measured duration and cost into the local simulator. Propose a queue-wait target and worker cap within the verified budget. A higher cap requires observed demand and a reviewed measurement record.
 

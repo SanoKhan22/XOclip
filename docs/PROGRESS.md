@@ -18,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Ran the local FastAPI capacity harness against disposable PostgreSQL 17. Tested 200 new jobs and 600 status reads per run with zero and 10,000 preexisting jobs, at 10 and 20 concurrent callers. At the 10,000-job backlog, admission p95 rose from 383.0 to 768.7 ms as sampled database connections rose from 10 to 20. All status checks, replays, quota rejections and simulated dispatch and claim recovery passed. No cloud requests or renders ran. [Method and results](CAPACITY.md#local-api-and-database-load-check)
+
 - 2026-12-02 — Added the operator-only recorded queue summary and failure inspection to the existing Ops view. Verified 11 hosted job checks on disposable PostgreSQL 17 with the restricted role, the Next.js export, desktop and mobile Ops fixtures, and nginx configuration syntax. The tests covered unauthorized access, queue refresh and error recovery, failure lookup, and pause/resume. Live rollout remains open. No Modal jobs ran. [Operator view checklist](EXECUTION.md#a2-minimum-operator-view)
 
 - 2026-12-02 — Implemented recorded dispatch recovery with a two-minute reservation, 30-minute hold after acknowledgement, and opt-in two-minute Modal schedule. Disposable PostgreSQL 17 verified failed dispatch, overlapping recovery, stale claims, one published clip and one 30-second allowance charge. The existing CI fixtures left unrelated queued jobs in the shared test database, so the new case isolates those synthetic rows. Clean and upgrade migrations passed. No cloud job was started. [Recovery delivery and rollout](EXECUTION.md#a1-automatic-recorded-job-recovery)
