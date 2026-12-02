@@ -1,26 +1,26 @@
 # XOclip hosted staging check
 
-Use this check alongside the [execution plan](EXECUTION.md#phase-1-exit-check). The staging page, API and worker have a separate deployment from the local dashboard. Use an allowlisted Google account and a synthetic MP4 with video and audio. Keep the bucket private and the database URL in a staging secret.
+Use this check alongside the [execution plan](EXECUTION.md#cloud-dashboard-cutover). Port 8769 and the hosted HTTPS origin serve the same Next.js dashboard shell. The hosted deployment also runs the FastAPI backend used by both origins and dispatches jobs to Modal. Use an allowlisted Google account and a synthetic MP4 with video and audio. Keep the bucket private and the database URL in a staging secret.
 
 - [ ] Verify Google OAuth can start from the exact staging HTTPS URL and return to it. Verify an anonymous, expired, uninvited and unverified session cannot provision a workspace. Test genuine browser sign-in once the test account is available.
 - [ ] Deploy the hosted API with one active job per staging workspace and a separate limited database role. Verify upload session creation, exact-origin R2 PUT preflight, transfer and part retry, and finalization.
 - [ ] Verify the API passes the committed job and attempt to Modal. Use the existing worker with private R2 storage and a checked database certificate. Record disposition and timing with IDs.
 - [ ] Poll status through the API. Verify the browser can play a private clip, download it and refresh expired links. Verify a repeated admission key yields one job. Leave live acceptance open until those checks run.
-- [ ] Record the deployed revision, timings, any provider actions still needed, and which observed evidence came from local fixtures versus staging. Roll back by stopping the staging Modal app. Preserve database records and private objects from completed runs.
+- [ ] Record the deployed revision, timings, any provider actions still needed, and which observed evidence came from local fixtures versus staging. Roll back by rolling out the last verified revision and its static export. Preserve database records and private objects from completed runs.
 
 ## Deployment
 
 - Build the hosted static Next.js export with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1` and with `XOCLIP_REVIEW_FIXTURE` and `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS` unset. Set `XOCLIP_STAGING_WEB_EXPORT` to an isolated build output directory when working next to a running local preview.
 - Keep the existing worker secrets separate from `xoclip-staging-api`. The latter contains the API role's pooler URL, Supabase URL and publishable key, `XOCLIP_STAGING_GOOGLE_EMAILS`, and `XOCLIP_HOSTED_MAX_ACTIVE_JOBS=1`. The API role uses the same table permissions described in the execution plan. The API does not require access to the Auth schema or permission to write clip artifacts.
 - Set `XOCLIP_HOSTED_DB_CA_FILE` to the Supabase database CA and `XOCLIP_REVISION` to the verified source revision. Run `modal deploy --name xoclip-hosted-staging -m saas.workers.modal_staging`. This deploys the page/API and the recorded worker. The API dispatches each newly accepted job after its admission transaction commits. The staging recovery function is available for manual dispatch of queued or expired work.
-- Add the exact staging page URL, including `/staging/`, to the Supabase Auth redirect allowlist. Add the staging **origin** without a path to the upload bucket's CORS rules with PUT permission. Add the origin to any compatible existing rule or add a new rule. Preserve other origins and keep public bucket access disabled.
-- Check `GET /healthz`, hosted Home at `/`, the original staging route at `/staging/`, and that `GET /v1/me` without a session returns HTTP 401. Check the browser returns from Google to `/staging/`. An invited user can provision a workspace and submit an MP4. A browser without an invited verified Google session cannot provision, upload or submit.
+- Allow the exact Google return URLs for each origin in Supabase Auth, including `http://127.0.0.1:8769/staging/` for the preview. Allow the corresponding **origins** without paths in the upload bucket's CORS PUT rule. Preserve other active origins and keep the bucket private.
+- Check `GET /healthz`, Home at `/`, the Google return route at `/staging/`, and that `GET /v1/me` without a session returns HTTP 401. Check that Google returns to `/staging/` and then resumes the screen where sign-in began. An invited user can provision a workspace and submit an MP4. A browser without an invited verified Google session cannot provision, upload or submit.
 
 For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Never record the signed URL or session token.
 
 ## Latest verification
 
-[Staging page](https://sanokhan22--xoclip-staging.us-east.modal.run/staging/) · [Modal deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging) · [Progress and run IDs](PROGRESS.md#hosted-staging)
+[Hosted dashboard](https://sanokhan22--xoclip-staging.us-east.modal.run/) · [Modal deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging) · [Progress and run IDs](PROGRESS.md#hosted-staging)
 
 - [x] Built the static export and ran TypeScript verification. Chromium desktop and phone fixtures covered multipart error recovery, skipping already received bytes, job progress, clip preview and the download link.
 - [x] Passed hosted identity, uploads, admission and artifact checks with disposable PostgreSQL 17 in Docker.
