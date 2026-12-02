@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
+import { type HostedRemake } from "@/features/staging/hosted-remake";
 import { useHostedJob } from "@/features/staging/hosted-library";
 import { request, type Links } from "@/features/staging/staging-client";
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
@@ -17,9 +18,9 @@ import { ClipCardActions } from "@/features/library/card-actions";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake }: {
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
-  hostedMarks?: HostedMarks; hostedId?: string;
+  hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
 }) {
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
@@ -371,7 +372,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 </Button>
               </div>
               {(localId || hostedMedia) && selected.local ? (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} clip={selected.local} updateJob={updateJob} />
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} />
               ) : (
                 <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
               )}
@@ -438,11 +439,11 @@ export function CloudProject({ id, endpoint, token, filename, marks }: {
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
-  const { current, error, path, retry } = useHostedJob(endpoint, token, id);
+  const { current, error, path, retry, refreshClips, clipRevision } = useHostedJob(endpoint, token, id);
   const media = useCallback(async (clip: string, signal: AbortSignal) => {
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
-  }, [path, token]);
+  }, [path, token, clipRevision]);
   const region = useRef<HTMLElement>(null);
   useEffect(() => { region.current?.focus(); }, [id]);
   const job = current?.job;
@@ -467,12 +468,12 @@ export function CloudProject({ id, endpoint, token, filename, marks }: {
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
-      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} /> : <p role="status">Loading video…</p>}
+      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} /> : <p role="status">Loading video…</p>}
   </section>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks }: {
-  hostedMarks?: HostedMarks;
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake }: {
+  hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;
   project?: Project | null; localId?: string | null; localLink?: string | null; updateJob?: (job: LocalJob) => void;
   jobError?: string; report?: (message: string) => void;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{video: string; download: string}>;
@@ -510,7 +511,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
               )}
             </div>
           </div>
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>

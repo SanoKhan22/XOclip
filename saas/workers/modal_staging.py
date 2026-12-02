@@ -6,7 +6,7 @@ from uuid import UUID
 
 import modal
 
-from saas.workers.modal_app import app, database_image, render_attempt, storage_secret
+from saas.workers.modal_app import app, database_image, render_attempt, render_remake, storage_secret
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPORT = Path(os.environ.get("XOCLIP_STAGING_WEB_EXPORT", str(ROOT / "saas/web/out")))
@@ -52,7 +52,7 @@ def staging():
         render_attempt.spawn(str(job_id), str(attempt_id))
         emit("job.dispatched", job_id=job_id, attempt_id=attempt_id, component="api")
 
-    service = create_app(settings, job_dispatch=dispatch)
+    service = create_app(settings, job_dispatch=dispatch, remake_dispatch=lambda rid: render_remake.spawn(str(rid)))
 
     @service.get("/", include_in_schema=False)
     def home():

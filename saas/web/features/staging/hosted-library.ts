@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request, type Clip, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
@@ -134,6 +134,13 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [path, token, attempt]);
-  return { path, current: record?.path === path ? record : undefined, error: failure?.path === path ? failure.message : undefined,
+  const [clipRevision, setClipRevision] = useState(0);
+  const refreshClips = useCallback(async () => {
+    if (!path || !token) return;
+    const clips = await request<Clip[]>(`${path}/clips`, token);
+    setRecord(record => record?.path === path ? { ...record, clips } : record);
+    setClipRevision(value => value + 1);
+  }, [path, token]);
+  return { path, refreshClips, clipRevision, current: record?.path === path ? record : undefined, error: failure?.path === path ? failure.message : undefined,
     retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
 }

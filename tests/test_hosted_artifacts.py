@@ -65,7 +65,7 @@ def engine(state, *, update, checkpoint, log, clip_ready):
     update(state, status="done", stage="Done", progress=1.0, clips=clips)
 
 
-def check_remake_requests(client, workspace, other_workspace, job_id, other_headers, original, database_url):
+def check_remake_requests(client, workspace, other_workspace, job_id, other_headers, original, database_url, storage, user):
     base = f"/v1/workspaces/{workspace}/jobs/{job_id}/clips"
     path = base + "/clip01/remakes"
     edit = {"start": 1.25, "end": 6.25, "style": "clean", "captions": False}
@@ -90,6 +90,45 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert client.get(base + "/clip01/links").json() == original
     with workspaces.open_database(database_url) as conn:
         assert jobs.active_count(conn, workspace) == 1
+    from saas.workers.remake_runner import run_remake
+
+    def replacement(source, work, current, edit, *, check_active):
+        assert source.read_bytes() == b"source"
+        assert current["score"] == 84 and float(edit.end) == 6.25
+        check_active()
+        (work / "clips").mkdir(parents=True)
+        for name in ("remake.mp4", "remake.jpg"):
+            (work / "clips" / name).write_bytes(b"replacement")
+        return {"file": "remake.mp4", "cover": "remake.jpg", "start": 1.25, "end": 6.25,
+                "score": 84, "title": "Replacement", "style": "clean", "captions": False}
+
+    from unittest.mock import patch
+    put_artifact = storage.put_artifact
+
+    def reject_cover(key, path):
+        if key.endswith(".jpg"):
+            raise StorageUnavailable
+        return put_artifact(key, path)
+
+    with patch.object(storage, "put_artifact", side_effect=reject_cover):
+        assert run_remake(database_url, storage, revision["id"], renderer=replacement) == "failed"
+    assert client.get(status_path).json()["status"] == "failed"
+    assert client.get(base).json()[0]["end"] == 9
+    assert client.get(base + "/clip01/links").json() == original
+
+    # Start another revision directly to exercise delivery after the pilot's daily cap is exhausted.
+    from saas.data import remakes
+    with workspaces.open_database(database_url) as conn:
+        attempt = conn.execute("SELECT id FROM xoclip.job_attempts WHERE job_id = %s", (job_id,)).fetchone()["id"]
+        next_revision = remakes.create(conn, workspace, attempt, "clip01", user, uuid4(), edit)
+    assert run_remake(database_url, storage, next_revision["id"], renderer=replacement) == "done"
+    assert run_remake(database_url, storage, next_revision["id"], renderer=replacement) == "skipped"
+    assert client.get(path + "/" + str(next_revision["id"])).json()["status"] == "done"
+    updated = client.get(base).json()[0]
+    assert (updated["id"], updated["end"], updated["title"]) == ("clip01", 6.25, "Replacement")
+    client.get(base + "/clip01/links")
+    assert f"/remakes/{next_revision['id']}/" in storage.signatures[-1][0]
+    print("PASS remake delivery keeps the old clip on cover failure and publishes both files on success")
     print("PASS remake validation, replay, quota and isolation preserve the original clip links")
 
 
@@ -209,7 +248,7 @@ def main():
         print("PASS a lost delivery response leaves one MP4 and one JPEG per clip and only the owner workspace can get links")
 
         check_remake_requests(client, workspace, other_workspace, job["id"], other_headers,
-                              signed.json(), settings.database_url)
+                              signed.json(), settings.database_url, storage, first)
 
         with workspaces.open_database(settings.database_url) as conn:
             check_saved_library(client, workspace, other_workspace, job["id"], other_headers, conn)

@@ -1,5 +1,6 @@
 """Queue and read revisions of published clips."""
 
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -7,15 +8,15 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from saas.data import artifacts, jobs, ops, remakes
+from saas.data import artifacts, jobs, ops, remakes, workspaces
 from saas.events import emit
 from saas.workers.remake import ClipEdit
 
 from .auth import has_job_quota_exemption
 from .dependencies import Database, UserId
 
-router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs/{job_id}/clips/{clip_id}/remakes",
-                   tags=["Clip remakes"])
+router = APIRouter(prefix="/v1/workspaces/{workspace_id}", tags=["Clip remakes"])
+CLIP_REMAKES = "/jobs/{job_id}/clips/{clip_id}/remakes"
 
 
 class Remake(BaseModel):
@@ -32,7 +33,37 @@ def _clip_for_member(conn, workspace_id, job_id, user_id, clip_id):
     return clip
 
 
-@router.post("", response_model=Remake, status_code=202)
+def _notify(dispatch, job_id, attempt_id, remake_id):
+    try:
+        dispatch(remake_id)
+    except Exception as error:
+        emit("remake.dispatch_failed", job_id=job_id, attempt_id=attempt_id, component="api",
+             remake_id=str(remake_id), level=logging.WARNING, error_code=type(error).__name__)
+    else:
+        emit("remake.dispatched", job_id=job_id, attempt_id=attempt_id, component="api", remake_id=str(remake_id))
+
+
+@router.get("/clip-options")
+def options(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database):
+    if workspaces.get_for_user(conn, workspace_id, user_id) is None:
+        raise HTTPException(404, "Workspace not found.")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "available": request.app.state.remake_dispatch is not None,
+        "styles": {"bounce": "Bounce", "hype": "Hype", "clean": "Clean"},
+        "layouts": {"blur": "Full frame + blurred fill", "zoom": "Zoomed in + blurred fill",
+                    "crop": "Fill the screen (centre crop)", "gameplay": "Gameplay + facecam with placement options"},
+    }
+
+
+@router.get(CLIP_REMAKES, response_model=Remake | None)
+def latest(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn: Database, response: Response):
+    clip = _clip_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    response.headers["Cache-Control"] = "no-store"
+    return remakes.active_revision(conn, workspace_id, clip["attempt_id"], clip_id)
+
+
+@router.post(CLIP_REMAKES, response_model=Remake, status_code=202)
 def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, request: Request,
            response: Response, background: BackgroundTasks, user_id: UserId, conn: Database,
            key: Annotated[UUID, Header(alias="Idempotency-Key")]):
@@ -74,10 +105,12 @@ def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, reque
     revision = remakes.create(conn, workspace_id, attempt_id, clip_id, user_id, key, payload)
     background.add_task(emit, "remake.admitted", job_id=job_id, attempt_id=attempt_id,
                         component="api", clip_id=clip_id, remake_id=str(revision["id"]))
+    if request.app.state.remake_dispatch is not None:
+        background.add_task(_notify, request.app.state.remake_dispatch, job_id, attempt_id, revision["id"])
     return revision
 
 
-@router.get("/{remake_id}", response_model=Remake)
+@router.get(CLIP_REMAKES + "/{remake_id}", response_model=Remake)
 def status(workspace_id: UUID, job_id: UUID, clip_id: str, remake_id: UUID,
            user_id: UserId, conn: Database, response: Response):
     clip = _clip_for_member(conn, workspace_id, job_id, user_id, clip_id)

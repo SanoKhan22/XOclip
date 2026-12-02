@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
+import { useHostedRemake, type HostedRemake } from "@/features/staging/hosted-remake";
 import { postLocal, type LocalLibrary } from "./local-library";
 import type { LocalClip, LocalJob } from "./local-project";
 import type { UploadLimits } from "./local-upload";
@@ -18,7 +19,8 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks }: { hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake }: { hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+  const remake = useHostedRemake(hostedRemake, jobId, clip.id);
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
   const clipKey = `c:${jobId}.${clip.id}`;
   const [data, setData] = useState<Data | undefined>(() => cloudPending ? {
@@ -78,6 +80,12 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     const fields = new FormData(event.currentTarget);
     const changes = Object.fromEntries(fields.entries());
     void act(async () => {
+      if (hostedRemake) {
+        const { facecam_ratio, ...values } = changes;
+        await remake.submit({ ...values, start: Number(fields.get("start")), end: Number(fields.get("end")),
+          captions: fields.has("captions"), facecam_ratio: facecam_ratio ? Number(facecam_ratio) : undefined });
+        return "";
+      }
       const job = await postLocal<LocalJob>(`${jobPath}/clips/${encodeURIComponent(clip.id)}/render`, {
         ...changes, captions: fields.has("captions"), start: Number(fields.get("start")), end: Number(fields.get("end")),
       });
@@ -139,15 +147,18 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   const isFavourite = library?.favourites.includes(clipKey) ?? false;
   return (
     <div className="local-clip-controls">
-    <fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
-      {cloudPending && <small>Connecting to cloud</small>}
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
-        <ClipFields clip={clip} options={data.options} disabled={busy || rendering} />
-        <Button type="submit" variant="secondary" disabled={busy || rendering}>
+        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
+        <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
           <Scissors size={15} aria-hidden="true" /> Save and re-make clip
         </Button>
       </form>
+      {remake.active && <p role="status">Remaking clip…</p>}
+      {remake.published && <p role="status">Replacement clip ready.</p>}
+      {remake.status === "failed" && <p role="alert">Couldn’t remake this clip. The existing clip is still available.</p>}
+      {remake.error && <p role="alert">{remake.error} {!remake.active && <Button onClick={remake.retry}>Try again</Button>}</p>}
+      <fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
       <section className="clip-control-section">
         <h3>Post it</h3>
         <PostStatuses posts={Object.values(clip.posts ?? {})} />
@@ -217,7 +228,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
           </form>
         </div>}
       </section>
-      {message && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
+      {message?.text && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
     </div>
   );
 }

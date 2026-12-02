@@ -9,6 +9,9 @@ test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cl
 
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
   let account = "owner";
+  let requested = false;
+  let ready = false;
+  const revision = () => ({ id: "fixture-remake", status: ready ? "done" : "running" });
   const favourites = ["j:older-job"];
   let collection: { id: string; name: string; clips: string[] } | undefined;
   const older = { ...job, id: "older-job", filename: "Older saved video.mp4" };
@@ -56,6 +59,18 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === "/v1/me/processing-usage") return route.fulfill({ json: { used_seconds: 0 } });
     const jobs = "/v1/workspaces/" + account + "-space/jobs";
     const library = "/v1/workspaces/" + account + "-space";
+    if (path === library + "/clip-options") {
+      return route.fulfill({ json: { available: true, styles: { bounce: "Bounce", clean: "Clean" }, layouts: { blur: "Blur" } } });
+    }
+    const remakes = jobs + "/owner-job/clips/clip-one/remakes";
+    if (account === "owner" && path === remakes) {
+      if (route.request().method() === "GET") return route.fulfill({ json: requested && !ready ? revision() : null });
+      expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+      expect(route.request().postDataJSON().end).toBe(7);
+      requested = true;
+      return route.fulfill({ status: 202, json: revision() });
+    }
+    if (path === remakes + "/fixture-remake" && account === "owner") return route.fulfill({ json: revision() });
     if (path === library + "/library") {
       return route.fulfill({ json: { favourites: account === "owner" ? favourites : [], collections: account === "owner" && collection ? [collection] : [] } });
     }
@@ -82,11 +97,11 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (path === jobs + "/owner-job/clips" && account === "owner") {
-      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }] });
+      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }] });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
       return route.fulfill({ json: {
-        preview_url: clipPath, download_url: clipPath + "?download=1",
+        preview_url: ready ? clipPath + "?remake=1" : clipPath, download_url: clipPath + "?download=1",
       } });
     }
     return route.fulfill({ status: 404, json: { detail: "Job not found" } });
@@ -124,7 +139,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   const dialog = page.getByRole("dialog", { name: "Owner clip" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("A complete thought")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeEnabled({ timeout: 5000 });
   await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Add to a collection" }).click();
   await dialog.getByLabel("New collection name").fill("Highlights");
@@ -146,6 +161,16 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await dialog.getByRole("link", { name: "Download clip" }).click();
   const clipDownload = await downloaded;
   expect(await readFile(await clipDownload.path())).toEqual(await readFile("public" + clipPath));
+  await dialog.getByLabel("End (seconds)").fill("7");
+  await dialog.getByRole("button", { name: "Save and re-make clip" }).click();
+  await expect(dialog.getByText("Remaking clip…")).toBeVisible();
+  await expect(video).toHaveAttribute("src", clipPath);
+  await page.reload();
+  await expect(dialog.getByText("Remaking clip…")).toBeVisible();
+  ready = true;
+  await expect(dialog.getByText("Replacement clip ready.")).toBeVisible({ timeout: 8000 });
+  await expect(video).toHaveAttribute("src", clipPath + "?remake=1");
+  await expect(dialog.getByLabel("End (seconds)")).toHaveValue("7");
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Back to All videos" }).click();
   await page.getByRole("button", { name: "Collections", exact: true }).click();

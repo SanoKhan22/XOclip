@@ -59,10 +59,25 @@ def render_attempt(job_id: str, attempt_id: str) -> dict:
         store.close()
 
 
+@app.function(image=render_image, secrets=[database_secret, storage_secret],
+              cpu=2, memory=4096, timeout=1800, max_containers=2)
+def render_remake(remake_id: str) -> str:
+    from saas.storage.r2 import R2Store
+    from saas.workers.remake_runner import run_remake
+
+    store = R2Store.from_env()
+    if store is None:
+        raise RuntimeError("The worker R2 secret is incomplete.")
+    try:
+        return run_remake(os.environ[DATABASE_KEY], store, UUID(remake_id))
+    finally:
+        store.close()
+
+
 @app.function(image=database_image, secrets=[database_secret], timeout=60, max_containers=1)
 def dispatch_pending() -> dict:
     """Recover expired leases and dispatch a small batch when invoked in staging."""
-    from saas.data import attempts, jobs, workspaces
+    from saas.data import attempts, jobs, remakes, workspaces
     from saas.events import configure, emit
 
     configure()
@@ -71,6 +86,8 @@ def dispatch_pending() -> dict:
         conn.execute("SET LOCAL statement_timeout = '10s'")
         recovered = attempts.recover_expired(conn, limit=20)
         batch = jobs.pending_attempts(conn, limit=2)
+        recovered_remakes = remakes.recover_expired(conn, limit=20)
+        remake_batch = remakes.pending(conn, limit=2)
 
     dispatched = 0
     for attempt in batch:
@@ -83,4 +100,16 @@ def dispatch_pending() -> dict:
             dispatched += 1
             emit("job.dispatched", job_id=attempt["job_id"], attempt_id=attempt["attempt_id"],
                  component="dispatcher")
-    return {"recovered": recovered, "dispatched": dispatched}
+    dispatched_remakes = 0
+    for remake in remake_batch:
+        fields = {"job_id": remake["job_id"], "attempt_id": remake["attempt_id"],
+                  "component": "dispatcher", "remake_id": str(remake["id"])}
+        try:
+            render_remake.spawn(str(remake["id"]))
+        except Exception as exc:
+            emit("remake.dispatch_failed", **fields, error_code=type(exc).__name__, level=logging.WARNING)
+        else:
+            dispatched_remakes += 1
+            emit("remake.dispatched", **fields)
+    return {"recovered": recovered, "dispatched": dispatched,
+            "recovered_remakes": recovered_remakes, "dispatched_remakes": dispatched_remakes}
