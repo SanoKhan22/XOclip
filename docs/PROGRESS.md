@@ -9,7 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] Connect queued remake revisions to leased Modal execution and atomic publication, then wire the existing editor.
+- [ ] Review the deployed Trim and Remake flow with an invited account on 8769.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
@@ -18,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Deployed recorded clip extension and remake from `0bcc91c` as Modal v17. Applied migration 0010 and verified API and worker grants. The old web container returned 404 during rollout and was drained gracefully. Both new remake routes then returned 401 to anonymous requests through 8769. Both static exports passed 20 browser fixture cases and the hosted test suite passed 33 checks. A synthetic account extended an actual clip from end 15.36 to 16.00 seconds with captions and verified the original preview, new preview, cover and download. Invited-account browser acceptance is open. [Execution checklist](EXECUTION.md#recorded-clip-trim-and-remake) · [Modal run](https://modal.com/apps/sanokhan22/main/ap-EAvbybGvXSOYSAKF1ppk7K)
 
 - 2026-12-02 — Added migration 0010 and the scoped remake submission and status API. PostgreSQL 17 clean and upgrade checks and all 32 hosted checks passed with a restricted API role. Verified request replay, changed payload rejection, the daily limit, shared active capacity, foreign workspace denial and the original signed links while a replacement is queued. Modal dispatch, atomic publication and the editor remain pending. [Remake checklist](EXECUTION.md#recorded-clip-trim-and-remake)
 
