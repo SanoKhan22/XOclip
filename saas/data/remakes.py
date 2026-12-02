@@ -51,6 +51,14 @@ def create(conn, workspace_id, attempt_id, clip_id, user_id, key, edit):
     ).fetchone()
 
 
+def reserve_usage(conn, revision, user_id, seconds):
+    conn.execute(
+        """INSERT INTO xoclip.remake_usage (remake_id, account_id, seconds, created_at)
+           VALUES (%s, %s, %s, %s)""",
+        (revision["id"], user_id, seconds, revision["created_at"]),
+    )
+
+
 def claim(conn, remake_id, *, lease_seconds):
     return conn.execute(
         """UPDATE xoclip.clip_remakes AS r

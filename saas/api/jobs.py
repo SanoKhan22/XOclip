@@ -116,7 +116,7 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
             if source_seconds > source_limit:
                 raise HTTPException(422, "This video exceeds your daily processing allowance. Trim it and try again.")
             jobs.lock_account_usage(conn, user_id)
-            usage = jobs.source_usage(conn, user_id)
+            usage = jobs.processing_usage(conn, user_id)
             if usage["used_seconds"] + source_seconds > source_limit:
                 retry_after = max(1, ceil((usage["resets_at"] - datetime.now(timezone.utc)).total_seconds()))
                 raise HTTPException(429, "This video exceeds your remaining processing time. Use a shorter video or try again after midnight UTC.",

@@ -56,11 +56,17 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     const path = new URL(route.request().url()).pathname;
     expect(route.request().headers().authorization).toBe("Bearer " + account);
     if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: account + "-space" } });
-    if (path === "/v1/me/processing-usage") return route.fulfill({ json: { used_seconds: 0 } });
     const jobs = "/v1/workspaces/" + account + "-space/jobs";
     const library = "/v1/workspaces/" + account + "-space";
     if (path === library + "/clip-options") {
       return route.fulfill({ json: { available: true, styles: { bounce: "Bounce", clean: "Clean" }, layouts: { blur: "Blur" } } });
+    }
+    if (path === "/v1/me/processing-usage") {
+      const used = account === "owner" && requested ? 7 : 0;
+      return route.fulfill({
+        json: { used_seconds: used, limit_seconds: 1200, remaining_seconds: 1200 - used,
+          resets_at: "2099-01-01T00:00:00Z" },
+      });
     }
     const remakes = jobs + "/owner-job/clips/clip-one/remakes";
     if (account === "owner" && path === remakes) {
@@ -162,10 +168,14 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await dialog.getByRole("link", { name: "Download clip" }).click();
   const clipDownload = await downloaded;
   expect(await readFile(await clipDownload.path())).toEqual(await readFile("public" + clipPath));
+  await expect(dialog.getByText("Estimated remake: 5 sec")).toBeVisible();
   await dialog.getByLabel("End (seconds)").fill("7");
+  await expect(dialog.getByText("Estimated remake: 7 sec")).toBeVisible();
+  await expect(dialog.getByText("20 min remaining today", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Save and re-make clip" }).click();
   await expect(dialog.getByText("Remaking clip…")).toBeVisible();
   await expect(video).toHaveAttribute("src", clipPath);
+  await expect(dialog.getByText("19 min 53 sec remaining today", { exact: true })).toBeVisible();
   await page.reload();
   await expect(dialog.getByText("Remaking clip…")).toBeVisible();
   ready = true;

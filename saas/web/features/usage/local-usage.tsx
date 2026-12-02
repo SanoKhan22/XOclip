@@ -40,7 +40,7 @@ export function DashboardUsage({ hosted = false }: { hosted?: boolean }) {
     <section className="page-shell">
       <div className="video-library-header">
         <div><h1>{hosted ? "Processing usage" : "AI usage"}</h1>
-          <p className="sub">{hosted ? "Your recorded video allowance." : "What your AI service has done for you."}</p></div>
+          <p className="sub">{hosted ? "Your daily allowance for recorded videos and remakes." : "What your AI service has done for you."}</p></div>
         {!hosted && <a className="back-link" href={studio}>Open full library</a>}
       </div>
       {hosted && account.user && (

@@ -47,16 +47,19 @@ def daily_admissions(conn, workspace_id):
     ).fetchone()
 
 
-def source_usage(conn, user_id):
+def processing_usage(conn, user_id):
     return conn.execute(
         """WITH day AS (SELECT date_trunc('day', now(), 'UTC') AS starts_at)
         SELECT COALESCE((SELECT sum(source_seconds) FROM xoclip.jobs
-                         WHERE created_by = %s AND source_seconds IS NOT NULL
+                         WHERE created_by = %(account)s AND source_seconds IS NOT NULL
                            AND created_at >= day.starts_at
+                           AND created_at < day.starts_at + interval '24 hours'), 0)
+             + COALESCE((SELECT sum(seconds) FROM xoclip.remake_usage
+                         WHERE account_id = %(account)s AND created_at >= day.starts_at
                            AND created_at < day.starts_at + interval '24 hours'), 0) AS used_seconds,
                day.starts_at + interval '24 hours' AS resets_at
         FROM day""",
-        (user_id,),
+        {"account": user_id},
     ).fetchone()
 
 

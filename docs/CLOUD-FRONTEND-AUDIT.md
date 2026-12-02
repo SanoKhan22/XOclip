@@ -20,17 +20,15 @@ On 2026-12-02, compared the **31 published operations** in the API-only deployme
 | Profile, Settings and Ops | Google sessions, profile read, processing usage, operator pause and job/attempt lookup. | Verified email and recovery, editable profile/preferences, account deletion, notifications, cloud retention settings and richer operator activity and cost reporting. |
 | Android, public REST and MCP | The current dashboard uses typed, workspace-scoped REST with OpenAPI. | Stabilize request/response types, operation IDs, pagination and errors. Add a generated Android client, scoped and revocable developer credentials, rate limits, audit trails, and completion webhooks when needed. MCP tools should call the same authorized REST operations. |
 
-### Proposed remake allowance policy
+### Remake allowance policy
 
-One recorded generation currently reserves the verified source length, rounded up to whole seconds. A remake consumes a workspace remake count today and reserves zero source seconds. Each regular account has its own 1,200-second balance shared across its workspaces and reset at midnight UTC. The verified admin is exempt. See [job admission](../saas/api/jobs.py), [usage aggregation](../saas/data/jobs.py) and [remake admission](../saas/api/remakes.py).
+Each regular account has 1,200 seconds of recorded processing per UTC day across its workspaces. A generation reserves the verified source length rounded up to whole seconds. A remake reserves `ceil(newEnd − newStart)` seconds when admission succeeds. For example, a 600-second source, a 50-second extension and a 30-second trim use 680 seconds, leaving 520 seconds. Layout or caption changes that re-render the clip use the same formula. The verified admin is exempt from admission limits and can see usage.
 
-Recommend reserving `ceil(newEnd − newStart)` seconds for each accepted render, including effects and caption changes that cause a re-encode. Extending 40 to 50 seconds costs 50 seconds. Trimming 40 to 30 costs 30 seconds. A 600-second source plus those two renders uses 680 seconds, leaving 520 seconds. This is a transparent estimate of render work. The worker encodes the complete new range and may additionally stage the original file and transcribe the caption range. Record worker wall time, transcription time, source bytes and retry activity separately to compare the allowance with metered cost. Pure metadata changes can save without a render and cost zero processing seconds.
-
-The owner's proposed minimum-previous-length rule would reserve `ceil(max(currentDuration, newDuration))`. The same example uses 690 seconds and leaves 510 seconds. Choose that rule if the pilot deliberately charges at least the previous clip length for an edit. Confirm the formula and refund policy before implementation. Reuse the account-level admission lock and reserve on acceptance in the same transaction. An idempotent replay or internal worker retry must reuse the original reservation. Keep usage records independent of media deletion. Show recorded source and remake seconds in the same user balance.
+FastAPI uses the shared account admission lock. A retry of the same request and an internal worker retry reuse the reservation. Accepted failures retain their reservation, and deleting media leaves usage records intact. Historical remakes have zero reserved seconds. The editor displays the estimate and remaining balance. A future metadata-only save can use zero processing seconds.
 
 ### Suggested implementation order
 
-1. Agree on the remake allowance and add reserve/readback tests for the exact limit, concurrency across workspaces, replay, retries, UTC rollover and admin exemption.
+1. Verify the remake allowance on 8769 with a regular invited account.
 2. Finish clip edit persistence and metadata-only writes. Add transcript correction as its own workflow and verify that the corrected text survives a second render. Add safe cloud delete and retention behavior before bulk delete.
 3. Connect Creators, recorded links and Live in reviewable slices. Then wire connected social accounts and posting.
 4. Generate the Android client from stable OpenAPI contracts. Add public credentials and MCP around the same API as those workflows stabilize.

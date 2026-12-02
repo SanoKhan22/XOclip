@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
+import { processingTime, useProcessingUsage } from "@/features/staging/hosted-session";
 import { useHostedRemake, type HostedRemake } from "@/features/staging/hosted-remake";
 import { postLocal, type LocalLibrary } from "./local-library";
 import type { LocalClip, LocalJob } from "./local-project";
@@ -21,6 +22,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake }: { hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const remake = useHostedRemake(hostedRemake, jobId, clip.id);
+  const balance = useProcessingUsage(hostedRemake?.token ?? "", hostedRemake?.endpoint);
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
   const clipKey = `c:${jobId}.${clip.id}`;
   const [data, setData] = useState<Data | undefined>(() => cloudPending ? {
@@ -82,8 +84,12 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     void act(async () => {
       if (hostedRemake) {
         const { facecam_ratio, ...values } = changes;
-        await remake.submit({ ...values, start: Number(fields.get("start")), end: Number(fields.get("end")),
-          captions: fields.has("captions"), facecam_ratio: facecam_ratio ? Number(facecam_ratio) : undefined });
+        try {
+          await remake.submit({ ...values, start: Number(fields.get("start")), end: Number(fields.get("end")),
+            captions: fields.has("captions"), facecam_ratio: facecam_ratio ? Number(facecam_ratio) : undefined });
+        } finally {
+          balance.refresh();
+        }
         return "";
       }
       const job = await postLocal<LocalJob>(`${jobPath}/clips/${encodeURIComponent(clip.id)}/render`, {
@@ -149,7 +155,8 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     <div className="local-clip-controls">
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
-        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
+        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options}
+          hosted={Boolean(hostedRemake)} remaining={balance.usage?.remaining_seconds} balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
         <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
           <Scissors size={15} aria-hidden="true" /> Save and re-make clip
         </Button>
@@ -233,10 +240,17 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   );
 }
 
-function ClipFields({ clip, options, disabled }: { clip: LocalClip; options: Data["options"]; disabled: boolean }) {
+function ClipFields({ clip, options, disabled, hosted, remaining, balanceError }: {
+  clip: LocalClip; options: Data["options"]; disabled: boolean; hosted: boolean;
+  remaining?: number | null; balanceError: boolean;
+}) {
   const [captions, setCaptions] = useState(clip.captions !== false);
   const [layout, setLayout] = useState(clip.layout || "blur");
   const [mode, setMode] = useState(clip.facecam_mode || "overlay");
+  const [start, setStart] = useState(clip.start);
+  const [end, setEnd] = useState(clip.end);
+  const centiseconds = Math.round(end * 100) - Math.round(start * 100);
+  const estimate = centiseconds >= 300 && centiseconds <= 18000 ? Math.ceil(centiseconds / 100) : null;
   return (
     <fieldset className="clip-edit-fields" disabled={disabled}>
       <legend>On the video</legend>
@@ -269,12 +283,17 @@ function ClipFields({ clip, options, disabled }: { clip: LocalClip; options: Dat
         </div>
       </div>
       <div className="clip-edit-pair">
-        <label>Start (seconds)<input name="start" type="number" step="any" min="0" defaultValue={clip.start} required /></label>
-        <label>End (seconds)<input name="end" type="number" step="any" min="0" defaultValue={clip.end} required /></label>
+        <label>Start (seconds)<input name="start" type="number" step="any" min="0" defaultValue={clip.start} onChange={(event) => setStart(event.currentTarget.valueAsNumber)} required /></label>
+        <label>End (seconds)<input name="end" type="number" step="any" min="0" defaultValue={clip.end} onChange={(event) => setEnd(event.currentTarget.valueAsNumber)} required /></label>
       </div>
       <h3>Post text</h3>
       <label>Title<input name="title" defaultValue={clip.title} maxLength={100} /></label>
       <label>Description<textarea name="description" rows={2} defaultValue={clip.description} maxLength={2000} /></label>
+      {hosted && <div className="sub">
+        {estimate !== null && <p>Estimated remake: {estimate} sec</p>}
+        <p>{balanceError ? "Couldn’t load your remaining time." : remaining === null ? "Unlimited processing"
+          : remaining === undefined ? "Checking today’s balance…" : `${processingTime(remaining)} remaining today`}</p>
+      </div>}
     </fieldset>
   );
 }

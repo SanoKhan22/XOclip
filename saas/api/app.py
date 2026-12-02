@@ -98,7 +98,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     @app.get("/v1/me/processing-usage", response_model=ProcessingUsage)
     def processing_usage(request: Request, response: Response, user_id: UserId, conn: Database):
         response.headers["Cache-Control"] = "no-store"
-        usage = jobs.source_usage(conn, user_id)
+        usage = jobs.processing_usage(conn, user_id)
         limit = None if has_job_quota_exemption(request) else settings.max_daily_source_seconds
         used = usage["used_seconds"]
         return {**usage, "limit_seconds": limit, "remaining_seconds": max(0, limit - used) if limit is not None else None}

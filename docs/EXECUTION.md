@@ -345,7 +345,14 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 - [x] Verify a live remake submitted by the owner from the signed-in 8769 dashboard. On 2026-12-02, job `9a0ac023-6c27-4452-9b48-1135b7e22bc3`, attempt `ad6256e3-a938-4ae9-9afb-ea0dc3aef158`, clip `clip05`, remake `c87ab585-c6c2-443a-a126-555377fd45d1` returned HTTP 202. Modal logged admission, dispatch, claim, source staging and completion with `status=done`. It took 25 seconds from admission to completion and 20 seconds from worker claim to completion, using log timestamps rounded to seconds. The browser polled status and refreshed clip metadata and media links after completion with HTTP 200.
 - [x] Record the owner’s confirmation that the replacement works in the signed-in 8769 dashboard.
 - [x] Verify a completed download of that replacement. The API issued the signed link and the owner confirmed the replacement MP4 downloaded successfully on 8769.
-- [ ] Confirm the [remake allowance policy](CLOUD-FRONTEND-AUDIT.md#proposed-remake-allowance-policy) with the owner. Add a durable whole-second reservation for accepted remakes, combine it with recorded-source usage, and verify cross-workspace concurrency, UTC rollover, idempotency, retries, failures, deletion and the admin exemption before changing live accounting.
+- [x] Reserve whole seconds for accepted remakes in the existing account allowance. Use `ceil(end − start)` for the replacement range. Store one reservation per remake in a table independent of media records. Keep accepted reservations through failure and worker retry. Earlier remakes stay uncharged.
+- [x] Verify shared source and remake usage, replay, rejection, account isolation, UTC rollover and the admin exemption on disposable PostgreSQL.
+- [x] Show the estimated charge and available time beside the existing Save and re-make button. Verify the estimate follows timing edits and refreshes the balance after admission.
+- [x] Apply migration 0011 in the pilot Supabase project before deploying backend code. Grant SELECT and INSERT on `xoclip.remake_usage` to `xoclip_stage_api`. Verified that the worker and direct authenticated role cannot read it, the API role cannot update it, and there are no historical reservations.
+- [x] Deploy Modal API v3 tagged `remake-allowance` and rebuild 8769. The health check passed, the Videos and Usage pages returned 200, and anonymous processing-usage requests through both origins returned 401. On disposable PostgreSQL, 36 hosted checks passed and a rolled-back deletion probe preserved the reservation. Both Next.js builds and all 24 desktop and mobile fixtures passed.
+- [ ] Verify a regular invited account's balance through one live remake. Compare the estimate, the new reservation, and the balance after submission. Keep the synthetic and historical evidence separate.
+
+For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
 ### 8769 Google and All Videos preview
 

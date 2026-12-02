@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -68,7 +69,7 @@ def engine(state, *, update, checkpoint, log, clip_ready):
 def check_remake_requests(client, workspace, other_workspace, job_id, other_headers, original, database_url, storage, user):
     base = f"/v1/workspaces/{workspace}/jobs/{job_id}/clips"
     path = base + "/clip01/remakes"
-    edit = {"start": 1.25, "end": 6.25, "style": "clean", "captions": False}
+    edit = {"start": 1.24, "end": 6.25, "style": "clean", "captions": False}
     key = {"Idempotency-Key": str(uuid4())}
     assert client.post(path, headers=key, json={**edit, "start": -1}).status_code == 422
     assert client.post(path, headers=key, json={**edit, "end": 12}).status_code == 422
@@ -77,7 +78,9 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     revision = queued.json()
     assert revision["status"] == "queued" and revision["clip_id"] == "clip01"
     assert queued.headers["cache-control"] == "no-store"
-    assert client.post(path, headers=key, json={**edit, "start": "1.250"}).json() == revision
+    assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
+    assert client.get("/v1/me/processing-usage", headers=other_headers).json()["used_seconds"] == 0
+    assert client.post(path, headers=key, json={**edit, "start": "1.240"}).json() == revision
     assert client.post(path, headers=key, json={**edit, "end": 7}).status_code == 409
     assert client.post(path, headers={"Idempotency-Key": str(uuid4())}, json=edit).status_code == 409
     daily = client.post(base + "/clip02/remakes", headers={"Idempotency-Key": str(uuid4())}, json=edit)
@@ -88,6 +91,7 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert client.get(status_path.replace(workspace, other_workspace), headers=other_headers).status_code == 404
     assert client.get(status_path.replace("clip01", "clip02")).status_code == 404
     assert client.get(base + "/clip01/links").json() == original
+    assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
     with workspaces.open_database(database_url) as conn:
         assert jobs.active_count(conn, workspace) == 1
     from saas.workers.remake_runner import run_remake
@@ -113,6 +117,8 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     with patch.object(storage, "put_artifact", side_effect=reject_cover):
         assert run_remake(database_url, storage, revision["id"], renderer=replacement) == "failed"
     assert client.get(status_path).json()["status"] == "failed"
+    assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
+    assert client.post(path, headers=key, json=edit).json()["status"] == "failed"
     assert client.get(base).json()[0]["end"] == 9
     assert client.get(base + "/clip01/links").json() == original
 
@@ -130,6 +136,53 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert f"/remakes/{next_revision['id']}/" in storage.signatures[-1][0]
     print("PASS remake delivery keeps the old clip on cover failure and publishes both files on success")
     print("PASS remake validation, replay, quota and isolation preserve the original clip links")
+
+
+def check_remake_account_limit(client, database_url, regular_user, admin_user):
+    with workspaces.open_database(database_url) as conn:
+        paths = []
+        for index in range(2):
+            workspace = workspaces.ensure_personal(conn, uuid4())["id"]
+            for account in (regular_user, admin_user):
+                conn.execute("INSERT INTO xoclip.workspace_members VALUES (%s, %s, 'member')", (workspace, account))
+            source = conn.execute(
+                """INSERT INTO xoclip.upload_sessions
+                   (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status, object_etag, source_seconds)
+                   VALUES (%s, %s, %s, 'fixture.mp4', 100, %s, 'fixture', 'ready', 'etag', 10) RETURNING id""",
+                (uuid4(), workspace, regular_user, str(uuid4())),
+            ).fetchone()["id"]
+            job = jobs.create(conn, workspace, source, regular_user, uuid4(), 9 if index == 0 else None)
+            claim = attempts.claim(conn, job["id"], job["attempt_id"], lease_seconds=120)
+            attempts.finish(conn, claim, "done", "Ready", artifacts=[{
+                "id": "clip01", "key": f"{source}.mp4", "etag": "etag", "size": 1,
+                "title": "Original", "start": 1, "end": 7,
+            }])
+            paths.append(f"/v1/workspaces/{workspace}/jobs/{job['id']}/clips/clip01/remakes")
+        conn.execute(
+            "INSERT INTO xoclip.remake_usage VALUES (%s, %s, 180, date_trunc('day', now(), 'UTC') - interval '1 second')",
+            (uuid4(), regular_user),
+        )
+
+    def submit(path, bearer="limited"):
+        return client.post(path, json={"start": "1.24", "end": "6.25"},
+                           headers={"Authorization": f"Bearer {bearer}", "Idempotency-Key": str(uuid4())})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(submit, paths))
+    assert sorted(result.status_code for result in results) == [202, 429]
+    denied = next(result for result in results if result.status_code == 429)
+    assert "remaining processing time" in denied.json()["detail"] and int(denied.headers["retry-after"]) > 0
+    assert client.get("/v1/me/processing-usage", headers={"Authorization": "Bearer limited"}).json()["remaining_seconds"] == 0
+    winner = next(result for result in results if result.status_code == 202)
+    with workspaces.open_database(database_url) as conn:
+        reservation = conn.execute("SELECT seconds FROM xoclip.remake_usage WHERE remake_id = %s",
+                                   (winner.json()["id"],)).fetchone()
+        assert reservation["seconds"] == 6
+    loser_path = paths[results.index(denied)]
+    assert submit(loser_path, "admin").status_code == 202
+    admin = client.get("/v1/me/processing-usage", headers={"Authorization": "Bearer admin"}).json()
+    assert admin["remaining_seconds"] is None and admin["used_seconds"] == 6
+    print("PASS concurrent remakes share the account allowance across workspaces and the verified admin is exempt")
 
 
 def check_saved_library(client, workspace, other_workspace, job_id, other_headers, conn):
@@ -175,8 +228,9 @@ def check_saved_library(client, workspace, other_workspace, job_id, other_header
 
 
 def main():
-    first, second = uuid4(), uuid4()
-    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test", max_daily_jobs_per_workspace=1)
+    first, second, limited, admin = (uuid4() for _ in range(4))
+    settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test", max_daily_jobs_per_workspace=1, max_daily_source_seconds=15,
+                        operator_emails=frozenset({"admin@example.test"}), job_quota_exempt_email="admin@example.test")
     storage = StorageFixture()
     events = []
 
@@ -187,8 +241,10 @@ def main():
     logging.getLogger("saas.events").addHandler(Capture())
 
     def supabase(request):
-        user_id = first if request.headers["authorization"] == "Bearer first" else second
+        token = request.headers["authorization"].removeprefix("Bearer ")
+        user_id = {"first": first, "second": second, "limited": limited, "admin": admin}[token]
         return httpx.Response(200, json={"id": str(user_id), "role": "authenticated",
+                                         "email": f"{token}@example.test", "email_confirmed_at": "2026-01-01",
                                          "app_metadata": {"providers": ["google"]}})
 
     def transaction(operation, *args, **kwargs):
@@ -261,6 +317,8 @@ def main():
 
         check_remake_requests(client, workspace, other_workspace, job["id"], other_headers,
                               signed.json(), settings.database_url, storage, first)
+
+        check_remake_account_limit(client, settings.database_url, limited, admin)
 
         with workspaces.open_database(settings.database_url) as conn:
             check_saved_library(client, workspace, other_workspace, job["id"], other_headers, conn)

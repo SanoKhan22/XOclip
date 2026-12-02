@@ -1,7 +1,8 @@
 """Queue and read revisions of published clips."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from math import ceil
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -93,6 +94,7 @@ def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, reque
     if source["source_seconds"] is not None and edit.end > source["source_seconds"]:
         raise HTTPException(422, "The clip extends past the end of the source.")
 
+    seconds = ceil(edit.end - edit.start)
     if not has_job_quota_exemption(request):
         if settings.max_daily_jobs_per_workspace is not None:
             daily = remakes.daily_admissions(conn, workspace_id)
@@ -101,10 +103,19 @@ def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, reque
                                     headers={"Retry-After": str(daily["retry_after"])})
         if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
             raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
+        limit = settings.max_daily_source_seconds
+        if limit is not None:
+            jobs.lock_account_usage(conn, user_id)
+            usage = jobs.processing_usage(conn, user_id)
+            if usage["used_seconds"] + seconds > limit:
+                retry_after = max(1, ceil((usage["resets_at"] - datetime.now(timezone.utc)).total_seconds()))
+                raise HTTPException(429, "This remake exceeds your remaining processing time. Use a shorter range or try again after midnight UTC.",
+                                    headers={"Retry-After": str(retry_after)})
 
     revision = remakes.create(conn, workspace_id, attempt_id, clip_id, user_id, key, payload)
+    remakes.reserve_usage(conn, revision, user_id, seconds)
     background.add_task(emit, "remake.admitted", job_id=job_id, attempt_id=attempt_id,
-                        component="api", clip_id=clip_id, remake_id=str(revision["id"]))
+                        component="api", clip_id=clip_id, remake_id=str(revision["id"]), processing_seconds=seconds)
     if request.app.state.remake_dispatch is not None:
         background.add_task(_notify, request.app.state.remake_dispatch, job_id, attempt_id, revision["id"])
     return revision
