@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Deployed workspace-owned creator profiles and recorded defaults with migration 0014. All 39 hosted checks passed on PostgreSQL 17, including foreign workspace denial, owner-only writes, validation and partial updates. Verified the hosted list returns 401 without a session. The next slice connects the picker and Setup on 8769. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
+
 - 2026-12-02 — The owner confirmed remake accounting works for regular invited accounts. Reviewed the existing creator provider, Setup and Live calls and recorded the hosted rollout. The first implementation slice is workspace-owned creator profiles and recorded clip defaults. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Deployed Delete video with an eight-second Undo toast on 8769 after migration 0013 and the Modal video-deletion rollout. Verified 38 hosted checks and desktop/mobile fixtures. The live Videos page returned 200, anonymous DELETE returned 401, and off-origin DELETE returned 403. The owner confirmed Delete video with a regular invited account. [Video deletion checklist](EXECUTION.md#delete-a-hosted-video)
