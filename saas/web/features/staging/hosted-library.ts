@@ -121,8 +121,8 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
 }
 
 export function useHostedJob(endpoint: string, token: string, id: string | null) {
-  const [record, setRecord] = useState<{ path: string; job: Job; clips?: Clip[] }>();
-  const [failure, setFailure] = useState<{ path: string; message: string }>();
+  const [record, setRecord] = useState<{ path: string; token: string; job: Job; clips: Clip[] }>();
+  const [failure, setFailure] = useState<{ path: string; token: string; message: string }>();
   const [attempt, setAttempt] = useState(0);
   const path = endpoint && id && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? `${endpoint}/jobs/${encodeURIComponent(id)}` : "";
   useEffect(() => {
@@ -132,18 +132,15 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const job = await request<Job>(path, token, init);
+        const detail = await request<{ job: Job; clips: Clip[] }>(`${path}/detail`, token, init);
         if (controller.signal.aborted) return;
-        setRecord({ path, job });
+        setRecord({ path, token, ...detail });
         setFailure(undefined);
-        if (job.status === "done") {
-          const clips = await request<Clip[]>(`${path}/clips`, token, init);
-          if (!controller.signal.aborted) setRecord({ path, job, clips });
-        } else if (job.status === "queued" || job.status === "running") {
+        if (detail.job.status === "queued" || detail.job.status === "running") {
           timer = setTimeout(poll, 2500);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setFailure({ path, message: (error as Error).message });
+        if (!controller.signal.aborted) setFailure({ path, token, message: (error as Error).message });
       }
     }
     void poll();
@@ -153,9 +150,9 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
   const refreshClips = useCallback(async () => {
     if (!path || !token) return;
     const clips = await request<Clip[]>(`${path}/clips`, token);
-    setRecord(record => record?.path === path ? { ...record, clips } : record);
+    setRecord(record => record?.path === path && record.token === token ? { ...record, clips } : record);
     setClipRevision(value => value + 1);
   }, [path, token]);
-  return { path, refreshClips, clipRevision, current: record?.path === path ? record : undefined, error: failure?.path === path ? failure.message : undefined,
+  return { path, refreshClips, clipRevision, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
     retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
 }

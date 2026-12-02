@@ -61,7 +61,9 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
     return route.fulfill({ json: [job] });
   });
   await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
-  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({ json: [{ id: "clip01", title: "Pilot clip" }] }));
+  await page.route(`**${jobs}/pilot-job/detail`, (route) => route.fulfill({
+    json: { job, clips: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }] },
+  }));
   await page.route(`**${jobs}/pilot-job/clips/clip01/links`, (route) => route.fulfill({
     json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/pilot-download" },
   }));
@@ -199,8 +201,10 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
     return route.fulfill({ json: queued });
   });
   await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
-  await page.route(`**${jobs}/other-job`, (route) => route.fulfill({ json: other }));
-  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({ json: [{ id: "clip01", title: "Pilot clip" }] }));
+  await page.route(`**${jobs}/other-job/detail`, (route) => route.fulfill({ json: { job: other, clips: [] } }));
+  await page.route(`**${jobs}/pilot-job/detail`, (route) => route.fulfill({
+    json: { job, clips: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }] },
+  }));
   await page.route(`**${jobs}/pilot-job/clips/clip01/links`, (route) => route.fulfill({
     json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/pilot-download" },
   }));
@@ -256,13 +260,13 @@ test("All videos loads older history without creating a job", async ({ page }) =
     expect(route.request().method()).toBe("GET");
     return route.fulfill({ json: firstPage });
   });
-  await page.route(`**${jobs}/video-0`, (route) => route.fulfill({ json: firstPage[0] }));
+  await page.route(`**${jobs}/video-0/detail`, (route) => route.fulfill({ json: { job: firstPage[0], clips: [] } }));
   await page.route(`**${jobs}?before=video-9`, (route) => {
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
     return route.fulfill({ json: [{ ...job, id: "older-video", filename: "Older video.mp4", status: "failed" }] });
   });
-  await page.route(`**${jobs}/older-video`, (route) => route.fulfill({
-    json: { ...job, id: "older-video", status: "failed" },
+  await page.route(`**${jobs}/older-video/detail`, (route) => route.fulfill({
+    json: { job: { ...job, id: "older-video", status: "failed" }, clips: [] },
   }));
   await page.goto("/videos/");
   await expect(page.getByRole("button", { name: /Video 9\.mp4/ })).toBeVisible();
@@ -294,17 +298,43 @@ test("a direct project refresh loads clips without requesting recent videos", as
     await recentResponse;
     await route.fulfill({ json: [job] });
   });
-  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
-  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({
-    json: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }],
-  }));
+  let linkReads = 0;
+  await page.route(`**${jobs}/pilot-job/clips/*/links`, (route) => {
+    linkReads += 1;
+    return route.fulfill({ status: 500 });
+  });
+  let detailReads = 0;
+  let separateReads = 0;
+  await page.route(`**${jobs}/pilot-job`, (route) => {
+    separateReads += 1;
+    return route.fulfill({ json: job });
+  });
+  await page.route(`**${jobs}/pilot-job/clips`, (route) => {
+    separateReads += 1;
+    return route.fulfill({ json: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }] });
+  });
+  let releaseDetail!: () => void;
+  const detailResponse = new Promise<void>(resolve => { releaseDetail = resolve; });
+  await page.route(`**${jobs}/pilot-job/detail`, async (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    detailReads += 1;
+    await detailResponse;
+    await route.fulfill({ json: { job, clips: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }] } });
+  });
   try {
     await page.goto("/videos/?job=pilot-job");
+    await expect(page.getByRole("status").filter({ hasText: "Loading video" })).toBeVisible();
+    await expect(page.locator(".clip-loading-card").first()).toBeVisible();
+    releaseDetail();
     await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible({ timeout: 5000 });
     await page.reload();
     await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible({ timeout: 5000 });
     expect(recentReads).toBe(0);
+    expect(separateReads).toBe(0);
+    expect(detailReads).toBe(2);
+    expect(linkReads).toBe(0);
   } finally {
     releaseRecent();
+    releaseDetail();
   }
 });

@@ -50,6 +50,9 @@ for (const [label, entry] of Object.entries(entryPoints)) {
       if (path.endsWith("/clip-options")) return route.fulfill({ json: { available: true, styles: {}, layouts: {} } });
       if (path.endsWith("/remakes")) return route.fulfill({ json: null });
       if (path === jobPath) return route.fulfill({ json: job });
+      if (path === jobPath + "/detail") return route.fulfill({
+        json: { job, clips: complete ? [{ id: "clip01", title: "Test clip", start: 0, end: 5 }] : [] },
+      });
       if (path.endsWith("/clips")) return route.fulfill({ json: [{ id: "clip01", title: "Test clip", start: 0, end: 5 }] });
       return route.fulfill({ json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/fixture-download" } });
     });

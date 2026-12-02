@@ -18,18 +18,24 @@ import { ClipCardActions } from "@/features/library/card-actions";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake }: {
-  clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
-  hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
-  hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
-}) {
-  const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
+function useClipView() {
   const [view, setView] = useState<"grid" | "list">("grid");
   useEffect(() => {
     try {
       if (localStorage.getItem("xoclip.clipView") === "list") setView("list");
     } catch { /* Storage can be disabled. */ }
   }, []);
+
+  return [view, setView] as const;
+}
+
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake }: {
+  clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
+  hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
+  hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
+}) {
+  const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
+  const [view, setView] = useClipView();
 
   function changeView(next: "grid" | "list") {
     setView(next);
@@ -435,6 +441,28 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
     jobError={jobError} report={report} />;
 }
 
+export function CloudProjectLoading({ filename }: { filename?: string }) {
+  const [view] = useClipView();
+  return <>
+    <a className="back-link" href="/videos/"><ArrowLeft size={16} aria-hidden="true" /> Back to All videos</a>
+    <div className="source-summary">
+      <div className="source-cover" aria-hidden="true" />
+      <div>
+        <h1>{filename || "Video results"}</h1>
+        <p role="status">Loading video…</p>
+      </div>
+    </div>
+    <ul className={view === "grid" ? "clip-grid" : "clip-list"} aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => <li key={index}>
+        <div className="clip-card clip-loading-card">
+          <div className="clip-cover"><div className="clip-card-state" /></div>
+          <div className="clip-description"><span className="loading-line" /><span className="loading-line" /></div>
+        </div>
+      </li>)}
+    </ul>
+  </>;
+}
+
 export function CloudProject({ id, endpoint, token, filename, marks }: {
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
@@ -450,7 +478,7 @@ export function CloudProject({ id, endpoint, token, filename, marks }: {
   const title = filename || job?.filename || "Video results";
   const summary = { id, title, filename: title, date: "", dateTime: job?.created_at ?? "" };
   let project: Project | undefined;
-  if (current?.clips) {
+  if (job?.status === "done" && current?.clips) {
     const clips = current.clips.map(c => ({
       id: c.id, title: c.title, duration: formatTime(c.end - c.start), score: c.score ?? undefined,
       thumbnail: c.thumbnail_url ?? undefined, description: c.description ?? undefined, hashtags: c.hashtags ?? undefined,
@@ -468,7 +496,7 @@ export function CloudProject({ id, endpoint, token, filename, marks }: {
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
-      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} /> : <p role="status">Loading video…</p>}
+      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} /> : <CloudProjectLoading filename={filename} />}
   </section>;
 }
 

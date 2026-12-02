@@ -96,8 +96,9 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs + "/older-job/clips" && account === "owner") return route.fulfill({ json: [] });
     if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
-    if (path === jobs + "/owner-job/clips" && account === "owner") {
-      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }] });
+    if (account === "owner" && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
+      const clips = [{ id: "clip-one", title: "Owner clip", start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }];
+      return route.fulfill({ json: path.endsWith("/detail") ? { job, clips } : clips });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
       return route.fulfill({ json: {

@@ -222,6 +222,10 @@ def main():
             job["attempt_id"] = conn.execute("SELECT id FROM xoclip.job_attempts WHERE job_id = %s",
                                              (job["id"],)).fetchone()["id"]
         prefix = f"/v1/workspaces/{workspace}/jobs/{job['id']}/clips"
+        detail_path = prefix.removesuffix("/clips") + "/detail"
+        pending_detail = client.get(detail_path)
+        assert pending_detail.status_code == 200 and pending_detail.json()["job"]["status"] == "queued"
+        assert pending_detail.json()["clips"] == []
         assert client.get(prefix).json() == []
         assert client.get(prefix + "/clip01/links").status_code == 404
 
@@ -236,6 +240,14 @@ def main():
         assert clips[0]["description"] == "Post body" and (clips[0]["style"], clips[0]["layout"]) == ("bounce", "blur")
         assert all("object_key" not in c and "etag" not in c for c in clips)
         assert all(f"/{job['attempt_id']}/" in key for key in storage.objects)
+
+        detail = client.get(detail_path)
+        assert detail.status_code == 200 and detail.headers["cache-control"] == "no-store"
+        assert detail.json()["job"]["id"] == job["id"] and detail.json()["job"]["status"] == "done"
+        assert detail.json()["clips"] == clips and storage.signatures == []
+        assert client.get(detail_path, headers=other_headers).status_code == 404
+        assert client.get(detail_path.replace(workspace, other_workspace), headers=other_headers).status_code == 404
+        print("PASS project detail returns private clip cards and status without issuing playback links")
 
         signed = client.get(prefix + "/clip01/links")
         assert signed.status_code == 200 and signed.headers["cache-control"] == "no-store"

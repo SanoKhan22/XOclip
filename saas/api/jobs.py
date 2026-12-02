@@ -60,6 +60,11 @@ class Clip(BaseModel):
     captions: bool | None = None
 
 
+class ProjectDetail(BaseModel):
+    job: Job
+    clips: list[Clip]
+
+
 class ClipLinks(BaseModel):
     preview_url: str
     download_url: str
@@ -162,15 +167,27 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
-@router.get("/{job_id}/clips", response_model=list[Clip])
-def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
-    _get_job(conn, workspace_id, job_id, user_id)
-    response.headers["Cache-Control"] = "no-store"
+def _clip_cards(conn, store, workspace_id, job_id, user_id):
     rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
     for row in rows:
         key = row.pop("thumbnail_key")
         row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
     return rows
+
+
+@router.get("/{job_id}/detail", response_model=ProjectDetail)
+def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
+    job = _get_job(conn, workspace_id, job_id, user_id)
+    response.headers["Cache-Control"] = "no-store"
+    clips = _clip_cards(conn, store, workspace_id, job_id, user_id) if job["status"] == "done" else []
+    return {"job": _view(job), "clips": clips}
+
+
+@router.get("/{job_id}/clips", response_model=list[Clip])
+def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
+    _get_job(conn, workspace_id, job_id, user_id)
+    response.headers["Cache-Control"] = "no-store"
+    return _clip_cards(conn, store, workspace_id, job_id, user_id)
 
 
 @router.get("/{job_id}/clips/{clip_id}/links", response_model=ClipLinks)

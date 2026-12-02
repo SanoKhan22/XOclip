@@ -717,3 +717,9 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .err { margin-top: 8px; padding: 8px 10px; border: 1px solid #e3b7b3; border-radius: 10px; background: #fdf3f2; font-size: 13px; color: #b3261e; }
 .err .rep { margin-left: 8px; text-decoration: underline; font-weight: 600; }
+
+.card-loading-status { margin-block: 0 16px; }
+.clip-loading-card .clip-cover { background: var(--surface); }
+.clip-loading-card .clip-description, .video-loading-card .saved-video-text { gap: 8px; }
+.loading-line { display: block; width: min(72%, 170px); height: 12px; border-radius: 4px; background: var(--surface); }
+.loading-line + .loading-line { width: min(48%, 100px); }

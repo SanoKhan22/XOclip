@@ -14,9 +14,23 @@ import { finishedPairs, startZip } from "@/features/library/zip";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { saveHostedItem, useHostedMarks, useSavedHostedJobs } from "@/features/staging/hosted-marks";
 import { dashboardJob } from "@/features/staging/hosted-library";
-import { CloudProject } from "./project-detail";
+import { CloudProject, CloudProjectLoading } from "./project-detail";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
+
+function VideoLibraryLoading({ layout }: { layout: "grid" | "list" }) {
+  return <>
+    <p className="card-loading-status" role="status">Loading videos…</p>
+    <ul className={layout === "grid" ? "saved-videos-grid" : "saved-videos-list"} aria-hidden="true">
+      {Array.from({ length: 4 }, (_, index) => <li key={index}>
+        <div className="saved-video-card video-loading-card">
+          <span className="saved-video-cover" />
+          <span className="saved-video-text"><span className="loading-line" /><span className="loading-line" /></span>
+        </div>
+      </li>)}
+    </ul>
+  </>;
+}
 
 const studio = "http://127.0.0.1:8768/app";
 const preferenceKey = "xoclip.videoLibrary";
@@ -297,12 +311,14 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   ] as const;
   const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator") : filterFields;
 
+  if (hosted && selectedJob && !cloud.ready && !cloud.error) return <CloudProjectLoading />;
+
   if (hosted && selectedJob && cloud.token) {
     if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks}
       endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
     return cloud.libraryError ? <section aria-label="Clip job">
       <p role="alert">{cloud.libraryError}</p><Button onClick={cloud.retry}>Try again</Button>
-    </section> : <p role="status">Loading video…</p>;
+    </section> : <CloudProjectLoading />;
   }
 
   return (
@@ -427,9 +443,9 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
           <button type="button" className="vchip clear" onClick={() => update({ ...preferences, filters: defaultFilters })}>Clear all</button>
         </div>
       )}
-      {section === "videos" && ((!hosted && data === undefined)
-        || (hosted && (!cloud.ready || (cloud.token && !jobs && !cloud.libraryError)) && !cloud.error))
-        && <p role="status">Loading videos…</p>}
+      {section === "videos" && !hosted && data === undefined && <p role="status">Loading videos…</p>}
+      {section === "videos" && hosted && (!cloud.ready || (cloud.token && !jobs && !cloud.libraryError)) && !cloud.error &&
+        <VideoLibraryLoading layout={preferences.layout} />}
       {!hosted && data === null && <div className="empty">
         <p role="alert">Couldn’t load your videos.</p>
         <Button type="button" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</Button>
