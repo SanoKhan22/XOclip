@@ -263,7 +263,10 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   return (
     <section className="video-library">
       <div className="video-library-header">
-        <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
+        <div className="min-w-0">
+          <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
+          {hosted && cloud.session?.user.email && <p className="sub break-all">Signed in as {cloud.session.user.email}</p>}
+        </div>
         {!hosted && <a className="back-link" href={studio + "/videos"}>Open full library</a>}
       </div>
       {hosted && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}

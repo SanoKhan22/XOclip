@@ -262,7 +262,7 @@ XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 XOCLIP_TEST_CLOUD_LIBRARY=1 \
   npm --prefix saas/web run test:e2e -- e2e/cloud-library.spec.ts
 ```
 
-The loopback nginx route forwards only the required cloud API paths to the HTTPS pilot. A healthy `GET /staging/config` returns 200. An unsigned request to a protected `/v1/` route returns 401. For an account with clips, requests proceed through personal workspace lookup, jobs, clip metadata, then signed links. Inspect the first failing status and record the affected job ID. Leave session tokens, callback codes and signed links out of logs. Roll back the 8769 UI by rebuilding with only the Studio switch and restarting the preview container.
+The loopback nginx route forwards only the required cloud API paths to the HTTPS pilot. A healthy `GET /staging/config` returns 200. An unsigned request to a protected `/v1/` route returns 401. If All Videos displays the pilot invite error, compare the email beneath the heading with the invited account before investigating stored jobs. For an account with clips, requests proceed through personal workspace lookup, jobs, clip metadata, then signed links. Inspect the first failing status and record the affected job ID. Leave session tokens, callback codes and signed links out of logs. Roll back the 8769 UI by rebuilding with only the Studio switch and restarting the preview container.
 
 ## Logging and debugging runbook
 

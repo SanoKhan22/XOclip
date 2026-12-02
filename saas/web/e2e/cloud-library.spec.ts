@@ -71,6 +71,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page.getByText("No videos yet")).toHaveCount(0);
   await signIn.click();
   await expect(page).toHaveURL(/\/videos\/$/);
+  await expect(page.getByText("Signed in as owner@example.test", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
   const layout = page.getByRole("group", { name: "Video layout" });
   await layout.getByRole("button", { name: "List view" }).click();
@@ -102,6 +103,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   account = "empty";
   await signIn.click();
   await expect(page.getByText("No videos yet")).toBeVisible();
+  await expect(page.getByText("Signed in as empty@example.test", { exact: true })).toBeVisible();
   await page.goto("/videos/?job=owner-job&clip=clip-one");
   await expect(page.getByRole("region", { name: "Clip job" }).getByRole("alert")).toHaveText("Job not found");
   await expect(page.getByText("Owner clip")).toHaveCount(0);
