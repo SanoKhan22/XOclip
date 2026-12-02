@@ -5,7 +5,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
-**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. The 8769 shell now uses shared Google auth and All Videos uses hosted jobs and clips. Home, Creators and other unfinished 8769 workflows still use Studio during cutover. Live verification with an invited Google account on 8769 is pending. Historical checks below describe their original environments.
+**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. On 8769, Google auth, Home MP4 submission, All Videos, Profile and Usage use the hosted account. Creators and other unfinished workflows still use Studio during cutover. Live verification with an invited Google account on 8769 is pending. Historical checks below describe their original environments.
 
 ## Up next
 
@@ -16,6 +16,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Fixed the 8769 Home upload handoff. Home, All Videos, Profile and Usage select the same hosted account on the combined build. Selected results appear first with a return link. Verified 16 desktop/mobile cases in `e2e/hosted-home.spec.ts` and `e2e/cloud-library.spec.ts` against the rebuilt 8769 export with both build switches enabled. These use fixture identities and API responses. Separately verified a real private R2 browser PUT after adding the numeric loopback origin. A fresh signed-in render and the remaining creator/card UI parity checks are open in the [repair checklist](EXECUTION.md#home-and-all-videos-parity-repair).
 
 - 2026-12-02 — Reviewed all six owner screenshots and traced the Home-to-library mismatch. Home submits to Studio while All Videos on the same origin lists hosted jobs. The hosted rendering branches omit composer options, library controls and card metadata. The signed-in screenshot shows two cloud videos. Preview logs located the interrupted cloud upload before finalization. [Repair checklist](EXECUTION.md#home-and-all-videos-parity-repair)
 

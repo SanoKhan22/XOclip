@@ -269,7 +269,14 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
         </div>
         {!hosted && <a className="back-link" href={studio + "/videos"}>Open full library</a>}
       </div>
-      {hosted && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}
+      {hosted && cloud.endpoint && selectedJob && (
+        <>
+          <a className="back-link" href="/videos/">Back to all videos</a>
+          <HostedJobReview key={selectedJob} id={selectedJob} endpoint={cloud.endpoint} token={cloud.token}
+            filename={rows?.find((row) => row.id === selectedJob)?.filename} />
+        </>
+      )}
+      {hosted && !selectedJob && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}
       {data && <LinkComposer scope="videos" limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
@@ -409,10 +416,6 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
         {cloud.loadingMore ? "Loading…" : "Load more videos"}
       </Button>}
       {hosted && cloud.library && cloud.libraryError && <p role="alert">{cloud.libraryError}</p>}
-      {hosted && cloud.endpoint && selectedJob && (
-        <HostedJobReview key={selectedJob} id={selectedJob} endpoint={cloud.endpoint} token={cloud.token}
-          filename={rows?.find((row) => row.id === selectedJob)?.filename} />
-      )}
       {data && section === "favourites" && <SavedLibraryItems keys={data.library.favourites} jobs={data.jobs} renderVideo={renderVideo} />}
       {data && section === "collections" && (collection ? (
         <>

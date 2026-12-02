@@ -38,7 +38,8 @@ export async function sendParts(
     if (!upload.uploaded_parts.includes(number)) {
       const part = await request<{ url: string; length: number }>(`${path}/parts/${number}`, token, { method: "POST" });
       if (part.length !== end - start) throw new Error("The server returned an unexpected upload part size.");
-      const result = await fetch(part.url, { method: "PUT", body: file.slice(start, end), credentials: "omit" });
+      const result = await fetch(part.url, { method: "PUT", body: file.slice(start, end), credentials: "omit" })
+        .catch(() => { throw new Error(`Couldn’t send part ${number} to storage. Keep this file selected and choose Make clips to retry.`); });
       if (!result.ok) throw new Error(`Upload part ${number} failed (${result.status}).`);
     }
     onProgress(end);

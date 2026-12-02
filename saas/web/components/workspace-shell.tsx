@@ -19,7 +19,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
   const route = pathname.replace(/\/$/, "");
   const cloud = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
-  const hosted = cloud && (route === "/videos" || (!local && ["", "/settings/profile", "/usage"].includes(route)));
+  const hosted = cloud && ["", "/videos", "/settings/profile", "/usage"].includes(route);
   const shell = <Shell local={local} hosted={hosted} cloud={cloud}>{children}</Shell>;
   return local && !hosted ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
@@ -96,6 +96,9 @@ function Shell({ children, local, hosted, cloud }: {
                 <House size={16} aria-hidden="true" /> Home
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
+              {hosted && pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
+              {cloud && <Link className="rail-link" href="/settings/profile/">Profile</Link>}
+              {cloud && <Link className="rail-link" href="/usage/">Usage</Link>}
             </nav>
             {legacy && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
             <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>

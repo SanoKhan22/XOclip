@@ -254,14 +254,16 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 
 - [x] Trace the six owner screenshots against the migrated Next.js routes. On the combined build, Home chooses the Studio composer first. Its unassigned submission opens the bare Videos URL. Videos chooses the hosted adapter first and reads a different job store. The cloud upload box is a fresh composer.
 - [x] Trace the cloud upload error through the preview access log. Upload creation returned 201. Two first-part signing requests returned 200 without a subsequent finalize request. An earlier signing request returned 502. The next operation after successful signing is a browser PUT directly to private R2.
-- [ ] Verify a signed part preflight and PUT from the numeric loopback origin. Inspect the bucket CORS rule and the separate nginx upstream connection errors. Verify finalize and one job admission with a short approved sample.
-- [ ] Keep the existing Home and library presentation. Connect the shared composer submission to one hosted job and navigate using its returned ID. Verify a single upload from Home opens that same job after reload. Cover upload retry without a duplicate job.
+- [x] Add the numeric loopback origin to the private bucket's PUT rule and verify in Chromium. A real signed part returned 200 and R2 listed 4,194,304 bytes. The isolated test upload was aborted after verification. An older preview 502 logged an unreachable upstream during signing, before R2 transfer.
+- [ ] Verify finalize, admission and a finished clip in one uninterrupted run through the live pilot account on 8769. The browser regression below uses fixture API responses.
+- [x] Connect the shared Home composer to the hosted library on 8769. Desktop and mobile Chromium verified that a failed part retries the same upload, finalizes once, admits once, opens the returned job, and restores it after reload. The selected job opens above the library without the second upload form.
+- [ ] Review presentation parity with the owner, including the Home activity panels and creator navigation. Hosted Home currently displays recent workspace jobs.
 - [ ] Map every creator and Options field to a persisted workspace setting or job input and verify the worker actually uses the submitted values. Verify recorded links and creator attribution. Compare against the migrated composer and the reference HTML.
 - [ ] Supply source thumbnails, duration, clip counts, scores and clip media to the existing cards and project results. Wire Favourites, Collections, selection, editing and posting to authorized operations. Verify the buttons, icons, layouts and persistence against the screenshot references before owner review.
 
 ### 8769 Google and All Videos preview
 
-The 8769 preview enables both temporary build switches. The hosted switch selects the shared auth and All Videos. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.
+The 8769 preview enables both temporary build switches. The hosted switch selects shared auth, Home, All Videos, Profile and Usage. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.
 
 ```bash
 NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 npm --prefix saas/web run build

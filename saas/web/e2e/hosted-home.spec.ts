@@ -32,6 +32,8 @@ test("hosted Profile and Usage keep two accounts separate", async ({ browser, ba
       await page.goto("/settings/profile/");
       await expect(page.locator(".local-profile").getByText(`${id}@example.test`, { exact: true })).toBeVisible();
       await expect(page.getByText("browser-only@example.test")).toHaveCount(0);
+      const menu = page.getByRole("button", { name: "Show the menu" });
+      if (await menu.isVisible()) await menu.click();
       await page.getByRole("link", { name: "Usage", exact: true }).click();
       await expect(page.locator(".page-shell").getByRole("heading", { name: "Processing usage" })).toBeVisible();
       await expect(page.getByRole("group", { name: "Remaining today" }).getByText(remaining, { exact: true })).toBeVisible();
@@ -71,6 +73,8 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByRole("heading", { name: "What do you want to clip today?" })).toBeVisible();
   await expect(page.locator("form.library-composer").getByRole("button", { name: "Upload video" })).toBeVisible();
+  const menu = page.getByRole("button", { name: "Show the menu" });
+  if (await menu.isVisible()) await menu.click();
   await nav.getByRole("link", { name: "Recent jobs" }).click();
   await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
   await page.getByRole("link", { name: /pilot\.mp4/ }).click();
@@ -161,9 +165,25 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
     json: { used_seconds: used, remaining_seconds: 1200 - used, limit_seconds: 1200,
       resets_at: new Date(Date.now() + 3_600_000).toISOString() },
   }));
-  await page.route(`**${uploads}`, (route) => route.fulfill({
-    json: { id: "source", status: "ready", source_seconds: 480 },
-  }));
+  const pending = { id: "source", status: "pending", part_size: 16, uploaded_parts: [] };
+  let created = 0;
+  let transfers = 0;
+  let finalized = 0;
+  await page.route(`**${uploads}`, (route) => {
+    created++;
+    return route.fulfill({ json: pending });
+  });
+  await page.route(`**${uploads}/source`, (route) => route.fulfill({ json: pending }));
+  await page.route(`**${uploads}/source/parts/1`, (route) => route.fulfill({ json: { url: "/fixture-part", length: 8 } }));
+  await page.route("**/fixture-part", (route) => {
+    expect(route.request().method()).toBe("PUT");
+    transfers++;
+    return transfers === 1 ? route.abort("connectionreset") : route.fulfill({ status: 200 });
+  });
+  await page.route(`**${uploads}/source/finalize`, (route) => {
+    finalized++;
+    return route.fulfill({ json: { ...pending, status: "ready", source_seconds: 480 } });
+  });
   const queued = { ...job, status: "queued", stage: "Queued", progress: 0 };
   const other = { ...job, id: "other-job", filename: "Other video.mp4", status: "failed" };
   let submissions = 0;
@@ -185,7 +205,12 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
     name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
   });
   await page.getByRole("button", { name: "Make clips" }).click();
+  await expect(page.locator("form.library-composer").getByRole("alert")).toContainText("Couldn’t send part 1 to storage");
+  expect(submissions).toBe(0);
+  await page.getByRole("button", { name: "Make clips" }).click();
   await expect(page).toHaveURL(/\/videos\/\?job=pilot-job$/);
+  expect([created, transfers, finalized]).toEqual([1, 2, 1]);
+  await expect(page.getByRole("button", { name: "Upload video" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("group", { name: "Video layout" })).toBeVisible();
   await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
@@ -205,6 +230,8 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await page.reload();
   await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible();
   expect(submissions).toBe(1);
+  const menu = page.getByRole("button", { name: "Show the menu" });
+  if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("12 min remaining today")).toBeVisible();
 });
