@@ -1,5 +1,15 @@
 # XOclip creator workspace migration
 
+> **Superseded 2026-12-02 as a target. Studio parity work is closed.**
+>
+> Parts of this file assume the Studio app on 8768 is the data source and the destination to match. From
+> 2026-12-02 [AGENTS.md](../AGENTS.md) and [PRD.md](PRD.md) put `saas/web/` on the cloud contract instead
+> (Supabase Auth, FastAPI in `saas/api/`, Modal, R2).
+>
+> Keep this file as a **behaviour reference** for what the legacy screens did. For active implementation see
+> [EXECUTION.md](EXECUTION.md#cloud-dashboard-cutover); for the route-by-route gap between the current
+> frontend and backend see [FRONTEND-BACKEND-GAP.md](FRONTEND-BACKEND-GAP.md).
+
 A creator is a named workspace inside the local XOclip account. It groups a streamer's channels, source videos, clips, recording settings, posting defaults, and activity. An account can manage multiple creators and share a connected posting account between them. The Next.js port should open the same saved workspaces and perform the same actions as the built-in dashboard.
 
 Use the built-in dashboard on port 8768 as the reference and the Next.js app on port 8769 for slice reviews. The local API and its owner checks remain the data source. Hosted creator storage and permissions are future work under the [PRD](PRD.md). Track implementation and checks in [EXECUTION.md](EXECUTION.md#creator-workspace) and dated results in [PROGRESS.md](PROGRESS.md).

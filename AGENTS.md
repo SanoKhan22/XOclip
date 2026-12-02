@@ -24,7 +24,14 @@ New dashboard workflows must use this contract. Remove the Studio proxy, local-m
 port 8768 as their cloud replacements pass verification. Treat the old Studio app and `web/` as temporary
 migration sources and behavior references. Keep the shared Python engine for cloud workers.
 
-Use the [frontend dependency audit](docs/CLOUD-FRONTEND-AUDIT.md) and [feature parity checks](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover).
+Use the [frontend dependency audit](docs/CLOUD-FRONTEND-AUDIT.md) for what the cloud screens call today, the
+[frontend and backend gap review](docs/FRONTEND-BACKEND-GAP.md) for which capabilities have no hosted endpoint
+yet, and the [feature parity checklist](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover) for how to
+verify a screen before replacing it.
+
+`docs/DASHBOARD-MIGRATION-HANDOFF.md`, `docs/DASHBOARD-PARITY-AUDIT.md` and
+`docs/CREATOR-WORKSPACE-MIGRATION.md` describe the closed Studio parity target. Read them as behaviour
+references only; they are marked superseded at the top and must not be followed as architecture.
 Make small UI and backend changes together where needed. Verify the cloud workflow and preserve existing
 behavior where supported. Record scope changes and pause for the owner's review at each slice.
 Build a one-time import for the selected local creators, settings and test media. Keep the source intact,

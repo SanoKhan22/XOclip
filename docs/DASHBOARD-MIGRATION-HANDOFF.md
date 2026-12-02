@@ -1,6 +1,22 @@
 # XOclip dashboard migration handoff
 
-Reference date 2026-12-01. Implementation snapshot `4b52865` on `clip/saas-foundation`.
+> **Superseded 2026-12-02. Studio parity work is closed.**
+>
+> This document told implementers to build `saas/web/` against the Studio app on port 8768 and to treat
+> `saas/api/` as read-only. [AGENTS.md](../AGENTS.md) and [PRD.md](PRD.md) changed that on 2026-12-02:
+> `saas/web/` targets the cloud contract (Supabase Auth, FastAPI in `saas/api/`, Modal, R2), and the Studio
+> proxy is to be removed as cloud replacements pass verification.
+>
+> Read this file only as a **behaviour reference** for what the legacy screens did. Do not follow its
+> ownership, read-only or cutover instructions; those describe a target that no longer exists. Active
+> implementation guidance is in [EXECUTION.md](EXECUTION.md#cloud-dashboard-cutover).
+>
+> Why this banner exists: between 2026-12-01 15:48 and 2026-12-02 02:08 this file and AGENTS.md disagreed
+> about what the frontend was for. Two agents followed the two documents and built against different
+> backends. The disagreement is recorded in [FRONTEND-BACKEND-GAP.md](FRONTEND-BACKEND-GAP.md).
+
+Reference date 2026-12-01 for the behaviour it describes. Implementation snapshot `4b52865` on
+`clip/saas-foundation`.
 
 The goal is to port the built-in XOclip interface to Next.js while preserving the original design, every user-facing control, existing data, and the behavior behind each control. The built-in interface at `http://127.0.0.1:8768/app` is the reference and the fallback. The local Next.js review build is at `http://127.0.0.1:8769/`. A route can be implemented, tested, and ready for review while the complete workflow still depends on the built-in interface. Cutover requires the owner's approval for that slice.
 
@@ -20,7 +36,7 @@ Use the [PRD](PRD.md) for product and service decisions, the [progress log](PROG
 ### Mandatory frontend-only boundary
 
 - Write application code only in `saas/web/`. Add browser tests there and keep migration records in `docs/`. The sole infrastructure exception is a narrowly scoped route/method mapping for an **already existing** endpoint in `deploy/nginx-local-creator.conf`. Preserve the loopback binding, origin checks, existing authorization, rate and upload limits, private media handling and method denial. Review that mapping as part of the frontend slice.
-- Treat `web/`, `studio/`, `saas/api/`, `saas/data/`, `saas/workers/`, migrations, provider/callback configuration, credentials, data formats, and worker and engine rules as read-only. Keep the existing API payloads, database and storage identifiers, session and ownership rules, and validation intact. Reused logic belongs in the React feature or frontend API adapter. Session or account/creator authority always comes from Studio.
+- Treat `web/`, `studio/`, `saas/api/`, `saas/data/`, `saas/workers/`, migrations, provider/callback configuration, credentials, data formats, and worker and engine rules as read-only. Keep the existing API payloads, database and storage identifiers, session and ownership rules, and validation intact. Reused logic belongs in the React feature or frontend API adapter. Session or account/creator authority came from Studio. **Superseded:** identity now comes from the verified Supabase session and FastAPI workspace membership; see [AGENTS.md](../AGENTS.md).
 - If the current contract cannot support parity, document the exact legacy action, expected behavior, existing contract, first failing request and fallback URL. Keep that action or related screen on the built-in app and leave the verification unchecked. Backend work, new endpoints, changes to callback configuration, and removal of the fallback require separate scope and owner approval.
 
 ## 2. What was migrated and how

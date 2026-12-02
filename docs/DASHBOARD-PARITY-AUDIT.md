@@ -1,5 +1,15 @@
 # XOclip dashboard migration audit
 
+> **Superseded 2026-12-02 as a target. Studio parity work is closed.**
+>
+> Parts of this file assume the Studio app on 8768 is the data source and the destination to match. From
+> 2026-12-02 [AGENTS.md](../AGENTS.md) and [PRD.md](PRD.md) put `saas/web/` on the cloud contract instead
+> (Supabase Auth, FastAPI in `saas/api/`, Modal, R2).
+>
+> Keep this file as a **behaviour reference** for what the legacy screens did. For active implementation see
+> [EXECUTION.md](EXECUTION.md#cloud-dashboard-cutover); for the route-by-route gap between the current
+> frontend and backend see [FRONTEND-BACKEND-GAP.md](FRONTEND-BACKEND-GAP.md).
+
 **Baseline** Built-in XOclip from `web/`, compared with the Next.js app from commit `ea261bd` on 2026-12-01. Use the progress log for changes after the audit. The migration concerns the existing local app first. Hosted identity, workspace data, worker dispatch and billing retain the separate requirements in the [PRD](PRD.md).
 
 **Evidence** Reviewed all seven built-in HTML pages, delegated dashboard actions, dynamic and native form controls, responsive dashboard CSS, and the corresponding Next.js routes and API calls. Read-only browser checks used the same saved project at 1440 and 390 CSS pixels. Conditional screens such as account-enabled admin and remote provider authorization were inspected in source. Implementation and acceptance checks remain in [EXECUTION.md](EXECUTION.md).
