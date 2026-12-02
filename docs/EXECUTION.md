@@ -39,6 +39,8 @@ This applies to Codex, DeepSeek-based tools, Copilot, Antigravity, and other age
 | Feature or bug fix | Use test-driven development where available. Run the focused check first and the repository suite before declaring success. |
 | Auth, billing, recovery, or release | Review the diff for failure and rollback behavior. Use verification-before-completion and verify from a clean checkout in the appropriate environment. |
 
+When frontend and backend work proceed in parallel, agree on the existing screen and action, API method/path, required fields and workspace ownership before either side calls the workflow complete. Record UI parity against Studio, backend verification in staging, and signed-in verification through the actual dashboard as separate checks. A successful smoke page or a mocked response proves only the part it exercises. [Integration history](FRONTEND-BACKEND-GAP.md#how-the-two-workflows-diverged)
+
 Use one implementer per task as the normal workflow. Use separate worktrees when work needs isolation, and delegate only when the user requests it or the active instructions call for it. Avoid running multiple planning or review workflows over the same small change.
 
 ## Repository layout and ownership

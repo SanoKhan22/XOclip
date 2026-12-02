@@ -2,6 +2,19 @@
 
 Rechecked on 2026-12-02 against application commit `1d1f51a`, the static Next.js export running on port 8769, the HTTPS staging API, and the staging Supabase database. The creator interface in React remains the product reference. The target architecture and the outstanding feature contracts are in the [PRD](PRD.md) and [execution guide](EXECUTION.md#published-clip-metadata-and-project-view).
 
+## How the two workflows diverged
+
+The owner commissioned two related deliverables: a faithful Next.js port of the creator dashboard, and a hosted backend for those same workflows. The original HTML, CSS and JavaScript on 8768 define the behavior to preserve. The migrated React screens on 8769 are the product UI. The HTTPS pilot provided a place to exercise authentication and processing while the migration was underway. This chronology uses commit order on `clip/saas-foundation`. Commit authorship alone cannot identify the AI harness used for each edit.
+
+| Date | Git evidence | What it established |
+|---|---|---|
+| Nov 26–Dec 1 | `39be000`, `04c0655`, `095f3bb` | Original release, extraction of the reusable Python engine, then hosted upload, worker recovery and private artifact delivery. |
+| Dec 1 | `e321e92`, `e07d10b`, `36ba78f`, `78f9669`, `ff317b8` | The initial Next.js preview gave way to the built-in design baseline. React gained local results, editing, posting and collections using Studio data and actions. |
+| Dec 1 | `712f592`, `0ccd36f`, `1b54410`, `7e9623a`, `2c6e3dc` | A Next.js staging upload page proved a hosted job. In overlapping commits, creator Setup and card controls landed in the React migration, and a multipart cloud upload was verified. |
+| Dec 1–2 | `bf55dbd`, `83ffe87`, `324d54d`, `2fc9160` | The pilot flow moved into Home and All Videos. The unification deleted the staging uploader but introduced a reduced hosted results panel. Sharing a route still allowed different data, actions and layouts inside it. |
+| Dec 2 | `e2b756d`, `5b90ccf`, `d55b53a`, `2fc95d7` | The architecture correction called for a single cloud app. With both preview flags enabled, Home still selected Studio first while Videos selected FastAPI first. This caused the second upload prompt. The fix made Home open the specific hosted job it created. |
+| Dec 2 | `1d1f51a`, `93d149c` | Batch 1 removed the reduced panel, reused the migrated project view, and deployed richer clip metadata. The rollout verified actual R2 media on both origins. Posting, remake and collections still need hosted operations. |
+
 ## What the creator sees today
 
 | Workflow | Current evidence | Gap |

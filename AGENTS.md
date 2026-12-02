@@ -24,6 +24,11 @@ New dashboard workflows must use this contract. Remove the Studio proxy, local-m
 port 8768 as their cloud replacements pass verification. Treat the old Studio app and `web/` as temporary
 migration sources and behavior references. Keep the shared Python engine for cloud workers.
 
+For each integration, begin with the existing React screen and trace its controls to their data and actions.
+If an endpoint or response field is missing, record it in the execution guide and implement the hosted contract
+for that slice. Preserve the designed controls and their pending state until verified. The historical staging
+upload form was a backend test. The current `/staging/` route handles sign-in and callback navigation.
+
 Use the [frontend dependency audit](docs/CLOUD-FRONTEND-AUDIT.md) for what the cloud screens call today, the
 [frontend and backend gap review](docs/FRONTEND-BACKEND-GAP.md) for which capabilities have no hosted endpoint
 yet, and the [feature parity checklist](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover) for how to
