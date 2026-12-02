@@ -14,14 +14,21 @@ creators, code, data, and cost. Update the PRD and record the dated reason in th
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
 
-Migrate creator and admin workflows into the Next.js, TypeScript, Tailwind, and shadcn/ui app in `saas/web/`
-in reviewable slices. Each slice should map the legacy workflow, verify the new flow, and pause for the owner's
-review before starting the next slice. Retire a legacy screen only after its replacement passes the relevant
-checks and the owner approves the cutover.
+**XOclip is one cloud SaaS.** `saas/web/` is the only frontend. Port 8769 is a development preview
+of that application. HTTPS staging and production deploy the same routes and components against hosted services.
 
-Use the [feature parity checklist](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover) for every dashboard cutover. Preserve existing behavior and saved data across upgrades. Record owner-approved behavior changes explicitly.
+The browser uses Supabase Auth for Google and verified email sign-in and sends its access token to
+`saas/api/`. FastAPI checks workspace membership and entitlement, persists records in Supabase Postgres,
+dispatches processing to Modal, and issues scoped URLs for direct transfers to private Cloudflare R2.
+New dashboard workflows must use this contract. Remove the Studio proxy, local-mode switches, and links to
+port 8768 as their cloud replacements pass verification. Treat the old Studio app and `web/` as temporary
+migration sources and behavior references. Keep the shared Python engine for cloud workers.
 
-Follow the [dashboard migration handoff](docs/DASHBOARD-MIGRATION-HANDOFF.md) for all frontend parity slices. For these slices, edit application code only in `saas/web/`. Treat the original UI, backend, service configuration, schemas, workers and engine as read-only. The sole proxy exception is a narrowly scoped mapping for an existing endpoint that preserves current safeguards. If parity requires backend work, keep the working built-in route, record the gap and leave its check open.
+Use the [frontend dependency audit](docs/CLOUD-FRONTEND-AUDIT.md) and [feature parity checks](docs/CREATOR-DASHBOARD.md#feature-parity-before-cutover).
+Make small UI and backend changes together where needed. Verify the cloud workflow and preserve existing
+behavior where supported. Record scope changes and pause for the owner's review at each slice.
+Build a one-time import for the selected local creators, settings and test media. Keep the source intact,
+verify the destination workspace and results, and retire port 8768 only after owner-approved cutover.
 
 ## Marking work done
 
@@ -41,7 +48,7 @@ Follow the [dashboard migration handoff](docs/DASHBOARD-MIGRATION-HANDOFF.md) fo
   debugging, reproduce the failure, use the logs to find the first failing stage, and record the check and result
   in the execution guide or progress log. Keep credentials, signed URLs, and private media content out of logs.
 
-## Installing or updating XOclip for someone
+## Legacy Studio installation and data recovery
 
 **Before installing, ask the person where to put it**, and suggest a short, permanent folder: `C:\xoclip` on
 Windows, `~/xoclip` on a Mac or Linux. Do not just clone into the folder you happen to be running in: AI assistants
@@ -58,7 +65,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 
 ## Run and test
 
-- Run: `python -m studio.server` (settings from `.env`; see `.env.example`). Needs Python 3.10+ and `ffmpeg`.
+- For the SaaS, use the [cloud verification and cutover checks](docs/EXECUTION.md#cloud-dashboard-cutover).
+- For isolated legacy or shared-engine regression checks, run: `python -m studio.server` (settings from `.env`; see `.env.example`). Needs Python 3.10+ and `ffmpeg`.
 - The speech model (about 480 MB) downloads by itself on first start; `python -m studio.fetch_model` gets it ahead of time.
 - Tests: `python tests/run.py`. It starts a throwaway copy on a spare port with an empty data folder. Run it
   before and after any change to `studio/`. No keys needed.
@@ -69,7 +77,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
 
 | File | What it does |
 |---|---|
-| `studio/server.py` | Every web route, and the gate that runs before each request (who is asking, limits, headers) |
+| `studio/server.py` | Retiring local testbed routes and legacy request checks |
 | `studio/config.py` | Every setting, read from environment variables |
 | `studio/ai.py` | The only code that talks to an AI service, and the AI settings saved from the dashboard (`ai.json` in the data folder) |
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
@@ -86,16 +94,19 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `saas/api/` | Hosted FastAPI entry point and Supabase user verification |
 | `saas/data/` | Hosted PostgreSQL migrations and workspace membership |
 | `saas/web/` | Shared hosted Next.js dashboard for creators and operators |
-| `web/index.html` | The signed-in dashboard shell |
+| `web/index.html` | Legacy dashboard behavior reference |
 | `web/dashboard.css`, `web/dashboard.js` | Dashboard styles and behavior, with no build step |
 
 ## Rules worth knowing
 
-- **Sign-in is off by default** (`config.ACCOUNTS`): every request then belongs to one built-in owner
+- **Cloud identity** comes from the verified Supabase session. FastAPI checks workspace membership for every
+  workspace-scoped operation. User-supplied IDs do not establish identity or grant access.
+
+- **Legacy Studio sign-in is off by default** (`config.ACCOUNTS`): every request then belongs to one built-in owner
   (`auth.local_user()`). With `XOCLIP_ACCOUNTS=1` it is a normal multi-user site. Both paths are tested.
-- **Who is asking** always comes from the session (`ctx.uid()`), never from the request body. Background threads
+- **In Studio, who is asking** always comes from the session (`ctx.uid()`), never from the request body. Background threads
   set it themselves with `ctx.as_user(...)`.
-- **Anything that changes what a user sees must call `ctx.bump()`**. The page polls `/api/sync`, which answers
+- **Legacy Studio changes visible to a user must call `ctx.bump()`**. The page polls `/api/sync`, which answers
   from memory when that user's counter has not moved.
 - **Text from videos is untrusted**: it goes into prompts through `brain._safe` and out through `brain._text`.
 - **Adding an AI provider**: add a row to `PROVIDERS` in `studio/ai.py`. If it speaks the OpenAI chat format that

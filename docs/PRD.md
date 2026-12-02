@@ -1,18 +1,18 @@
 # XOclip product requirements and technical design
 
-XOclip helps creators turn long videos and live streams into captioned short clips. The first hosted release should let an invited creator sign in with Google, upload a video they can use, see meaningful job progress, and download a playable clip. Start with one end-to-end workflow and measure clip quality, time to first playable clip, and cost per usable export.
+XOclip helps creators turn long videos and live streams into captioned short clips. The pilot starts with Google sign-in and adds verified email during the cloud cutover. An invited creator should be able to sign in, upload a video they can use, see meaningful job progress, and download a playable clip. Start with one end-to-end workflow and measure clip quality, time to first playable clip, and cost per usable export.
 
 ## Repository boundaries
 
 | Component | Location | Responsibility |
 |---|---|---|
 | Shared Python engine | `studio/` | Transcription, selection, framing, rendering, and the current local application entry point. Extract responsibilities within this package as their boundaries become clear. |
-| Local dashboard | `web/` | Design and behavior baseline for creator workflows. Contains the existing HTML interface, browser code, and local assets. Move to the shared web build after it covers the workflows people use. |
+| Retiring testbed | `web/`, Studio server | Historical behavior reference and one-time data source. |
 | Hosted API | `saas/api/` | FastAPI entry point, identity, workspace access, and future upload sessions, job status, and credit admission. |
 | Hosted data | `saas/data/` | PostgreSQL migrations and workspace storage. |
 | Hosted workers | `saas/workers/` | Modal entry points that claim jobs, call the engine, report progress, and publish finished clips. |
 | Shared hosted rules | `saas/` when implemented | Hosted data model and business rules for jobs, entitlements, and billing. |
-| Web dashboard | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. The existing dashboard on port 8769 is the implementation and design baseline for hosted connections. Port 8768 provides the built-in behavior reference for parity checks. |
+| Web dashboard | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. The existing dashboard on port 8769 is the implementation and design baseline for hosted connections. Port 8769 previews this same cloud application locally. All product screens belong here. |
 | Verification and delivery | `tests/`, `.github/workflows/`, `deploy/` | Tests, CI and deployment configuration. |
 
 Keep the dependency direction from hosted Python services to the shared engine. Clients depend on typed API contracts. Put provider integration at the boundary that uses it. Review moves separately from behavior changes so regressions are easy to attribute and undo.
@@ -23,11 +23,13 @@ Use the owner-supplied XO-face artwork as the source for the XOclip logo and San
 
 ## Hosted pilot
 
-Use Supabase Auth and PostgreSQL, private Cloudflare R2 for uploads and exports, and a bounded Modal CPU worker for the existing FFmpeg and Parakeet pipeline. Host the Next.js web build as static assets while the screens can use FastAPI for authenticated runtime data. Keep local mode runnable from Docker or the Python entry point.
+XOclip is one cloud SaaS. `saas/web/` uses Supabase Auth for Google and verified email sign-in and sends the access token to `saas/api/`. FastAPI owns workspace authorization and durable state in Supabase Postgres. It dispatches processing to Modal and authorizes direct transfers to private Cloudflare R2. Workers reuse the Python clipping engine and publish results to R2.
 
-Use the existing dashboard screens from port 8769 in the hosted build. Reuse their layout, controls and interaction code by giving each verified workflow a shared screen and an explicit data interface. The local adapter calls Studio on port 8768 and the hosted adapter calls FastAPI with the signed-in workspace. HTTPS staging is the environment for testing that hosted connection. Keep its Google callback at `/staging/` and return to the shared screen after sign-in.
+The cutover requires port 8769, HTTPS staging and production to run the same Next.js screens. Their deployment configuration selects the cloud environment. Remove the Studio proxy and frontend mode switches at cutover. Home, All Videos, Creators, Setup, Live, Settings, Profile, Usage and the Clip Dialog remain in the single dashboard.
 
-Creator Setup requires hosted creator records and workspace ownership. Connect the existing form first, then support an explicit import of saved local profiles and settings. Preview the changes, choose a destination workspace, and make retries safe. Import settings and channel references without copying local credentials or enabling background recordings. Recorded link ingestion is a separate workflow through the existing paste-link control. Accepted sources must pass the same verified-duration quota and job admission as uploads.
+Enable recorded links through the existing composer as each supported source passes cloud validation. Apply the same server-verified duration and admission rules used for uploads. See the [frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cloud cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
+
+Provide a one-time import utility for selected local creators, channels, supported settings, test videos and available clips. Preview the items and destination workspace. Report conflicts, unsupported fields and missing files. Save workspace-owned records in Postgres and keep media private in R2. Preserve creator associations and make retries safe with stable mappings. Exclude credentials, account sessions and automatic recording. Verify counts, playback and ownership, preserve the source backup, then retire port 8768 after approval.
 
 1. Ship a signed-in upload, durable job, playable preview, and download.
 2. Verify upload limits, workspace isolation, cancellation, duplicate submission, and recovery after a worker stops mid-job. Use PostgreSQL for durable claims and progress and R2 for shared media.
@@ -56,7 +58,7 @@ Keep Postgres migrations and API compatibility part of each hosted change. Recor
 
 ### Hosted identity contract
 
-The web sign-in flow uses Google OAuth through Supabase Auth with PKCE. The API accepts the Supabase session's access token as `Authorization: Bearer <access-token>` and asks the configured project for the authenticated user. It requires a Google-linked user. The returned user UUID determines identity, and PostgreSQL membership determines workspace access. Keep the `xoclip` schema private to the server.
+Support Google OAuth with PKCE and verified email sign-in through Supabase Auth. The currently deployed API accepts Google-linked accounts only. Extending sign-in to verified email is part of cutover. The API accepts the Supabase session's access token as `Authorization: Bearer <access-token>` and asks the configured project for the authenticated user. Keep the pilot invite gate and verify account eligibility for either sign-in method. The returned user UUID determines identity, and PostgreSQL membership determines workspace access. Keep the `xoclip` schema private to the server.
 
 | Route | Result |
 |---|---|

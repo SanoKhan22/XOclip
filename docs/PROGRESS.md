@@ -5,20 +5,19 @@ steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
-**Phase 1 — Hosted upload to playable clip** is in progress. Phase 0 passed its local exit checks.
+**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. The port 8769 build still uses the Studio proxy. The new architecture is agreed and implementation is pending. Historical checks below describe their original environments.
 
 ## Up next
 
-- [ ] Follow the [dashboard migration handoff](DASHBOARD-MIGRATION-HANDOFF.md) from C1 review through cutover. It records what was implemented, remaining parity tasks, verification evidence and the frontend-only scope.
+- [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
+- [ ] Connect the 8769 preview to hosted auth and APIs. Start with Google plus verified email and the existing recorded flow.
+- [ ] Connect creator storage and Setup, recorded links, Live and the remaining Settings and operator controls.
+- [ ] Build and verify the one-time import before retiring Studio and its proxy.
+- [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
-- [ ] Work through the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) after the creator workspace, with separate checks for project actions, batch controls, operational panels, auth, and owner admin. The audit identifies scope. Feature parity remains open.
+## Cloud cutover verification
 
-- [ ] Review C1 and C2 in the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md), then start C3 for Setup, Activity and posting defaults.
-
-- [ ] Verify a real invited browser session can finalize and admit an interrupted multipart upload after retrying its missing part.
-- [ ] Review a Next.js port of the built-in Home and six-clip results with the owner before advancing the dashboard migration. [Design and build plan](CREATOR-DASHBOARD.md#stage-reviews)
-- [ ] Review Sano's logo lockup, five expressions, and liquid motion study before changing the hosted brand. [Sano plan](SANO-MASCOT.md)
-- [ ] Confirm the invited operator can look up the synthetic staged failure by job ID in the live browser.
+- 2026-12-02 — Updated the architecture and audited all 15 App Router pages. Compared frontend request paths, FastAPI route registrations, and checked-in and running nginx rules. Read-only GETs of the 8769 Home and creator-list endpoint returned HTTP 200. Verified the documentation links and diff. This check covered the current dependency map. Signed-in cloud parity, live writes and the import remain pending. [Audit](CLOUD-FRONTEND-AUDIT.md)
 
 ## Phase 1 verification
 
@@ -155,9 +154,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Decision Log
 
-- 2026-12-02 — Use the existing port 8769 Next.js dashboard as the base for hosted connections. The hosted release currently chooses pilot components on Home, All Videos, Profile and Usage. Those components proved the cloud APIs. Reuse the dashboard screens and adapt their data calls to avoid maintaining duplicate layouts and controls. Creator profiles and settings need workspace-scoped storage and an explicit import. Start with shared Profile and Usage, then connect the Home, library and creator workflows. Review each shared screen after checking it against local Studio and HTTPS staging.
-
-- 2026-12-01 — Moved hosted reliability ahead of inviting more creators. A verified owner upload and a worker recovery run showed the cloud path was viable. The review exposed that refreshing staging could lose the open job, recovery required an operator, and the live browser multipart test was incomplete. Keep the port 8769 local migration parallel, then connect one invited cloud upload-to-download workflow to the shared Next.js dashboard.
+- 2026-12-02 — **One cloud SaaS.** Keep `saas/web/` as the only frontend, previewed on port 8769. Use Supabase Auth for Google and verified email, hosted FastAPI for authorization and workflow state, Supabase Postgres for records, Modal for processing and private R2 for media. Remove dual-mode routing and the Studio proxy after verification. Import selected creators, settings and test media once, then retire port 8768 after owner-approved cutover. This supersedes the earlier local and hosted adapter plan so users have one cloud account, library and creator workspace. [Cutover checklist](EXECUTION.md#cloud-dashboard-cutover)
 
 | Date | Decision | Reason |
 |---|---|---|

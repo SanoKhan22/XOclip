@@ -4,9 +4,9 @@
 
 **Goal** — Get a creator from upload to a playable, captioned clip with clear progress and a recoverable job. Use that workflow to learn what creators keep, how long it takes, and what it costs.
 
-**Architecture** — Keep the shared Python engine separate from the local application and hosted services. The hosted web app calls FastAPI. PostgreSQL owns job state, Modal runs the engine, and private Cloudflare R2 holds media. Keep the local Docker workflow runnable throughout the migration.
+**Architecture** — The single Next.js app calls hosted FastAPI with Supabase Auth. Supabase Postgres owns account, workspace and job data. Modal runs the shared Python engine and private Cloudflare R2 holds media. Port 8769 previews the same cloud frontend. Port 8768 is a temporary migration source.
 
-**Tech stack** — Python 3.10+ and FFmpeg for local development. Use the PRD for hosted providers and component boundaries.
+**Tech stack** — Next.js, TypeScript, Tailwind and shadcn/ui for the dashboard. The hosted Python services use FastAPI and the shared FFmpeg-based engine. Use the PRD for provider boundaries.
 
 **Source of truth** — [PRD](PRD.md) for what we build and why. [Progress log](PROGRESS.md) for current status and dated decisions. This guide describes how to implement, verify, diagnose, and hand off the work.
 
@@ -45,9 +45,9 @@ Use one implementer per task as the normal workflow. Use separate worktrees when
 
 | Path | Role |
 |---|---|
-| [studio/](../studio/) | Shared Python engine and current local runtime. The recorded entry point is [recorded.py](../studio/recorded.py). Local state, queueing, and notices are in [jobs.py](../studio/jobs.py) and [job_queue.py](../studio/job_queue.py). |
-| [web/](../web/) | Current local dashboard shell, styles, scripts, and assets. |
-| `saas/api/`, `saas/workers/`, `saas/web/` | Planned hosted entry points. Add a directory with its first runnable implementation. Hosted Python services call the engine. The web app consumes the API contract. |
+| [studio/](../studio/) | Shared Python engine and retiring testbed runtime. The recorded entry point is [recorded.py](../studio/recorded.py). Local state, queueing, and notices are in [jobs.py](../studio/jobs.py) and [job_queue.py](../studio/job_queue.py). |
+| [web/](../web/) | Historical dashboard behavior reference. |
+| `saas/api/`, `saas/workers/`, `saas/web/` | Hosted API and workers, and the only Next.js dashboard. The workers call the shared engine. The web app consumes FastAPI contracts. |
 | [tests/](../tests/), [CI workflow](../.github/workflows/ci.yml) | Local regression suite and GitHub checks. Add component checks as hosted entry points ship. |
 | [deploy/](../deploy/), [Dockerfile](../Dockerfile) | Deployment configuration and images. Keep credentials and user media outside Git. |
 | [PRD](PRD.md), [progress log](PROGRESS.md), [execution guide](EXECUTION.md) | Requirements, status and decisions, and implementation and operations instructions. |
@@ -153,9 +153,7 @@ Apply [the clip artifact migration](../saas/data/migrations/0005_clip_artifacts.
 
 ### 1.3a Creator dashboard
 
-Use the [dashboard migration handoff](DASHBOARD-MIGRATION-HANDOFF.md) to implement the port in frontend-only slices. Compare each slice with the raw built-in UI before review and retain each working fallback until its replacement is approved.
-
-Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavior, dependency order, and tests. Verify the fixture screens before connecting staging services. Refer to the [dashboard parity audit](DASHBOARD-PARITY-AUDIT.md) before beginning any remaining migration slice.
+Use the [cloud dashboard cutover](#cloud-dashboard-cutover) for active implementation. The entries below record prior UI work and verification against the Studio testbed. Use the [dashboard migration handoff](DASHBOARD-MIGRATION-HANDOFF.md) and [creator dashboard plan](CREATOR-DASHBOARD.md) as behavior references.
 
 - [x] Stage A implementation and checks. Serve the static prototype with sample projects, processing, failure, empty, upload selection, and playable results.
 - [x] Port the built-in results read and playback flow into `saas/web`. Use the source summary, Geist, portrait cards, and separate clip dialog from the built-in dashboard.
@@ -167,53 +165,26 @@ Use the [creator dashboard plan](CREATOR-DASHBOARD.md) for scope, screen behavio
 - [x] Record owner approval of the Home and sidebar slice.
 - [x] Migrate All videos browsing. Verify saved covers and clip counts, Grid and List persistence, filters, sorting, and navigation to local clip results and back.
 - [x] Apply owner feedback to the library. Keep Videos, Favourites, Collections, and the paste-link composer on the same Next.js page. Verify link validation and the queued UI, plus favourite and collection membership requests.
-- [ ] Review the integrated library before porting local file upload, advanced options, clip-level library controls, batch management, and Settings.
 - [x] Migrate the local Settings entry and Storage. Verify navigation and reload on port 8769, parity with the existing storage readout, and scheduling and undo with a browser fixture.
-- [ ] Verify a real Storage folder move on isolated data.
 - [x] Migrate local AI Settings. Verify saved provider/model readback, model discovery, keeping an existing key, and save/test failure handling.
 - [x] Migrate Connected apps. Verify same-port navigation, existing account and app metadata, setup, disconnect confirmation, and TikTok posting mode. Keep the existing provider OAuth callback URLs.
-- [ ] Review Settings and verify a real provider sign-in and return with a configured test app.
 - [x] Migrate Profile and Security with account-enabled test data.
   - [x] Map the legacy shell in `web/index.html` and `setTabs`, `drawSettings`, `meAvatar`, `askTyped`, and the account action handlers in `web/dashboard.js`. Profile preserves avatar, email, confirmation badge, sign-in method, role, and member date. Security preserves set/change password, Forgot it?, Sign out, and typed confirmation before account deletion.
   - [x] Verify that the profile and security controls are hidden when sign-in is off. Verify current-session retention and other-session revocation after password change, sign-out, and deletion against an isolated account-enabled XOclip instance.
-  - [ ] Review the account settings slice. Password recovery continues through the working `web/reset.html` route until the authentication pages are ported.
 - [x] Port local file selection, page-wide drag and drop, attachment previews, removal, progress, and multipart retry. Mapped the hidden picker in `web/index.html` and `attach`, `drawAtt`, drag/drop listeners, `sendFile`, `sendBig`, and `makeClips` in `web/dashboard.js`. Verified the direct and multipart paths against an isolated backend.
 - [x] Apply library multi-link preview and advanced clip options. Mapped `drawAdd`, `jobOptions`, `gameplayFields`, `takeLink`, `lookUp`, and `makeClips` in `web/dashboard.js`. Verified preview before submission, batch options, and options readback on an isolated local-file job.
 - [x] Apply the shared composer to Home and keep separate Home and All videos attachments when navigating within the tab. Verify successful Home submission opens the appropriate results listing and failures stay in the composer.
-- [ ] Review Home and library composer parity. Migrate creator-scoped composer entry points before retiring the built-in composer.
 - [x] Port the completed-video clip dialog. Match `drawClipDlg`, `gameplayFields`, `postPills`, the remake and posting handlers, and `collectionsDialog` in `web/dashboard.js`. Verify trim/extend, caption and layout fields, post text, remake status, account selection and Post now confirmation, and collection membership.
-- [ ] Review the clip dialog before porting the remaining card actions, batch controls, creator management, and posting queue management. Verify live provider posting only with a configured test account.
-- [ ] Verify complete workflow parity and rollback before switching the dashboard on port 8768.
-- [ ] Stage A owner review. Approve navigation, upload placement, status wording, and clip review on desktop and mobile before beginning Stage B.
-- [ ] Review the [Sano brand studies](SANO-MASCOT.md#workflow-and-review-gates). After visual approval, build and test the shared component, then wire welcome and project reactions alongside the relevant dashboard stages.
-- [ ] Create the single Next.js sign-in, upload, progress, preview, and download flow. Reuse typed FastAPI contracts.
-- [ ] Open a fresh session and complete the flow. Test upload retries, pending and failed states, and a playable result on desktop and a mobile viewport.
 
 #### Creator workspace
 
-Follow the [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) and review each slice with the owner before advancing.
+The [creator workspace migration](CREATOR-WORKSPACE-MIGRATION.md) records the existing controls and prior review. Use the cloud cutover checklist for backend integration.
 
 - [x] C1. Creator navigation, picker and New creator flow. Verify browser and isolated data checks.
-- [ ] Review C1 before moving creator Clips, Setup, and Activity off the built-in routes.
 - [x] C2. Creator Clips tab, composer, draft isolation and results navigation. Verified build, type check, nginx configuration and 66 Chromium checks. Isolated Studio created two creators with different saved defaults; each job saved under the creator chosen at submission, an unassigned job stayed unassigned, and settings and jobs survived a restart. A read-only check of the running app listed that creator's two videos and kept the built-in fallback for an unfinished one. Owner review remains open.
 - [x] C3. Setup, Activity, posting defaults and typed deletion. Verified build, type check and 82 Chromium checks (68 prior plus 14 new). Isolated Studio round-tripped every Setup field through `PUT /api/creators/{cid}`, confirmed channel connect/remove/primary selection, refused a mismatched platform link with 400, saw out-of-range numbers clamped by the server, kept a second creator intact through a deletion, returned 404 for a repeat deletion, and preserved non-default settings across a restart. A read-only check of the running app rendered the real creator's saved values and its three Activity entries with no handoff links left. Owner review remains open.
 - [x] C4. Live recording and parity review. The Live tab ports the player, stream identity, multi-platform switch, numeric-host guard, start with the captured creator, confirmed stop, 30s/60s clips and the live card with loudness and chat sparklines, AI verdicts, transcript and interval picker. Verified build, type check and 104 Chromium checks (18 new). An isolated Studio on a controlled synthetic stream recorded for real: status live, stage Recording, 60 loudness samples, a real AI verdict skipping silence, manual clips accepted, invalid lengths clamped, and stop handled. Cutover and rollback comparison remain open.
 
-#### Local Next.js results backed by the running app
-
-**Ports.** `127.0.0.1:8768` is the main app: the built-in dashboard and the API the port is compared against. `127.0.0.1:8769` is the Next.js review build. Neither moves.
-
-Rebuild the main app from the working tree with Compose, from the repository root:
-
-```bash
-docker compose -f compose.preview.yml up -d --build
-```
-
-`compose.preview.yml` builds the current `studio/` and `web/` on host networking at port 8768. It reuses the `xoclip-saas-foundation-preview-data` and `xoclip-39be000-data` volumes, both marked external, so saved videos, creators, settings and the 480 MB speech model survive a rebuild. Its health check reads `XOCLIP_PORT`, because the image's own probe is fixed to 8765. Do not run `docker compose down -v` against this file: that removes the two volumes.
-
-Build the review app from `saas/web` with `NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm run build`. Leave `XOCLIP_REVIEW_FIXTURE` unset so the export contains no private project snapshot. On Linux, run an nginx container with host networking, mounting `deploy/nginx-local-creator.conf` at `/etc/nginx/conf.d/default.conf` and the export at `/usr/share/nginx/html`, both read-only. The upstream XOclip must be running on port 8768. Restart the Next.js container after rebuilding the mounted export.
-
-On port 8769, open `/` for Home, `/videos/` for All videos, or `/project/?localJob=<id>` for a completed video. The proxy uses XOclip's existing access checks for Home overview and status, creator and job lists, individual job reads, and media reads. Home has its own Next.js composer with the same controls as the library. Successful Home submissions open All videos or the chosen creator. The library uses the existing job API for pasting a video link and the existing saved-item APIs for Favourites and Collections. The proxy admits writes for those routes only from the local Next.js origin. Settings and Storage open on port 8769. The storage proxy uses the existing admin checks and only allows writes from the local Next.js origin. AI Settings is also on 8769 and uses the existing admin API for configuration, model discovery, and connection tests. Connected apps is on 8769 and opens the existing OAuth flow in a separate tab. After provider sign-in, refresh accounts from the Next.js page. When sign-in is enabled, Profile and Security are also on 8769. The password recovery page and signed-out destination use the existing authentication routes. The Next.js library also accepts local files on port 8769 using the existing single-file and multipart upload endpoints. The Next.js library previews pasted links and shares advanced clip options across links and files. The built-in dashboard still supports creator-scoped composition and full library management. For completed videos, the Next.js clip dialog supports editing, selected-account posting and scheduling, Favourites, and Collections. Use **Open full dashboard** for batch actions and other controls still run by the built-in app. Roll back by stopping the separate Next.js container and using the existing dashboard on port 8768. There is no data migration or server upgrade for this slice.
 
 ### 1.3b Operations and release
 
@@ -257,23 +228,31 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
   - [x] Verify that separate accounts see only their own verified email and processing balance in the API and browser.
   - [x] Verify the deployed Profile and Usage pages and anonymous API denial.
   - [ ] Review both pages with the signed-in owner as checks of the hosted endpoints.
-- [ ] **2.4 Connect the port 8769 dashboard to hosted services.** Test each shared screen on both local and HTTPS staging builds. Keep staged API checks usable until the shared screen passes review.
-  - [x] Connect the existing Profile and Usage layouts. Map the hosted API fields to the shared screen, preserve supported local controls, and verify sign-in, account isolation and navigation at desktop and phone widths.
-  - [x] Connect the existing Home composer and All Videos screens to hosted job, upload and clip adapters. Compare navigation, upload retry, selection, progress, preview and download with the local workflow.
-  - [ ] Complete the signed-in owner review of the four shared screens over HTTPS.
-  - [ ] Add workspace-scoped hosted creator storage and endpoints. Connect the existing creator picker and Setup form. Verify saved fields round-trip and one workspace cannot read or edit another workspace's creators.
-  - [ ] Preview and explicitly import selected local creator profiles and settings into the owner's chosen hosted workspace. Verify repeated imports, name conflicts and preservation of local data.
-  - [ ] Connect the existing paste-link control to a supported hosted recorded-source adapter. Verify authorization, duration accounting, idempotency and job results before enabling each platform.
-  - [ ] Connect the existing Live controls and monitoring to hosted sessions after the 600-second worker deadline and recovery checks pass.
+- [ ] **2.4 Cloud dashboard cutover.** Follow the sequence below.
+
 - [ ] **3.1 Paid credits.** Add an append-only ledger, an auditable quota or reservation, payment event deduplication, and refunds. Test replay, concurrent submissions, failed jobs, and reconciliation in test mode before live billing.
 - [ ] **3.2 Expand creator workflows.** Choose the next editor, live clipping, brand, publishing, or team capability based on observed demand. Give each feature its own task, flag if needed, release check, and rollback.
 - [ ] **3.3 Grow capacity and integrations.** Load-test approved concurrency in staging and measure the actual bottleneck. Use versioned API contracts for future Flutter, API, and MCP clients. Recheck cost and recovery before widening access.
 
+## Cloud dashboard cutover
+
+Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769, HTTPS staging and production use the same route tree and frontend components. Configure the API origin and the Supabase redirect origins for each deployment. Build and verify cloud behavior without any request to Studio.
+
+- [x] Inventory all 15 App Router routes and compare Studio and hosted requests, including direct links and browser-only controls. [Audit](CLOUD-FRONTEND-AUDIT.md)
+- [ ] Connect the 8769 preview to the cloud account session. Keep Google sign-in and add verified email sign-in and recovery. Verify callbacks, expired sessions, sign-out, pilot invites, and two-account isolation.
+- [ ] Cut Home, All Videos, Profile, Usage and the Clip Dialog over to their hosted reads and writes. The hosted MP4-to-clip path is already verified. Fill the missing library actions, editing and usage capabilities from the audit. Verify no local requests on either frontend origin.
+- [ ] Add workspace-scoped hosted creator storage, channels, settings and activity. Connect the existing creator picker, Clips and Setup controls. Verify saved fields round-trip and foreign workspaces cannot read or edit them.
+- [ ] Connect the existing recorded link composer to supported hosted sources. Verify authorization, duration accounting, idempotency and job results before enabling each platform.
+- [ ] Connect Live to hosted sessions and the worker-enforced 600-second daily allowance. Verify monitoring, reconnects, start, stop, manual clips and automatic rules before enabling them.
+- [ ] Connect Settings, posting, notifications and operator tools. Replace device-specific settings with their supported cloud equivalents and review any change in behavior with the owner.
+- [ ] Build the one-time snapshot import. Provide a dry-run command with an explicit source snapshot, destination workspace and manifest. Require an explicit apply option before cloud writes. Import selected creators, settings, test videos and available clips through authorized cloud paths. Verify repeated imports, conflict reports, workspace isolation, counts and playback. Retain the source backup.
+- [ ] Remove the mode flags, Studio proxy and legacy links after replacements pass. Test Google and email accounts, upload, replay, clip actions, creator settings and monitoring on desktop and phone with port 8768 stopped in a controlled check. Keep rollback on a known-good cloud release. Retire the Studio service after owner approval and verified import.
+
 ## Logging and debugging runbook
 
-### Check the local app first
+### Local Next.js results backed by the running app
 
-Run these commands from the machine hosting the preview. The foundation container name and port are the current local convention. Check the actual running container and revision if they change.
+Use these commands for the existing Studio testbed only when extracting migration data or reproducing legacy behavior. For cloud issues, start at the hosted health endpoint and the job trace below.
 
 ```bash
 docker ps --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
@@ -300,7 +279,7 @@ If a change needs a reproduction, use a small authorized sample in a separate da
 ```bash
 xoclip_scratch=$(mktemp -d)
 XOCLIP_DATA="$xoclip_scratch" DATABASE_URL= XOCLIP_ACCOUNTS=0 \
-  XOCLIP_HOST=127.0.0.1 XOCLIP_PORT=8769 XOCLIP_PUBLIC_URL=http://127.0.0.1:8769 \
+  XOCLIP_HOST=127.0.0.1 XOCLIP_PORT=8766 XOCLIP_PUBLIC_URL=http://127.0.0.1:8766 \
   XOCLIP_AI_KEY= XOCLIP_AI_KEY_FILE= XOCLIP_ASR_URL= XOCLIP_UPDATE_CHECK=0 \
   python -m studio.server
 ```
