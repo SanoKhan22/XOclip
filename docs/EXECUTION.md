@@ -270,7 +270,8 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
   - [ ] Submit an MP4 with an invited account and verify allowance tracking and unassigned uploads.
 - [x] **Creator Clips layout.** Use the existing Next.js composer, Grid/List, filters, sorting and project cards with the hosted creator job feed. Lock the composer to the current creator. Submit through the existing R2 upload and FastAPI admission flow and use the same project detail and clip dialog as All Videos. Append older results through the creator-scoped cursor. Filters and sorting apply to loaded results.
   - [x] Run the Creator Clips desktop and mobile fixtures against the deployed 8769 export. Both passed, including visibility of Upload video and the mocked upload and project flow.
-  - [ ] Verify on the deployed preview with an invited account, including completion through Modal and the same project in both views.
+  - [x] The owner confirmed Creator Clips uploads worked on 8769 for both an invited test account and the admin account.
+  - [ ] Correlate a completed Creator Clips upload with a Modal attempt, confirm the same project in both views, and verify playback/download and usage on that upload.
 - [ ] **Channels and imports.** Verify supported platform identities and channel ownership, then connect recorded source preview and import one platform at a time. Test usage accounting and replay before enabling each platform. Keep Live on its separate worker and allowance checklist.
 
 ### Library loading and editor design

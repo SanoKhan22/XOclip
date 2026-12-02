@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — The owner confirmed Creator Clips uploads on 8769 work for an invited test account and the admin account. A read-only live Supabase inventory confirmed 12 product tables in the `xoclip` schema. The repository has 15 SQL migrations through `0015`. Per-job Modal log correlation and quota verification for these specific uploads remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
+
 - 2026-12-02 — Applied creator job migration 0015 and rolled out the FastAPI and Modal worker revision `ca2ed63`. Installed the matching shared dashboard on 8769 and verified its Creators HTML and JavaScript against the release export. The creator-filtered API returned 401 without auth. Both deployed browser fixtures passed. A first deploy picked up the in-progress frontend export and failed. Deploying from an isolated Git archive resolved it. A real invited-account upload and Modal completion remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Restored the existing Creator Clips layout on the hosted job feed. The creator-scoped composer uses the shared FastAPI/R2 upload flow, older projects use the creator-scoped cursor, and cards open the shared All Videos project detail. Live rollout and an invited-account verification remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
