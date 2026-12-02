@@ -20,6 +20,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Traced dashboard login and library 502 responses at 19:23–19:24 CET to nginx failing to connect to the hosted API. The proxy logged unreachable upstream hosts for Profile and personal workspace loading. Connectivity recovered during investigation. The dashboard, browser config and direct API health returned 200. Three anonymous probes each to Profile and personal workspace returned the expected 401 through 8769 after recovery. Signed-in recovery remains unverified.
+
 - 2026-12-02 — Deployed individual clip deletion with an eight-second Undo toast on 8769 and Modal API v6. Migration 0012 keeps private object keys while excluding deleted clips from library, counts and new links. Verified 37 hosted checks, desktop and mobile confirmation and undo fixtures, production builds, and 401/403 delete guards through 8769. No signed-in pilot clip was deleted. [Deletion checklist](EXECUTION.md#delete-an-individual-hosted-clip)
 
 - 2026-12-02 — Deployed Save details on 8769 and Modal API v5. The existing editor now updates the published clip title and description for zero processing seconds. FastAPI checks workspace membership and blocks edits during an active remake. The API role received UPDATE on those two columns only. PostgreSQL verified the saved text, unchanged media links and balance, workspace isolation and active-remake denial. The build, 36 hosted checks and 24 desktop and mobile fixtures passed. Anonymous and off-origin live smoke checks returned 401 and 403 respectively. A signed-in pilot save remains open. [Execution checklist](EXECUTION.md#save-post-text-without-rendering)
