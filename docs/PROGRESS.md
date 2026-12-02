@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Ran the first seven-day recorded-job pulse against live Supabase. It returned 22 submissions, 13 completed, one failed, eight cancelled, and zero active. The shared sample includes test activity. Recorded the measurement steps and selected Twitch VOD discovery as the first recorded-link slice. Full VOD media acquisition and consented creator measurements remain open. [Recorded pilot](RECORDED-PILOT.md)
+
 - 2026-12-02 — The owner confirmed Creator Clips uploads on 8769 work for an invited test account and the admin account. A read-only live Supabase inventory confirmed 12 product tables in the `xoclip` schema. The repository has 15 SQL migrations through `0015`. Per-job Modal log correlation and quota verification for these specific uploads remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Applied creator job migration 0015 and rolled out the FastAPI and Modal worker revision `ca2ed63`. Installed the matching shared dashboard on 8769 and verified its Creators HTML and JavaScript against the release export. The creator-filtered API returned 401 without auth. Both deployed browser fixtures passed. A first deploy picked up the in-progress frontend export and failed. Deploying from an isolated Git archive resolved it. A real invited-account upload and Modal completion remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)

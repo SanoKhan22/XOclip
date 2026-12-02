@@ -226,6 +226,7 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
   - [x] Verify configured limits against staging with a synthetic workspace. [Pilot usage checks](HOSTED-STAGING.md#pilot-usage-limit)
   - [ ] Set and verify the owner-selected $25 monthly Modal workspace usage cap before expanding invites. Modal shows a $1 provider-set cap and requires a payment method to raise it. [Staging runbook](HOSTED-STAGING.md#pilot-usage-limit)
 - [ ] **2.2 Measure creator outcomes.** Review first-playable time, jobs that finish, clips downloaded or kept, missed moments, repeat submissions, and compute cost. Report sample size and group by source length. Use feedback to order improvements.
+  - [x] Run a read-only aggregate over the last seven days of hosted recorded jobs and record coverage and sample limitations. Follow the [recorded pilot runbook](RECORDED-PILOT.md#weekly-measurement) for creator outcomes and cost.
 - [ ] **2.3 Hosted account views.** Add Profile and Processing Usage to the hosted dashboard using the current Google session.
   - [x] Verify that separate accounts see only their own verified email and processing balance in the API and browser.
   - [x] Verify the deployed Profile and Usage pages and anonymous API denial.
@@ -272,7 +273,7 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
   - [x] Run the Creator Clips desktop and mobile fixtures against the deployed 8769 export. Both passed, including visibility of Upload video and the mocked upload and project flow.
   - [x] The owner confirmed Creator Clips uploads worked on 8769 for both an invited test account and the admin account.
   - [ ] Correlate a completed Creator Clips upload with a Modal attempt, confirm the same project in both views, and verify playback/download and usage on that upload.
-- [ ] **Channels and imports.** Verify supported platform identities and channel ownership, then connect recorded source preview and import one platform at a time. Test usage accounting and replay before enabling each platform. Keep Live on its separate worker and allowance checklist.
+- [ ] **Channels and imports.** Verify supported platform identities and channel ownership, then connect recorded source preview and import one platform at a time. Test usage accounting and replay before enabling each platform. Start with the [recorded-link slice](RECORDED-PILOT.md#first-hosted-recorded-link-slice). Keep Live on its separate worker and allowance checklist.
 
 ### Library loading and editor design
 
