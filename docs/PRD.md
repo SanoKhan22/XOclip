@@ -121,6 +121,10 @@ Favourites and collections belong to the signed-in member of a workspace. Both a
 
 Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
 
+### Hosted creator profiles
+
+A creator belongs to one workspace. Members can list and read profiles, and workspace owners can create and edit them through `/v1/workspaces/{workspace_id}/creators`. Display names may repeat. The profile stores recorded clip defaults for captions, style, layout, minimum and maximum length, and maximum clip count. A partial update preserves omitted defaults and validates the resulting range. Existing Studio data stays in place until the one-time import.
+
 ### Delete a video
 
 Workspace owners can remove a finished or stopped project and its clips with the eight-second Undo toast. The API rejects deletion during generation or an active remake. It removes saved references and stops issuing media links while retaining usage records and private storage objects.

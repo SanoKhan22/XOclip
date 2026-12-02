@@ -115,12 +115,31 @@ def main():
         foreign = client.get(workspace_url, headers=bearer("second"))
         missing = client.get(f"/v1/workspaces/{uuid4()}", headers=bearer("second"))
         assert foreign.status_code == missing.status_code == 404 and foreign.json() == missing.json()
+        creator_url = workspace_url + "/creators"
+        owner = bearer("first")
+        created = client.post(creator_url, headers=owner, json={"name": "  Creator A  "})
+        assert created.status_code == 201, created.text
+        creator = created.json()
+        assert creator["name"] == "Creator A" and creator["defaults"]["min_len"] == 15
+        item = creator_url + "/" + creator["id"]
+        assert client.get(item, headers=bearer("second")).status_code == 404
+        assert client.patch(item, headers=bearer("second"), json={"name": "Other"}).status_code == 404
+        assert client.post(creator_url, headers=owner, json={"name": "Creator A"}).json()["id"] != creator["id"]
+        assert client.patch(item, headers=owner, json={"defaults": {"min_len": 100}}).status_code == 422
+        updated = client.patch(item, headers=owner, json={"defaults": {"captions": False}})
+        assert updated.status_code == 200 and updated.json()["defaults"]["captions"] is False
+        assert updated.json()["defaults"]["max_len"] == 60 and updated.headers["cache-control"] == "no-store"
+        assert client.get(item, headers=owner).json() == updated.json()
+        assert len(client.get(creator_url, headers=owner).json()) == 2
         with psycopg.connect(settings.database_url) as conn:
             conn.execute("INSERT INTO xoclip.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'member')",
                          (workspace["id"], second))
         member = dict(workspace, role="member")
         assert client.get(workspace_url, headers=bearer("second")).json() == member
         assert client.get("/v1/me", headers=bearer("second")).json()["workspaces"] == [member]
+        assert client.get(item, headers=bearer("second")).status_code == 200
+        assert client.patch(item, headers=bearer("second"), json={"name": "Member edit"}).status_code == 403
+        print("PASS creator profiles persist defaults, validate updates and enforce workspace roles")
         print("PASS workspace lookup and listing depend on membership and hide foreign workspaces")
 
 
