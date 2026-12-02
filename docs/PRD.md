@@ -112,6 +112,12 @@ The worker downloads the stored R2 object using its saved ETag and byte count, t
 
 Both responses prevent caching. R2 remains private, and FastAPI checks current workspace membership before it signs the links. The API signs direct R2 access so video bytes stay off the API server.
 
+### Hosted saved library
+
+Favourites and collections belong to the signed-in member of a workspace. Both accept a source video or a published clip. A saved clip uses its job ID and clip ID so clips with the same ID in different videos remain distinct. The FastAPI library response uses the existing dashboard keys `j:<job>` and `c:<job>.<clip>`. Saving a reference or deleting a collection keeps the source and rendered clips available.
+
+Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
+
 ### Hosted operations
 
 Only a configured operator with a verified Google email can use `/v1/ops`. The staging operator page lives at `/staging/ops/`. It shows job status, the last stage, and worker attempts using a job ID. It omits creator details, filenames, signed media links, and lease tokens. Use the job and attempt IDs to find the corresponding provider logs for a detailed failure category.

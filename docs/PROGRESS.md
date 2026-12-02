@@ -9,6 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Deploy the saved-library API and connect the existing Favourites and Collections controls on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
 - [ ] Connect creator storage and Setup, recorded links, Live and the remaining Settings and operator controls.
@@ -16,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — The owner confirmed the repaired covers are visible on 8769. Implemented the hosted saved-library API for Favourites and Collections. The five hosted Python checks and the CI clean and upgrade migration checks passed against disposable PostgreSQL 17 with a limited API role. The library scenario covered repeated writes, foreign media, personal isolation within one workspace, and preservation of clips after collection deletion. Hosted deployment and dashboard wiring remain open. [Library rollout checklist](EXECUTION.md#batch-2-and-batch-3-fastapi-contract)
 
 - 2026-12-02 — Restored 18 missing covers from the published R2 MP4s using FFmpeg in a disposable container. Validated each MP4 against its stored ETag and size, verified every private JPEG with a signed GET, and linked each JPEG to its original attempt and clip in Supabase. All 19 published clips across 10 jobs now have covers. The pre-0008 delivery path stored only the MP4 and basic clip fields. Scores, reasons and generated post fields from those runs could not be recovered from the saved artifacts. For job `043b2493-bde7-4c9e-8802-240cd4498640`, attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`, both signed video modes returned HTTP 206 with the expected dispositions. Both desktop and mobile `e2e/cloud-library.spec.ts` fixtures passed on 8769. Signed-in owner review remains open. [Verification checklist](EXECUTION.md#published-clip-metadata-and-project-view)
 
@@ -173,6 +176,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-02 — Store saved media references per workspace member. The original Studio library belonged to the individual account. The hosted model preserves that behavior for shared workspaces and keeps clip references tied to their job through re-renders. [Saved library contract](PRD.md#hosted-saved-library)
 
 - 2026-12-02 — **One cloud SaaS.** Keep `saas/web/` as the only frontend, previewed on port 8769. Use Supabase Auth for Google and verified email, hosted FastAPI for authorization and workflow state, Supabase Postgres for records, Modal for processing and private R2 for media. Remove dual-mode routing and the Studio proxy after verification. Import selected creators, settings and test media once, then retire port 8768 after owner-approved cutover. This supersedes the earlier local and hosted adapter plan so users have one cloud account, library and creator workspace. [Cutover checklist](EXECUTION.md#cloud-dashboard-cutover)
 

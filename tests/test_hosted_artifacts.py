@@ -65,6 +65,48 @@ def engine(state, *, update, checkpoint, log, clip_ready):
     update(state, status="done", stage="Done", progress=1.0, clips=clips)
 
 
+def check_saved_library(client, workspace, other_workspace, job_id, other_headers, conn):
+    base = f"/v1/workspaces/{workspace}"
+    assert client.get(base + "/library").json() == {"favourites": [], "collections": []}
+    video_key = f"j:{job_id}"
+    clip_key = f"c:{job_id}.clip01"
+    favourite = f"{base}/favourites/job/{job_id}"
+    for _ in range(2):
+        assert client.put(favourite).json()["favourites"] == [video_key]
+    assert client.put(f"{base}/favourites/clip/{job_id}.missing").status_code == 404
+    assert client.put(f"/v1/workspaces/{other_workspace}/favourites/job/{job_id}", headers=other_headers).status_code == 404
+    assert client.put(f"{base}/favourites/clip/invalid").status_code == 422
+
+    created = client.post(base + "/collections", json={"name": "  Highlights  "})
+    assert created.status_code == 201 and created.headers["cache-control"] == "no-store"
+    collection = created.json()["collections"][0]
+    assert collection["name"] == "Highlights" and collection["clips"] == []
+    assert client.post(base + "/collections", json={"name": "highlights"}).status_code == 409
+    collection_url = f"{base}/collections/{collection['id']}"
+    clip_url = f"{collection_url}/items/clip/{job_id}.clip01"
+    assert client.patch(collection_url, json={"name": "Best clips"}).json()["collections"][0]["name"] == "Best clips"
+    for _ in range(2):
+        assert client.put(clip_url).json()["collections"][0]["clips"] == [clip_key]
+    video_url = f"{collection_url}/items/job/{job_id}"
+    assert client.put(video_url).json()["collections"][0]["clips"] == [clip_key, video_key]
+
+    conn.execute(
+        "INSERT INTO xoclip.workspace_members (workspace_id, user_id, role) "
+        "SELECT %s, personal_owner_id, 'member' FROM xoclip.workspaces WHERE id = %s",
+        (workspace, other_workspace),
+    )
+    conn.commit()
+    assert client.get(base + "/library", headers=other_headers).json() == {"favourites": [], "collections": []}
+    assert client.put(clip_url, headers=other_headers).status_code == 404
+    assert client.delete(collection_url, headers=other_headers).status_code == 404
+    for _ in range(2):
+        assert client.delete(clip_url).json()["collections"][0]["clips"] == [video_key]
+    assert client.delete(collection_url).json() == {"favourites": [video_key], "collections": []}
+    assert client.delete(favourite).json() == {"favourites": [], "collections": []}
+    assert len(client.get(f"{base}/jobs/{job_id}/clips").json()) == 2
+    print("PASS hosted library saves, retries, renames and removes media references with account and workspace isolation")
+
+
 def main():
     first, second = uuid4(), uuid4()
     settings = Settings(os.environ["XOCLIP_HOSTED_DATABASE_URL"], "https://auth.example.test", "sb_publishable_test")
@@ -137,6 +179,9 @@ def main():
             assert client.get(path, headers=other_headers).status_code == 404
         assert len(storage.signatures) == 2
         print("PASS a lost delivery response leaves one MP4 and one JPEG per clip and only the owner workspace can get links")
+
+        with workspaces.open_database(settings.database_url) as conn:
+            check_saved_library(client, workspace, other_workspace, job["id"], other_headers, conn)
 
         assert {e["event"] for e in events if e["job_id"] == str(job["id"])} >= {
             "job.admitted", "job.claimed", "source.staging", "source.staged", "job.stage",

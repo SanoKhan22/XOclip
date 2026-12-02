@@ -271,12 +271,17 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [x] Apply 0008, deploy the matching API, worker and HTTPS export and run a synthetic generation. Verified private assets and stored fields on 8769 and HTTPS with replayed API responses. See the [dated rollout evidence](PROGRESS.md#cloud-cutover-verification). Rollback uses the prior application revision with the additive schema retained.
 - [x] Restore covers for the 18 published clips from before 0008. Match each MP4 to its completed job and attempt, confirm the stored ETag and size, and take a frame at the smaller of 1.2 seconds and half the clip duration. Verify each private JPEG in R2 before setting the missing `thumbnail_key` on the matching artifact. The final Supabase check found 19 covers across 19 published clips in 10 jobs.
 - [x] Verify private media for job `043b2493-bde7-4c9e-8802-240cd4498640`, attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. Its signed R2 response returned the expected JPEG content type and byte markers. The MP4 returned HTTP 206 with inline and attachment dispositions. On 8769, the library returned HTTP 200 and the clips route rejected an anonymous request with HTTP 401. The desktop and mobile cloud-library fixtures passed.
+- [x] Owner confirmed the restored covers are visible on 8769.
 - [ ] Open job `043b2493-bde7-4c9e-8802-240cd4498640` from All Videos with an invited Google session on 8769. Confirm the cover, playback, download and available copy text in the shared project and clip views.
 - [ ] Verify a new clip in a personal Google session and confirm a model-selected run with generated description and tags.
 
 #### Batch 2 and Batch 3 FastAPI contract
 
-All paths below start with `/v1/workspaces/{workspace_id}`. These are planned routes. Read the user from the verified bearer token and scope every referenced job, clip, collection, account and creator to that workspace.
+All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from the verified bearer token and scope every referenced job, clip, collection, account and creator to that workspace.
+
+- [x] Implement the first four library routes below in FastAPI and migration 0009. Library writes return the current personal library. Use a UUID for `job` items and `<job UUID>.<clip ID>` for `clip` items. Verify idempotent item writes, foreign media rejection, isolation between two members of one workspace, and preservation of media on collection deletion.
+- [ ] Apply migration 0009 to the hosted database and grant the API role select, insert, update and delete on collections and select, insert and delete on items. Deploy the API and check the new routes with invited accounts.
+- [ ] Wire the existing library tabs, project cards and clip dialog to those routes. Resolve saved videos and clips by their job IDs even when the jobs fall outside the recent page. Verify Grid/List, collection creation, rename, delete, add/remove and personal isolation on 8769. Request owner review before starting Remake.
 
 | Batch | Method and path | UI behavior |
 |---|---|---|
