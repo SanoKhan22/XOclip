@@ -8,8 +8,10 @@ const job = { id: "owner-job", filename: "Owner video.mp4", status: "done", stag
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cloud library.");
 
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
+  test.setTimeout(60_000);
   let account = "owner";
   let requested = false;
+  let deleted = false;
   let editedTitle = "Owner clip";
   let editedDescription = "The post";
   let firstOptionsRead = true;
@@ -84,6 +86,10 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
       editedDescription = body.description;
       return route.fulfill({ json: { title: editedTitle, description: editedDescription } });
     }
+    if (account === "owner" && path === jobs + "/owner-job/clips/clip-one" && route.request().method() === "DELETE") {
+      deleted = true;
+      return route.fulfill({ json: { deleted: true } });
+    }
     const remakes = jobs + "/owner-job/clips/clip-one/remakes";
     if (account === "owner" && path === remakes) {
       if (route.request().method() === "GET") return route.fulfill({ json: requested && !ready ? revision() : null });
@@ -123,7 +129,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (account === "owner" && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
       const clips = [{ id: "clip-one", title: editedTitle, start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: editedDescription, hashtags: ["sample"], style: "bounce", layout: "blur" }];
-      return route.fulfill({ json: path.endsWith("/detail") ? { job, clips } : clips });
+      return route.fulfill({ json: path.endsWith("/detail") ? { job, clips: deleted ? [] : clips } : deleted ? [] : clips });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
       return route.fulfill({ json: {
@@ -232,6 +238,23 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await page.getByRole("menuitem", { name: /Delete/ }).click();
   await page.getByRole("dialog", { name: "Delete this collection?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText(/No collections yet. Create one/)).toBeVisible();
+  await page.goto("/videos/?job=owner-job");
+  await expect(page.getByRole("button", { name: "Open clip: Updated clip" })).toBeVisible();
+  page.once("dialog", dialog => dialog.dismiss());
+  await page.getByRole("button", { name: "Delete this clip" }).click();
+  expect(deleted).toBe(false);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Delete this clip" }).click();
+  await expect(page.getByText("1 clip deleted")).toBeVisible();
+  expect(deleted).toBe(false);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Open clip: Updated clip" })).toBeVisible();
+  expect(deleted).toBe(false);
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Delete this clip" }).click();
+  await expect(page.getByText("No finished clips in this video.")).toBeVisible({ timeout: 12_000 });
+  await page.reload();
+  await expect(page.getByText("No finished clips in this video.")).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
   await expect(signIn).toBeEnabled();
   await expect(page.getByText("Owner video.mp4")).toHaveCount(0);

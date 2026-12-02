@@ -20,7 +20,7 @@ _VISIBLE = """FROM xoclip.clip_artifacts AS clips
     JOIN xoclip.jobs AS jobs ON jobs.id = attempts.job_id
     JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
     WHERE jobs.workspace_id = %s AND jobs.id = %s AND members.user_id = %s
-      AND jobs.status = 'done' AND attempts.status = 'done'"""
+      AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL"""
 
 
 def list_for_member(conn, workspace_id, job_id, user_id):
@@ -44,3 +44,15 @@ def update_details(conn, attempt_id, clip_id, title, description):
            WHERE attempt_id = %s AND clip_id = %s RETURNING title, description""",
         (title, description, attempt_id, clip_id),
     ).fetchone()
+
+
+def hide(conn, workspace_id, job_id, attempt_id, clip_id):
+    conn.execute(
+        """UPDATE xoclip.clip_artifacts SET deleted_at = clock_timestamp()
+           WHERE attempt_id = %s AND clip_id = %s AND deleted_at IS NULL""",
+        (attempt_id, clip_id),
+    )
+    conn.execute(
+        "DELETE FROM xoclip.library_items WHERE workspace_id = %s AND job_id = %s AND clip_id = %s",
+        (workspace_id, job_id, clip_id),
+    )

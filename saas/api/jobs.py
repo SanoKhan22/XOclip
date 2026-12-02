@@ -203,6 +203,22 @@ def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: Us
     return _clip_cards(conn, store, workspace_id, job_id, user_id)
 
 
+@router.delete("/{job_id}/clips/{clip_id}")
+def delete_clip(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn: Database, response: Response):
+    member = workspaces.get_for_user(conn, workspace_id, user_id)
+    if member is None or member["role"] != "owner":
+        raise HTTPException(404, "Clip not found.")
+    _get_job(conn, workspace_id, job_id, user_id)
+    jobs.lock_admission(conn, workspace_id)
+    clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    if clip is not None:
+        if remakes.active_for_clip(conn, clip["attempt_id"], clip_id):
+            raise HTTPException(409, "Wait for the current remake before deleting this clip.")
+        artifacts.hide(conn, workspace_id, job_id, clip["attempt_id"], clip_id)
+    response.headers["Cache-Control"] = "no-store"
+    return {"deleted": True}
+
+
 @router.patch("/{job_id}/clips/{clip_id}/details", response_model=ClipDetails)
 def save_clip_details(workspace_id: UUID, job_id: UUID, clip_id: str, details: ClipDetails,
                       response: Response, user_id: UserId, conn: Database):

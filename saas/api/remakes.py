@@ -68,11 +68,13 @@ def latest(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn
 def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, request: Request,
            response: Response, background: BackgroundTasks, user_id: UserId, conn: Database,
            key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+    if workspaces.get_for_user(conn, workspace_id, user_id) is None:
+        raise HTTPException(404, "Workspace not found.")
+    jobs.lock_admission(conn, workspace_id)
     clip = _clip_for_member(conn, workspace_id, job_id, user_id, clip_id)
     attempt_id = clip["attempt_id"]
     payload = edit.model_dump(mode="json", exclude_none=True)
     response.headers["Cache-Control"] = "no-store"
-    jobs.lock_admission(conn, workspace_id)
     existing = remakes.by_key(conn, workspace_id, user_id, key)
     if existing is not None:
         if (existing["attempt_id"], existing["clip_id"], existing["edit"]) != (attempt_id, clip_id, payload):

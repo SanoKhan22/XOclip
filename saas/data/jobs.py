@@ -99,7 +99,7 @@ def recent_for_member(conn, workspace_id, user_id, *, limit, before=None):
                  (array_agg(c.thumbnail_key ORDER BY c.start_seconds, c.clip_id)
                     FILTER (WHERE c.thumbnail_key IS NOT NULL))[1] AS thumbnail_key
           FROM xoclip.clip_artifacts c JOIN xoclip.job_attempts a ON a.id = c.attempt_id
-          WHERE a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
+          WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
         ) published ON true
         WHERE jobs.workspace_id = %s AND members.user_id = %s
           AND (%s::uuid IS NULL OR (jobs.created_at, jobs.id) < (

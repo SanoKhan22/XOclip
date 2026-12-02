@@ -321,7 +321,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   if (hosted && selectedJob && !cloud.ready && !cloud.error) return <CloudProjectLoading onBack={backToHostedVideos} />;
 
   if (hosted && selectedJob && cloud.token) {
-    if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks} onBack={backToHostedVideos}
+    if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks} onBack={backToHostedVideos} onClipDeleted={cloud.retry}
       endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
     return cloud.libraryError ? <section aria-label="Clip job">
       <p role="alert">{cloud.libraryError}</p><Button onClick={cloud.retry}>Try again</Button>

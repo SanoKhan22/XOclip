@@ -160,6 +160,12 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
       ...record, clips: record.clips.map(clip => clip.id === clipId ? { ...clip, ...saved } : clip),
     } : record);
   }
-  return { path, refreshClips, clipRevision, saveClipDetails, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
+  async function deleteClip(clipId: string) {
+    await request(`${path}/clips/${encodeURIComponent(clipId)}`, token, { method: "DELETE" });
+    setRecord(record => record?.path === path && record.token === token ? {
+      ...record, clips: record.clips.filter(clip => clip.id !== clipId),
+    } : record);
+  }
+  return { path, refreshClips, clipRevision, saveClipDetails, deleteClip, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
     retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
 }

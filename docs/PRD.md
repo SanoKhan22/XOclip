@@ -121,6 +121,10 @@ Favourites and collections belong to the signed-in member of a workspace. Both a
 
 Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
 
+### Delete a clip
+
+A workspace owner can remove one published clip. The editor offers an eight-second Undo toast before sending the deletion. The API removes saved references and stops issuing media links for the clip. Source video, siblings and processing usage remain available. Deletion retains private R2 objects pending a storage cleanup policy.
+
 ### Save clip details
 
 Save details updates the published clip title and description in Supabase for zero processing seconds. It keeps the same clip, video, cover, timing and rendered settings. Clip timing, layout, captions and on-video text still use the remake action.

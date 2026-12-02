@@ -57,7 +57,12 @@ export function useUndoDelete() {
   }, []);
 
   // Leaving the page commits what was still waiting, rather than dropping it.
-  useEffect(() => () => { if (pending.current) void pending.current.commit(); }, []);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    const entry = pending.current;
+    pending.current = null;
+    if (entry) void entry.commit();
+  }, []);
 
   return { shown, begin, undo, commit, clear };
 }

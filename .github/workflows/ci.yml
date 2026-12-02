@@ -85,7 +85,8 @@ jobs:
           library=saas/data/migrations/0009_saved_library.sql
           remakes=saas/data/migrations/0010_clip_remakes.sql
           remake_usage=saas/data/migrations/0011_remake_usage.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage"; do
+          clip_deletion=saas/data/migrations/0012_clip_deletion.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -103,7 +104,7 @@ jobs:
                 GRANT SELECT, INSERT ON xoclip.clip_remakes, xoclip.remake_usage TO xoclip_api_test;
                 GRANT UPDATE (status, lease_token, lease_expires_at, render_attempts) ON xoclip.clip_remakes TO xoclip_api_test;
                 GRANT UPDATE (object_key, object_etag, size_bytes, thumbnail_key, start_seconds, end_seconds,
-                    title, description, hook, style, layout, captions) ON xoclip.clip_artifacts TO xoclip_api_test;"
+                    title, description, hook, style, layout, captions, deleted_at) ON xoclip.clip_artifacts TO xoclip_api_test;"
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres xoclip_identity_upgrade
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
             -c "CREATE TABLE public.existing_data (note text); INSERT INTO public.existing_data VALUES ('preserve me');"
@@ -132,6 +133,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$library"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$remakes"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$remake_usage"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$clip_deletion"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

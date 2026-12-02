@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 // web/dashboard.js: strip and marks are separate because a clip card shows both, a video card only the marks.
 export type Collection = { id: string; name: string; clips: string[] };
 
-export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false, marksDisabled = cloudPending }: {
+export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false, marksDisabled = cloudPending, deleteDisabled = cloudPending }: {
   clipKey: string;
   // The download link and copy button belong in the same row as the marks, as they do in the built-in clip-foot.
   leading?: ReactNode;
   cloudPending?: boolean;
+  deleteDisabled?: boolean;
   marksDisabled?: boolean;
   favourites: string[];
   collections: Collection[];
@@ -53,7 +54,7 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
         )}
       </div>
       </fieldset>
-      <Button type="button" variant="quiet" className="px-2" disabled={cloudPending} aria-label="Delete this clip" title={cloudPending ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
+      <Button type="button" variant="quiet" className="px-2" disabled={deleteDisabled} aria-label="Delete this clip" title={deleteDisabled ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
         <Trash2 size={15} aria-hidden="true" />
       </Button>
       {inCollection && onUncollect && (

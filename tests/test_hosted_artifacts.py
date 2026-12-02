@@ -92,6 +92,7 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert client.get(status_path.replace("clip01", "clip02")).status_code == 404
     details = base + "/clip01/details"
     assert client.patch(details, json={"title": "Metadata edit", "description": ""}).status_code == 409
+    assert client.delete(base + "/clip01").status_code == 409
     assert client.get(base + "/clip01/links").json() == original
     assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
     with workspaces.open_database(database_url) as conn:
@@ -367,6 +368,20 @@ def main():
         old = client.get(f"/v1/workspaces/{workspace}/jobs/{legacy['id']}/clips").json()[0]
         assert old["title"] == "Original title" and old["thumbnail_url"] is None and old["score"] is None
         print("PASS library covers and clip counts round-trip, and legacy metadata remains unknown")
+
+        clip_delete = prefix + "/clip01"
+        favourite = f"/v1/workspaces/{workspace}/favourites/clip/{job['id']}.clip01"
+        assert client.put(favourite).status_code == 200
+        assert client.delete(clip_delete, headers=other_headers).status_code == 404
+        for _ in range(2):
+            assert client.delete(clip_delete).json() == {"deleted": True}
+        assert client.get(clip_delete + "/links").status_code == 404
+        assert client.get(clip_delete + "/remakes").status_code == 404
+        assert client.put(favourite).status_code == 404
+        assert client.get(f"/v1/workspaces/{workspace}/library").json()["favourites"] == []
+        assert [clip["id"] for clip in client.get(prefix).json()] == ["clip02"]
+        assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
+        print("PASS deleting a clip preserves sibling clips and processing usage")
 
         failed = transaction(seed, workspace, first)
         storage.fail_stage = True

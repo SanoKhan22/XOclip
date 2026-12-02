@@ -354,6 +354,15 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 
 For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
+#### Delete an individual hosted clip
+
+- [x] Apply migration 0012 and scope UPDATE on `deleted_at` to the hosted API role. Only a workspace owner can delete a clip. Serialize deletion with remake admission and saved clip writes. Keep usage and the source.
+- [x] Verify on disposable PostgreSQL that repeat deletion is safe, a foreign workspace cannot delete a clip, existing saved references are removed, and the deleted clip cannot receive new media links. Another clip and usage stay available.
+- [x] Verify on desktop and phone that Undo restores the card before any DELETE request and letting the eight-second toast expire saves the deletion across reload.
+- [ ] Verify deletion in the signed-in pilot with a disposable clip. The delete preserves private R2 objects. Already issued links can work until their five-minute expiry. R2 purge, whole-video delete and bulk delete need separate verification.
+
+Keep migration 0012 and deploy a version that filters `deleted_at` on rollback. Earlier versions can expose deleted clips.
+
 #### Save post text without rendering
 
 - [x] Add a workspace-authorized clip details PATCH. Limit it to title and description, reject edits while a remake is active, and check that media and usage are preserved.

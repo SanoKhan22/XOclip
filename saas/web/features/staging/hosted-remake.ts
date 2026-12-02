@@ -5,6 +5,7 @@ import { request, StagingError, type ClipDetails } from "./staging-client";
 
 export type HostedRemake = {
   endpoint: string; token: string; refresh: () => Promise<void>;
+  deleteClip: (clipId: string) => Promise<void>;
   saveDetails: (clipId: string, details: ClipDetails) => Promise<void>;
 };
 type Revision = { id: string; status: "queued" | "running" | "done" | "failed" };

@@ -301,7 +301,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   <strong>{clip.hook || clip.title}</strong>
                   {clip.hook && <span className="clip-title">{clip.title}</span>}
                   {(localId || hostedMedia) && clip.local && marked(clip.id) ? (
-                    <ClipCardActions cloudPending={Boolean(hostedMedia)} marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
+                    <ClipCardActions cloudPending={Boolean(hostedMedia)} deleteDisabled={Boolean(hostedMedia && !hostedRemake)} marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
                       clipKey={clipKey(hostedId ?? localId ?? "", clip.id)}
                       favourites={(hostedMarks?.library ?? library).favourites} collections={(hostedMarks?.library ?? library).collections}
                       leading={<>
@@ -311,6 +311,26 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                       </>}
                       onPost={() => openClip(clip)}
                       onDelete={() => {
+                        if (hostedRemake) {
+                          if (window.confirm("Delete this clip? It will be removed from this project, favourites and collections.")) {
+                            const clipId = clip.id;
+                            const restore = () => setHiddenKeys(current => {
+                              const next = new Set(current);
+                              next.delete(clipId);
+                              return next;
+                            });
+                            setHiddenKeys(current => new Set([...current, clipId]));
+                            undo.begin("1 clip", async () => {
+                              try {
+                                await hostedRemake.deleteClip(clipId);
+                              } catch (error) {
+                                restore();
+                                setMessage((error as Error).message);
+                              }
+                            }, restore);
+                          }
+                          return;
+                        }
                         if (!localId) return;
                         const jobId = localId;
                         const clipId = clip.id;
@@ -470,12 +490,13 @@ export function CloudProjectLoading({ filename, onBack }: { filename?: string; o
   </>;
 }
 
-export function CloudProject({ id, endpoint, token, filename, marks, onBack }: {
+export function CloudProject({ id, endpoint, token, filename, marks, onBack, onClipDeleted }: {
   onBack: () => void;
+  onClipDeleted: () => void;
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
-  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails } = useHostedJob(endpoint, token, id);
+  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails, deleteClip } = useHostedJob(endpoint, token, id);
   const media = useCallback(async (clip: string, signal: AbortSignal) => {
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
@@ -506,7 +527,12 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack }: {
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
-        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails }} />
+        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
+          deleteClip: async (clipId) => {
+            await deleteClip(clipId);
+            marks.retry();
+            onClipDeleted();
+          } }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
 }
