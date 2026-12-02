@@ -358,7 +358,7 @@ For rollback, retain migration 0011 and its reservations. Pause new admissions b
 
 - [x] Apply migration 0013 and scope UPDATE on job `deleted_at` to the hosted API role. Verify the owner can repeat deletion, foreign accounts cannot delete, old project and clip reads return 404, and usage remains intact. Disposable PostgreSQL hosted suite passed 38 checks.
 - [x] Verify desktop and phone can undo before the DELETE request and see the project stay deleted after reload when the toast expires.
-- [ ] Verify the signed-in pilot with an explicitly disposable project. Private source and clip objects remain in R2. Existing signed links can work until expiry. Rollback must retain the visibility filter for deleted projects.
+- [x] The owner confirmed Delete video works on 8769 with a regular invited account. Private source and clip objects remain in R2. Existing signed links can work until expiry. Rollback must retain the visibility filter for deleted projects.
 
 #### Delete an individual hosted clip
 
@@ -375,7 +375,7 @@ Keep migration 0012 and deploy a version that filters `deleted_at` on rollback. 
 - [x] Add Save details beside the existing post fields. Verify the new text updates the card and survives reload while leaving the preview source intact.
 - [x] Apply the hosted grant `GRANT UPDATE (title, description) ON xoclip.clip_artifacts TO xoclip_stage_api`. Verified the runtime API can update both columns and cannot change the media key. The direct authenticated role cannot update the title.
 - [x] Deploy Modal API v5 tagged `clip-details` and rebuild 8769. The old API container returned 404 during the rolling rollout and was drained gracefully. After the proxy reloaded, the Videos page returned 200, an unauthenticated same-origin PATCH returned 401, and an off-origin PATCH returned 403. All 36 hosted checks and 24 desktop and mobile fixtures passed.
-- [ ] Confirm a post-text save with a signed-in pilot account on 8769. The release smoke used anonymous probes and did not update live clip data.
+- [x] The owner confirmed Save details works on 8769 with a regular invited account.
 
 #### Remake gateway and storage retry
 
