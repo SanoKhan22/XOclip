@@ -11,7 +11,6 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] Continue the [library loading and editor design](EXECUTION.md#library-loading-and-editor-design) on 8769. Warm signed-in timings and in-page library return are verified. Hard refresh, first request after API idle and broader caching remain open.
 - [ ] Review the proposed remake-second allowance and the [current API gap audit](CLOUD-FRONTEND-AUDIT.md#current-cloud-api-and-editor-audit) before changing quota rules.
-- [ ] Confirm a completed download of the live replacement on 8769. The owner confirmed the replacement works in the dashboard.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
@@ -21,7 +20,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
-- 2026-12-02 — Traced an owner-submitted remake from 8769 through the hosted worker. The API accepted it, the worker staged the source and published the replacement 25 seconds after admission, and the dashboard refreshed clip metadata and signed media links. The owner confirmed the replacement works on 8769. A completed download still needs confirmation. [Remake checklist and correlated IDs](EXECUTION.md#recorded-clip-trim-and-remake)
+- 2026-12-02 — Traced an owner-submitted remake from 8769 through the hosted worker. The API accepted it, the worker staged the source and published the replacement 25 seconds after admission, and the dashboard refreshed clip metadata and signed media links. The owner confirmed the replacement works and downloads successfully on 8769. [Remake checklist and correlated IDs](EXECUTION.md#recorded-clip-trim-and-remake)
 
 - 2026-12-02 — Reran Trim and Remake checks. Both desktop and mobile Chromium cases passed against an isolated production export, and the Docker FFmpeg suite passed extension, trim, captions, JPEG and source preservation. The deployed 8769 proxy returned 401 to anonymous clip-link and remake-status probes. The signed-in browser was unavailable, so the invited-account render remains open. [Remake checklist](EXECUTION.md#recorded-clip-trim-and-remake)
 
