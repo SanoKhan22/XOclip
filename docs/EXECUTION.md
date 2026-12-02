@@ -237,6 +237,8 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 - [ ] **3.2 Expand creator workflows.** Choose the next editor, live clipping, brand, publishing, or team capability based on observed demand. Give each feature its own task, flag if needed, release check, and rollback.
 - [ ] **3.3 Grow capacity and integrations.** Load-test approved concurrency in staging and measure the actual bottleneck. Use versioned API contracts for future Flutter, API, and MCP clients. Recheck cost and recovery before widening access.
 
+  - [x] Add and verify a local scenario simulator for arrivals, repeat submissions, worker capacity, retries, and budget. Follow the [capacity verification sequence](CAPACITY.md#verification-sequence) for synthetic service load and capped cloud calibration.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.

@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Added a local-only recorded-job capacity simulator and verified hourly arrivals, a 10,000-job burst, account limits, retry work, and budget math without cloud renders. The [capacity runbook](CAPACITY.md) records assumptions, local API/Postgres load testing, and the remaining capped cloud calibration.
+
 - 2026-12-02 — Ran the first seven-day recorded-job pulse against live Supabase. It returned 22 submissions, 13 completed, one failed, eight cancelled, and zero active. The shared sample includes test activity. Recorded the measurement steps and selected Twitch VOD discovery as the first recorded-link slice. Full VOD media acquisition and consented creator measurements remain open. [Recorded pilot](RECORDED-PILOT.md)
 
 - 2026-12-02 — The owner confirmed Creator Clips uploads on 8769 work for an invited test account and the admin account. A read-only live Supabase inventory confirmed 12 product tables in the `xoclip` schema. The repository has 15 SQL migrations through `0015`. Per-job Modal log correlation and quota verification for these specific uploads remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
