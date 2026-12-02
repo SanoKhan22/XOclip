@@ -315,6 +315,7 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 - [x] Connect the existing clip editor and its status feedback on 8769. Chromium fixture tests passed extension, pending playback, resume after reload and switching to the published video. Existing copy, download and collection checks passed.
 - [x] Verify a real replacement on Modal v17 with a synthetic account. Job `e4aff15a-4643-4b8e-b601-dce05fcaa8f5`, attempt `b6d9b8d4-d801-46bd-96fa-55596981772c`, remake `fd3d4ffa-8ae5-4425-94c2-1060d6427a8e` extended the end from 15.36 to 16.00 seconds. The R2 preview returned 206, the JPEG returned 200 and the MP4 download matched the recorded size of 4,765,873 bytes. The old signed preview also returned 206.
 - [ ] Review the live extension in an invited browser session. Open an uploaded recorded clip and extend its end within the original source. Confirm the editor polls the revision and the new range plays and downloads when ready.
+- [ ] Confirm the [remake allowance policy](CLOUD-FRONTEND-AUDIT.md#proposed-remake-allowance-policy) with the owner. Add a durable whole-second reservation for accepted remakes, combine it with recorded-source usage, and verify cross-workspace concurrency, UTC rollover, idempotency, retries, failures, deletion and the admin exemption before changing live accounting.
 
 ### 8769 Google and All Videos preview
 

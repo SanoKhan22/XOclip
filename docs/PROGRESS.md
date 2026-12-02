@@ -9,6 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Review the proposed remake-second allowance and the [current API gap audit](CLOUD-FRONTEND-AUDIT.md#current-cloud-api-and-editor-audit) before changing quota rules.
 - [ ] Review the deployed Trim and Remake flow with an invited account on 8769.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
