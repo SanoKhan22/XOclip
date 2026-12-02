@@ -359,7 +359,7 @@ For rollback, retain migration 0011 and its reservations. Pause new admissions b
 - [x] Apply migration 0012 and scope UPDATE on `deleted_at` to the hosted API role. Only a workspace owner can delete a clip. Serialize deletion with remake admission and saved clip writes. Keep usage and the source.
 - [x] Verify on disposable PostgreSQL that repeat deletion is safe, a foreign workspace cannot delete a clip, existing saved references are removed, and the deleted clip cannot receive new media links. Another clip and usage stay available.
 - [x] Verify on desktop and phone that Undo restores the card before any DELETE request and letting the eight-second toast expire saves the deletion across reload.
-- [ ] Verify deletion in the signed-in pilot with a disposable clip. The delete preserves private R2 objects. Already issued links can work until their five-minute expiry. R2 purge, whole-video delete and bulk delete need separate verification.
+- [x] The owner confirmed that All Videos loads and Delete clip and Undo work in the signed-in 8769 dashboard. The delete preserves private R2 objects. Already issued links can work until their five-minute expiry. R2 purge, whole-video delete and bulk delete need separate verification.
 
 Keep migration 0012 and deploy a version that filters `deleted_at` on rollback. Earlier versions can expose deleted clips.
 

@@ -20,6 +20,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — The owner confirmed that All Videos loads and Delete clip and Undo work in the signed-in 8769 dashboard after the connectivity incident. This confirms the pilot workflow. Upstream stability was not measured. [Deletion checklist](EXECUTION.md#delete-an-individual-hosted-clip)
+
 - 2026-12-02 — Reproduced the 8769 connectivity failure at 19:28 CET. Four of five direct Modal IP checks failed at first. Later direct samples alternated between HTTP 200 and TCP failures while the network control returned 204. Tested and reverted an nginx shared upstream with a two-second connect timeout after 35 of 36 local probes failed during the outage. After reverting, seven of nine local probes passed. Signed-in recovery and Delete/Undo checks remain open because the connection was intermittent and the signed-in browser was unavailable.
 
 - 2026-12-02 — Traced dashboard login and library 502 responses at 19:23–19:24 CET to nginx failing to connect to the hosted API. The proxy logged unreachable upstream hosts for Profile and personal workspace loading. Connectivity recovered during investigation. The dashboard, browser config and direct API health returned 200. Three anonymous probes each to Profile and personal workspace returned the expected 401 through 8769 after recovery. Signed-in recovery remains unverified.
