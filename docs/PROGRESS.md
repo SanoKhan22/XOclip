@@ -9,7 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] **Recorded recovery rollout.** Database and backend are deployed with scheduling disabled. Confirm the batch budget and finish the [cloud smoke checks](EXECUTION.md#a1-rollout-and-rollback).
+- [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
 - [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
@@ -17,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-03 — Passed the one-job hosted recovery smoke on revision `f29aa86`. Created an isolated fixture with a locally generated 13.135-second MP4 and omitted initial dispatch to simulate the lost handoff. The deployed recovery function dispatched one attempt. Job `e391c365-e2a8-4996-846b-49999d9a5bd1`, attempt `d4a4dca2-5672-4a89-b4c3-bb41e005c364`, took about 5 seconds from dispatch to claim and 15 seconds from claim to publication, based on Modal log timestamps. Supabase recorded one attempt, one clip, and a single 14-second reservation. R2 returned HTTP 206 and the stored object size matched. The rounded workspace billing report remained at $0.36 metered and $0 billed immediately afterward. Per-run cost has not been isolated. The recurring schedule remains off. [Rollout checklist](EXECUTION.md#a1-rollout-and-rollback)
 
 - 2026-12-03 — Signed into the deployed Ops page on 8769 as the configured operator. Verified queue refresh with zero waiting/running jobs and inspected the completed test job `043b2493-bde7-4c9e-8802-240cd4498640`, attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. The anonymous route returned 401. Modal billing summary showed $0.36 metered and $0.00 billed. No render was started. [Operator checklist](EXECUTION.md#a2-minimum-operator-view)
 
