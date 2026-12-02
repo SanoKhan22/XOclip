@@ -366,3 +366,52 @@ test("a direct project refresh loads clips without requesting recent videos", as
     releaseDetail();
   }
 });
+
+for (const initial of ["queued", "running"] as const) {
+  test(`a hosted ${initial} job can be stopped from its project`, async ({ page }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+        access_token: "pilot-token", refresh_token: "pilot-refresh",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: "pilot-user", email: "pilot@example.test" },
+      }));
+    });
+    await page.route("**/staging/config", (route) => route.fulfill({
+      json: { url: project, publishable_key: "sb_publishable_fixture" },
+    }));
+    await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+    let state: { status: string; stage: string; cancel_requested: boolean } = {
+      status: initial, stage: initial === "queued" ? "Queued" : "Writing the transcript", cancel_requested: false,
+    };
+    let stops = 0;
+    await page.route(`**${jobs}/pilot-job/detail`, (route) => route.fulfill({
+      json: { job: { ...job, ...state, progress: 0.4 }, clips: [] },
+    }));
+    await page.route(`**${jobs}/pilot-job/cancel`, (route) => {
+      expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+      expect(route.request().method()).toBe("POST");
+      stops += 1;
+      state = initial === "queued"
+        ? { status: "cancelled", stage: "Cancelled", cancel_requested: true }
+        : { ...state, cancel_requested: true };
+      return route.fulfill({ json: { ...job, ...state, progress: 0.4 } });
+    });
+
+    await page.goto("/videos/?job=pilot-job");
+    await page.getByRole("button", { name: "Stop generation", exact: true }).click();
+    await expect(page.getByText("Reserved processing time still counts")).toBeVisible();
+    await page.getByRole("button", { name: "Keep generating" }).click();
+    expect(stops).toBe(0);
+    await page.getByRole("button", { name: "Stop generation", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm stop" }).click();
+    if (initial === "running") {
+      await expect(page.getByRole("heading", { name: "Stopping generation…" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "Stopping generation…" })).toBeVisible();
+      state = { status: "cancelled", stage: "Cancelled", cancel_requested: true };
+    }
+    await expect(page.getByRole("heading", { name: "Generation cancelled" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop generation", exact: true })).toHaveCount(0);
+    expect(stops).toBe(1);
+  });
+}

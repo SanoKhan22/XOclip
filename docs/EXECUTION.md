@@ -260,6 +260,12 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [ ] Deploy with `XOCLIP_SCHEDULE_RECORDED_RECOVERY=1` to opt in to a two-minute Modal schedule. Confirm scheduled invocations and correlate one approved recovery smoke. A failed submission first becomes due two minutes after reservation. A confirmed but still-unclaimed submission becomes due after 30 minutes. Manual `dispatch_pending` also handles remakes.
 - [ ] To stop scheduled recovery, redeploy with the flag unset. Existing jobs and playback remain available. Retain the additive migration during rollback. Check the backlog and any acknowledged or leased attempts before manual intervention.
 
+#### Stop generation in the dashboard
+
+- [x] Add the stop control to the active hosted project, preserve the current panel and route, and send the existing authenticated FastAPI cancellation request through the same-origin proxy.
+- [x] Verify desktop and mobile confirmation, dismissal without a request, immediate queued cancellation, running stop and persistence across refresh. The hosted suites passed 22 checks. All four stop fixtures passed again on 8769, and the proxy returned 401 for anonymous cancellation and 403 for off-origin writes.
+- [ ] Verify a signed-in stop on a real hosted job when the pilot budget allows it. Correlate job and attempt logs and verify the submitted source reservation is unchanged.
+
 ### A2. Minimum operator view
 
 - [x] Extend the existing operator-only API in `saas/api/ops.py` and its data queries in `saas/data/ops.py`. Return queued and running counts, oldest queue age in seconds, and a bounded recent failure list with job and attempt IDs, last stage and safe failure category when known. Use elapsed seconds since submission and the latest ten failures submitted in the previous 24 hours. An empty queue has no oldest age. Preserve the existing admission control and job lookup.

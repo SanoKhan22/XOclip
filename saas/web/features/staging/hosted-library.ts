@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { request, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
+import { request, StagingError, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
 type Workspace = { user: string; id: string; exempt: boolean };
@@ -12,7 +12,7 @@ export function dashboardJob(job: Job, filename?: string): LocalJob {
   return {
     id: job.id, creator: job.creator_id ?? undefined, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
     coverUrl: job.thumbnail_url ?? undefined, clipCount: job.clip_count, duration: job.source_seconds ?? undefined,
-    stage: job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
+    stage: job.cancel_requested && job.status === "running" ? "Stopping generation…" : job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
   };
 }
 
@@ -132,10 +132,12 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
   const [record, setRecord] = useState<{ path: string; token: string; job: Job; clips: Clip[] }>();
   const [failure, setFailure] = useState<{ path: string; token: string; message: string }>();
   const [attempt, setAttempt] = useState(0);
+  const polling = useRef<AbortController | null>(null);
   const path = endpoint && id && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? `${endpoint}/jobs/${encodeURIComponent(id)}` : "";
   useEffect(() => {
     if (!path || !token) return;
     const controller = new AbortController();
+    polling.current = controller;
     const init = { signal: controller.signal };
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -152,7 +154,11 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
       }
     }
     void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      if (polling.current === controller) polling.current = null;
+    };
   }, [path, token, attempt]);
   const [clipRevision, setClipRevision] = useState(0);
   const refreshClips = useCallback(async () => {
@@ -174,6 +180,25 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
       ...record, clips: record.clips.filter(clip => clip.id !== clipId),
     } : record);
   }
-  return { path, refreshClips, clipRevision, saveClipDetails, deleteClip, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
-    retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
+  function retry() {
+    setFailure(undefined);
+    setAttempt(value => value + 1);
+  }
+
+  async function stopGeneration() {
+    if (!path || !token) return;
+    const activePoll = polling.current;
+    try {
+      const job = await request<Job>(`${path}/cancel`, token, { method: "POST" });
+      activePoll?.abort();
+      setRecord(record => record?.path === path && record.token === token ? { ...record, job } : record);
+    } catch (error) {
+      if (!(error instanceof StagingError && error.status === 409)) throw error;
+      // The worker completed before the stop reached FastAPI. Reload the result.
+    }
+    retry();
+  }
+
+  return { stopGeneration, path, refreshClips, clipRevision, saveClipDetails, deleteClip, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
+    retry };
 }

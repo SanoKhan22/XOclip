@@ -6,7 +6,8 @@ type ProjectSummary = { id: string; title: string; filename: string; date: strin
 
 export type Project = ProjectSummary & (
   | { status: "ready"; clips: Clip[] }
-  | { status: "processing"; stage: string; progress: number }
+  | { status: "processing"; stage: string; progress: number; stopping?: boolean }
+  | { status: "cancelled" }
   | { status: "failed"; reason: string; advice: string }
 );
 
@@ -46,7 +47,7 @@ export const projects: Project[] = [
   },
 ];
 
-export const statusLabel = { ready: "Ready", processing: "Processing", failed: "Failed" } as const;
+export const statusLabel = { ready: "Ready", processing: "Processing", cancelled: "Cancelled", failed: "Failed" } as const;
 
 export function clipAsset(clip: Clip, extension: "jpg" | "mp4") {
   if (clip.assets) return extension === "jpg" ? clip.assets.cover : clip.assets.video;

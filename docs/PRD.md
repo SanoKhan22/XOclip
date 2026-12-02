@@ -112,6 +112,8 @@ Give pilot accounts 20 minutes of recorded processing each UTC day, shared acros
 
 Staging also limits each workspace to three new jobs per UTC day and one active job. Count accepted jobs by creation timestamp. A daily allowance rejection returns HTTP 429 with Retry-After. The configured operator with a verified email bypasses the daily job, active job and source time limits. Global pause, upload validation, worker capacity and provider limits still apply. Track provider spend before expanding the pilot.
 
+From an active hosted project, **Stop generation** explains that reserved processing time remains counted and asks for confirmation. A queued job becomes **Cancelled** immediately. A running job shows **Stopping** until its worker acknowledges the request or the expired attempt is closed. Recovery skips cancelled jobs and does not replace a running attempt with a stop request.
+
 Hosted live clipping requires its own allowance of 10 minutes per account per UTC day before it is enabled. Record live usage separately and enforce the deadline from the hosted worker across reconnects and restarts. Apply the same verified operator exemption. The current live recording workflow runs in local Studio.
 
 Queued attempts survive dispatch timeouts. The worker claims an attempt using a 120-second PostgreSQL lease, renewed every 30 seconds. Progress and completion require the current lease token. The dispatcher can replace expired attempts up to three total attempts, or cancel the job if cancellation was requested. The replacement restarts from the verified source. Checkpoint summaries retain stage, progress, and counts without storing transcript text. Charging credits remains a separate billing step.

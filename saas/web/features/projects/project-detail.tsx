@@ -3,7 +3,7 @@
 import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
 import { type HostedRemake } from "@/features/staging/hosted-remake";
@@ -490,13 +490,13 @@ export function CloudProjectLoading({ filename, onBack }: { filename?: string; o
   </>;
 }
 
-export function CloudProject({ id, endpoint, token, filename, marks, onBack, onClipDeleted }: {
+export function CloudProject({ id, endpoint, token, filename, marks, onBack, onLibraryChanged }: {
   onBack: () => void;
-  onClipDeleted: () => void;
+  onLibraryChanged: () => void;
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
-  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails, deleteClip } = useHostedJob(endpoint, token, id);
+  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails, deleteClip, stopGeneration } = useHostedJob(endpoint, token, id);
   const media = useCallback(async (clip: string, signal: AbortSignal) => {
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
@@ -518,26 +518,65 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onC
         status: "done", file: "", cover: "", version: 1 },
     }));
     project = { ...summary, status: "ready", clips, sourceCover: clips[0]?.thumbnail, sourceDetails: `${clips.length} clips` };
-  } else if (job?.status === "failed" || job?.status === "cancelled") {
+  } else if (job?.status === "cancelled") {
+    project = { ...summary, status: "cancelled" };
+  } else if (job?.status === "failed") {
     project = { ...summary, status: "failed", reason: job.stage || job.status, advice: "" };
   } else if (job && job.status !== "done") {
-    project = { ...summary, status: "processing", stage: job.stage, progress: Math.round(job.progress * 100) };
+    project = { ...summary, status: "processing", stage: job.stage, progress: Math.round(job.progress * 100), stopping: job.cancel_requested };
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
-        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
+        <ProjectView project={project}
+          processingAction={project.status === "processing" && !project.stopping ? (
+            <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
+          ) : undefined}
+          hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: async (clipId) => {
             await deleteClip(clipId);
             marks.retry();
-            onClipDeleted();
+            onLibraryChanged();
           } }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake }: {
+function StopGeneration({ stop }: { stop: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await stop();
+      setConfirming(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t stop generation. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) return <Button type="button" variant="secondary" onClick={() => setConfirming(true)}>Stop generation</Button>;
+  return <div className="space-y-2">
+    <p>Stop this job? Reserved processing time still counts toward today’s allowance.</p>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => { setConfirming(false); setError(""); }}>Keep generating</Button>
+      <Button type="button" className="account-danger" disabled={busy} onClick={() => void confirm()}>
+        {busy ? "Sending stop request…" : "Confirm stop"}
+      </Button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction }: {
+  processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;
   project?: Project | null; localId?: string | null; localLink?: string | null; updateJob?: (job: LocalJob) => void;
   jobError?: string; report?: (message: string) => void;
@@ -565,7 +604,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
             <div>
               <div className="heading-line">
                 <h1>{project.title}</h1>
-                {project.status !== "ready" && <span className={`status status--${project.status}`}>{statusLabel[project.status]}</span>}
+                {project.status !== "ready" && <span className={`status status--${project.status}`}>{project.status === "processing" && project.stopping ? "Stopping" : statusLabel[project.status]}</span>}
               </div>
               <p>{project.sourceDetails ?? project.filename}</p>
               {jobError && (
@@ -580,12 +619,20 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>
-              <h2>{project.stage}</h2>
-              <p>We’re turning your video into clips. You can leave this page and return from Projects.</p>
+              <h2 aria-live="polite">{project.stopping ? "Stopping generation…" : project.stage}</h2>
+              <p>{project.stopping ? "Your stop request was accepted. The worker is finishing its current step."
+                : "We’re turning your video into clips. You can leave this page and return from your video library."}</p>
               <div className="progress-line">
                 <progress aria-label="Processing progress" aria-valuenow={project.progress} value={project.progress} max={100} />
                 <span>{project.progress}%</span>
               </div>
+              {processingAction}
+            </section>
+          )}
+          {project.status === "cancelled" && (
+            <section className="state-panel" aria-label="Cancelled job">
+              <h2>Generation cancelled</h2>
+              <Link className={buttonClass()} href="/">Choose another video</Link>
             </section>
           )}
           {project.status === "failed" && (

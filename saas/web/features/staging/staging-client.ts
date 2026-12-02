@@ -5,7 +5,7 @@ export type ProcessingUsage = {
   remaining_seconds: number | null;
   resets_at: string;
 };
-export type Job = { creator_id?: string | null; filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
+export type Job = { cancel_requested?: boolean; creator_id?: string | null; filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
 export type RecentJob = Job & { filename: string };
 export type Clip = { id: string; title: string; start: number; end: number;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
