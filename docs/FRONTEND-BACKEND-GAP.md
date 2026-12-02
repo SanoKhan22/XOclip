@@ -1,235 +1,48 @@
-# Frontend and backend connection: debug analysis
+# XOclip frontend and backend gap review
 
-Written 2026-12-02 from the running system. This records what was measured, not what was assumed. Every
-claim below has the command or the file line that produced it, so the next person can re-run it.
+Rechecked on 2026-12-02 against application commit `1d1f51a`, the static Next.js export running on port 8769, the HTTPS staging API, and the staging Supabase database. The creator interface in React remains the product reference. The target architecture and the outstanding feature contracts are in the [PRD](PRD.md) and [execution guide](EXECUTION.md#published-clip-metadata-and-project-view).
 
-**The short version.** `saas/web` and `saas/api` are both real and both work. They are not joined. The
-frontend you designed is present and unchanged, but in cloud mode its actions are rendered `disabled`, and
-most of them have no backend endpoint at all. The cloud viewer shows your cards; it cannot act on them.
+## What the creator sees today
 
----
-
-## 1. Where the data actually comes from
-
-`saas/web/app/videos/page.tsx` picks a path from a build-time flag:
-
-```tsx
-if (process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1") return <DashboardVideos hosted />;
-if (process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1") return <DashboardVideos />;
-notFound();
-```
-
-The export served on `127.0.0.1:8769` was built at 03:13 with the hosted flag, confirmed by
-`grep -o 'Sign in with Google' saas/web/out/videos/index.html`, which matches. So the port asks Supabase and
-Modal, not Studio, and the Studio workspace holding the five jobs and thirteen clips is not what it reads.
-
-### The same component serves both modes
-
-`DashboardVideos` takes a `hosted` prop and branches inside its render functions. The number of hosted
-branches in shared components:
-
-| File | Lines mentioning `hosted`, `hostedMedia` or `cloudPending` |
-|---|---|
-| `features/projects/local-videos.tsx` | 30 |
-| `features/projects/project-detail.tsx` | 29 |
-| `features/library/card-actions.tsx` | 14 |
-| `features/home/local-home.tsx` | 14 |
-
-`renderVideo` alone forks into two different products:
-
-```tsx
-function renderVideo(job: LocalJob, inCollection?: string) {
-  if (hosted) return <div>
-    <VideoCard job={job} hosted onOpen={...} />
-    <div className="library-save-row"><VideoCardMarks ... cloudPending /></div>
-  </div>;
-  return (/* the full local action row */);
-}
-```
-
-This is why the two halves drift. There is no single implementation to keep honest.
-
-### The shell still mounts a Studio provider in cloud mode
-
-`workspace-shell.tsx` wraps every page in `LocalCreatorsProvider`, which fetches `/api/creators` from
-Studio. In cloud mode the creator sidebar is therefore populated from Studio while the video list comes from
-Supabase.
-
----
-
-## 2. Why your clip actions do nothing
-
-This is the specific complaint: the clip cards show Download, Copy, Post, heart, folder and Delete, and none
-of them respond.
-
-`project-detail.tsx` passes a flag:
-
-```tsx
-<ClipCardActions cloudPending={Boolean(hostedMedia)} ... />
-```
-
-`card-actions.tsx` reads it and disables everything:
-
-```tsx
-<fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
-```
-
-Measured: **14** `cloudPending` references, and **8** user-visible "Connecting to cloud" tooltips.
-
-So the controls are not missing. They are deliberately `disabled`, and the tooltip says "Connecting to
-cloud", which implies they will start working shortly. They will not: there is no endpoint behind them.
-A disabled control with a hopeful label is worse than a hidden one, because it reads as a bug rather than a
-limit.
-
-The same applies to video cards: `VideoCardMarks` takes `cloudPending` and disables heart, folder, Download
-clips, Delete and the menu items.
-
----
-
-## 3. What is actually missing in the backend
-
-`saas/api` is a narrow slice of the product. The full set of routes it serves:
-
-```
-GET    /v1/me
-GET    /v1/me/profile
-GET    /v1/me/processing-usage
-POST   /v1/workspaces/personal
-GET    /v1/workspaces/{workspace_id}
-POST   /v1/workspaces/{ws}/jobs
-GET    /v1/workspaces/{ws}/jobs
-GET    /v1/workspaces/{ws}/jobs/{job_id}
-POST   /v1/workspaces/{ws}/jobs/{job_id}/cancel
-GET    /v1/workspaces/{ws}/jobs/{job_id}/clips
-GET    /v1/workspaces/{ws}/jobs/{job_id}/clips/{clip_id}/links
-POST   /v1/workspaces/{ws}/uploads
-GET    /v1/workspaces/{ws}/uploads/{upload_id}
-POST   /v1/workspaces/{ws}/uploads/{upload_id}/parts/{number}
-POST   /v1/workspaces/{ws}/uploads/{upload_id}/finalize
-GET    /v1/ops/admission
-PUT    /v1/ops/admission
-GET    /v1/ops/jobs/{job_id}
-GET    /healthz
-```
-
-Against the controls in the frontend:
-
-| UI capability | Backend endpoint | State |
+| Workflow | Current evidence | Gap |
 |---|---|---|
-| Upload a video | `POST /v1/workspaces/{ws}/uploads` and its parts | **works** |
-| List jobs | `GET /v1/workspaces/{ws}/jobs` | **works** |
-| One job and its stage | `GET .../jobs/{job_id}` | **works** |
-| List a job's clips | `GET .../jobs/{job_id}/clips` | **works** |
-| Get a clip's signed URLs | `GET .../clips/{clip_id}/links` | **works** |
-| Cancel a job | `POST .../jobs/{job_id}/cancel` | exists, no UI caller |
-| Processing allowance | `GET /v1/me/processing-usage` | **works** |
-| Profile | `GET /v1/me/profile` | **works** |
-| Creators: list, create, edit, delete | — | **absent** |
-| Live: start, stop, manual clip | — | **absent** |
-| Collections and favourites | — | **absent** |
-| Notifications | — | **absent** |
-| Posting queue and posting accounts | — | **absent** |
-| Clip edit and re-render | — | **absent** |
-| Library delete and ZIP | — | **absent** |
-| AI calls and tokens | — | **absent** (only processing allowance exists) |
+| Home MP4 upload and All Videos | The combined build selects the hosted route first. Home submits the signed-in workspace upload and opens the returned job. All Videos lists hosted jobs and gets clip links on demand. | A new signed-in production-style render across all services was outside this review. A browser fixture alone cannot certify it. |
+| Open a generated video on 8769 | Selecting a job opens the shared project view. Download and Copy post text sit outside the disabled action group. The browser checks exercised card download, modal playback and download, and copying the full fixture post. | The deployed API currently sends only ID, title, start, end and size. With that response the page has no generated description, tags, thumbnail, reason or score to display. |
+| Edit, post and save | The shared dialog renders the edit fields, posting controls and collections. Pending cloud operations are disabled with the owner-requested “Connecting to cloud” label. | FastAPI needs workspace-scoped mutation endpoints, persisted state and retry handling before a button can perform these operations. |
+| Home activity, Creators, Live, Settings | The shell selects hosted Home, Videos, Profile and Usage. Only the remaining local routes mount LocalCreatorsProvider on the combined build. The creator route itself requires the local build flag. | Hosted creator storage, channel setup, live monitoring, notifications, social accounts, posting queue, link intake, and AI usage remain outstanding. A locally working creator tab does not demonstrate hosted workspace isolation. |
+| Bulk operations | The library supports grid/list, filtering and sorting. Per-clip download requests a signed URL. | ZIP, bulk delete/undo and saved-library mutations still lack hosted implementations. The cancel-job endpoint exists separately. |
 
-Roughly eight feature areas of the frontend have no backend counterpart. That is a coverage gap, not a
-wiring mistake, and it cannot be fixed from the frontend.
+Sources: [shell](../saas/web/components/workspace-shell.tsx), [All Videos](../saas/web/features/projects/local-videos.tsx), [project and clip dialog](../saas/web/features/projects/project-detail.tsx), [card action boundaries](../saas/web/features/library/card-actions.tsx), [clip editor](../saas/web/features/projects/local-clip-controls.tsx).
 
----
+## Supabase, FastAPI and Modal
 
-## 4. Two defects in the proxy, independent of the above
+A read-only transaction through the staging API database role counted **18 clip artifact rows** across staging. This count establishes neither ownership by a particular user nor the number of playable files. The live table has eight columns: attempt ID, clip ID, object key, ETag, size, title, start and end. The staging worker database role lacked SELECT on the table. The API role completed the read. This role separation is consistent with the deployed reader/writer design.
 
-Measured through `127.0.0.1:8769`. A `401` means nginx forwarded the request and FastAPI rejected the
-missing token, which is correct behaviour. A `404` means nginx refused the path and never forwarded it.
+The deployed HTTPS OpenAPI schema advertises five fields on Clip: `id`, `title`, `start`, `end`, `size`. Its published routes cover identity, profile, usage, workspaces, multipart upload, jobs, cancellation, clip links, admission controls and operator job lookup. It exposes no creator, collection, remake, social posting or live-stream endpoints. In Git, migration 0008 and the corresponding worker/API code add private JPEG delivery and richer metadata for new outputs. Applying the schema alone cannot reconstruct discarded metadata for the 18 existing rows. [Migration](../saas/data/migrations/0008_clip_metadata.sql) · [Worker delivery](../saas/workers/delivery.py) · [API](../saas/api/jobs.py)
 
-| Path | Through the proxy | Reading |
-|---|---|---|
-| `/v1/me/profile` | 401 | forwarded |
-| `/v1/me/processing-usage` | 401 | forwarded |
-| `/v1/workspaces/personal` | 401 | forwarded |
-| `/v1/workspaces/{ws}/jobs` | 401 | forwarded |
-| `/v1/workspaces/{ws}/jobs/{id}` | 401 | forwarded |
-| `/v1/workspaces/{ws}/jobs/{id}/clips` | 401 | forwarded |
-| `/v1/workspaces/{ws}/uploads` | 405 | forwarded, wrong method allowed |
-| **`/v1/me`** | **404** | **not mapped** |
-| **`/v1/ops/admission`** | **404** | **not mapped** |
+The checked-in staging API dispatches accepted jobs to Modal. The render function requests two CPUs and 4096 MiB, and the image fetches the speech model at build time. Speech transcription and AI highlight selection are separate stages. The selection engine can fall back to loudness when the AI provider is unavailable. The engine tracks model, tokens and selection notes in its job state. The hosted runner checkpoints block/clip counts and progress, discards the engine's text log, and does not publish per-job model or token usage. A completed MP4 therefore cannot establish which selector produced a historical clip. No per-job model provenance or billing measurement was obtained in this review. [Modal entry points](../saas/workers/modal_app.py) · [Runner](../saas/workers/runner.py) · [Selection engine](../studio/brain.py)
 
-`deploy/nginx-local-creator.conf` line 53 contains only `v1/(me/(profile...`; there is no bare `/v1/me` and
-no `/v1/ops` in the pattern. A comment in the file states the ops patterns are present, but they are not in
-the checked-in rule that is running.
+## Requests verified at the deployment boundary
 
-There is a second, older defect of the same shape, from the migration work rather than the cloud work:
-`PUT /api/creators/{id}` returns nginx's own 404 on 8769 and 200 when sent straight to 8768. Creator Setup
-saves nothing through the proxy. Creator avatars (`/api/creators/{id}/avatar`) fail the same way.
+These probes used no bearer token. A JSON 401 verifies routing to the authentication boundary. It does not exercise authorized reads or writes.
 
----
+| Request | Port 8769 | HTTPS staging | Interpretation |
+|---|---|---|---|
+| GET /v1/me | HTML 404 | JSON 401 | Bare identity route missing from preview proxy. |
+| GET /v1/ops/admission | HTML 404 | JSON 401 | Operator admission route missing from preview proxy. Operator job lookup also falls outside the checked-in allowlist. |
+| GET /v1/me/profile, /v1/me/processing-usage and workspace jobs | JSON 401 | JSON 401 | Both origins reach the auth boundary. |
+| GET workspace uploads | JSON 405 | JSON 405 | Upload creation uses POST. |
+| POST workspace uploads | JSON 401 | JSON 401 | Correct method reaches authentication. |
+| PUT /api/creators/{id} | HTML 404 | Studio-only route | On 8768 an invalid body reached request validation and returned JSON 422. Saving through the 8769 preview lacks a proxy route. No creator was modified. |
+| GET /api/creators/{id}/avatar for a nonexistent creator | JSON 404 | Studio-only route | Direct Studio returned the same JSON 404. The read route is explicitly forwarded. Rendering an existing creator's actual image was not tested. |
 
-## 5. Documentation that does not match the code
+Reproduce with the [preview nginx allowlist](../deploy/nginx-local-creator.conf), a synthetic workspace UUID and an exact method and origin. Compare HTTP status **and** content type. For uploads, send the preview origin on the POST. Fetch the staging OpenAPI document and inspect the Clip schema before diagnosing the client. For database readback use the staging API role, a read-only transaction, information_schema.columns and an aggregate count only.
 
-`docs/CLOUD-FRONTEND-AUDIT.md` line 30 lists `../saas/web/features/staging/hosted-job-review.tsx` as a
-source file. That file does not exist. The staging directory holds:
+## Recovery order and acceptance checks
 
-```
-hosted-dashboard.tsx   61 lines
-hosted-library.ts     139 lines
-hosted-ops.tsx        146 lines
-hosted-profile.ts      35 lines
-hosted-session.ts     131 lines
-staging-client.ts      79 lines
-```
+1. **Finish the Batch 1 rollout.** Apply 0008 with the migration role, deploy the matching API and worker, then run one short approved upload. Correlate job and attempt IDs, inspect the saved metadata and confirm both private files. Open that job on 8769 and HTTPS. Verify the cover, score, reason, full clipboard contents and downloaded bytes with the same account. Open an older clip and verify its original playback.
+2. **Make model use observable.** Record the selection method, model identifier, reported token usage and a safe fallback reason per attempt. Verify an AI-selected run and a fallback run. Keep source minutes, provider tokens and Modal compute as separate measurements.
+3. **Repair route parity where a real screen needs it.** Verify preview and HTTPS against identical HTTP methods. Cover operator authorization with an ordinary account and an operator before enabling mutations. Track the Studio creator-save defect as a temporary testbed issue. The product path is a hosted creator API.
+4. **Connect the existing panels in batches.** First collections, favourites and clip remake, then posting accounts, queue, recorded links and creator composer. Add the separate hosted live workflow and its allowance checks. Keep the existing controls visible as requested. Verify each batch against a real workspace as well as deterministic browser fixtures.
 
-The job review in cloud mode is `CloudProject`, defined inside `project-detail.tsx`, not a separate hosted
-file. The audit also says "Send feedback currently only closes the menu", which was true before commit
-`7ccbc3f` and is now out of date.
-
-These matter because the audit is the document both agents are working from.
-
----
-
-## 6. Why the Studio work is unaffected but invisible here
-
-The migration slices ported Studio's dashboard and are backed by Studio's own API. They pass 248 browser
-checks with the local flag set. With the hosted flag set, none of that code path runs.
-
-So "the migration was fine" and "cloud mode does nothing" are both true. They are different applications
-sharing a component tree.
-
----
-
-## 7. What I would do
-
-Ordered by cost, cheapest and most honest first.
-
-**Step 1 — stop implying the buttons work.** In cloud mode, hide the controls that have no endpoint instead
-of disabling them, and show one line where the clip actions were:
-
-> Cloud preview: downloading works. Editing, posting and library actions need the Studio backend.
-
-This removes the impression that your UI was skipped. It was not; it is present and deliberately switched
-off.
-
-**Step 2 — prove one path works end to end.** Download is the one clip action with a real endpoint
-(`clips/{clip_id}/links`). Wire that single button to the signed URL and verify it with a real file. One
-working path is worth more than eight disabled ones, and it proves the connection.
-
-**Step 3 — fix the two proxy mappings.** `/v1/me` and `/v1/ops/*`, plus the `405` on uploads. Small, and it
-unblocks the profile and ops screens.
-
-**Step 4 — decide the direction, and write it down.** Either the backend grows the eight missing areas, or
-the frontend is cut to what the backend serves. Until that is decided, both sides keep building toward
-different finish lines. The route table in section 3 is the artefact to decide against.
-
----
-
-## 8. What I should have done differently
-
-Recorded plainly so the same thing is not repeated.
-
-1. **The migration validated against stubs.** My browser checks intercept `/api/creators/sample-one`, so a
-   route that returns nginx 404 in reality passed in the test. Creator Setup has never been exercised
-   against the live proxy. Fixtures prove the component, not the connection.
-2. **Two implementations in one file.** `if (hosted)` branches inside render functions let the cloud path
-   rot without any test noticing. Separate components would have made the gap visible.
-3. **Disabled instead of hidden.** It hid a coverage gap behind a tooltip that promised a fix.
-4. **I did not verify the audit's file references** before working from it.
+Re-ran both hosted browser suites against 8769 with fixture sessions and API responses: **16 passed** on desktop and mobile. This review did not submit a billable generation, change the schema, or deploy application code.

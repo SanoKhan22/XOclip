@@ -17,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Rechecked Batch 1 against the deployed HTTPS schema and read-only staging database: 18 artifact rows, eight table columns, and the five-field clip API. Verified proxy discrepancies, checked Modal selection fallback and provenance coverage, and reran 16 fixture browser cases on 8769. [Findings and recovery order](FRONTEND-BACKEND-GAP.md).
+
 - 2026-12-02 — Batch 1 adds durable clip metadata and private JPEG delivery. Both the hosted job selection and Studio project render the shared ProjectView, ClipReview and editor controls. On 8769 the combined production build, type check and 16 desktop/mobile Chromium cases passed with fixture identities. Isolated PostgreSQL passed the CI clean and upgrade migrations and 19 job, worker and publication checks. The publication fixture confirmed thumbnail, copy fields and scores, legacy nulls, retries and membership isolation. The live Supabase connector failed OAuth refresh. A staging role check confirmed that the runtime database role cannot alter the artifact table. Live migration, API/worker rollout and a real post-migration render remain open. See [Batch 1 checks and Batch 2/3 routes](EXECUTION.md#published-clip-metadata-and-project-view).
 
 

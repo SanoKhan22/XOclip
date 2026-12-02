@@ -2,7 +2,9 @@
 
 2026-12-02 source snapshot at `22f26ee`. This inventory uses the committed frontend as its baseline. A concurrent shell edit observed during the audit is noted below. Use the [PRD](PRD.md#hosted-pilot) for the approved architecture and the [execution checklist](EXECUTION.md#cloud-dashboard-cutover) for implementation and owner review.
 
-## Where the current requests go
+For the verified Batch 1 source, live Supabase schema and deployment differences, see the [current gap review](FRONTEND-BACKEND-GAP.md). The tables below describe the earlier audit baseline.
+
+## Where the requests went at the audited revision
 
 | Current build | Routing and identity |
 |---|---|
@@ -27,7 +29,7 @@ Sources include the [App Router](../saas/web/app), [Studio proxy rules](../deplo
 | Clip Dialog Post now, Add to queue, account selection and post state | Reads `GET /api/accounts`. Choosing accounts is browser state. Confirmation submits `POST /api/posts` with job, clip, selected accounts and immediate/queued mode. Refreshes the Studio job. Connect one in Settings opens Next.js Connected Apps. | No hosted posting or account picker. |
 | Clip Dialog and clip cards Favourite, collection membership, new collection, individual and batch management | `GET /api/library` and the same favourites/collection API. Individual clip deletion uses `POST /api/bulk/delete`. Batch download uses `/api/clips.zip`. The current batch Delete handler on the local results screen displays a placeholder. | No hosted favourite, collection, delete or ZIP controls. |
 
-Source files include [Home](../saas/web/features/home/local-home.tsx), [composer and saved items](../saas/web/features/projects/local-library.tsx), [file upload](../saas/web/features/projects/local-upload.ts), [link preview](../saas/web/features/projects/local-link-preview.ts), [All Videos](../saas/web/features/projects/local-videos.tsx), [clip review](../saas/web/features/projects/project-detail.tsx), [clip controls](../saas/web/features/projects/local-clip-controls.tsx), [hosted composer](../saas/web/features/staging/hosted-dashboard.tsx), [hosted library](../saas/web/features/staging/hosted-library.ts) and [hosted job review](../saas/web/features/staging/hosted-job-review.tsx).
+Source files include [Home](../saas/web/features/home/local-home.tsx), [composer and saved items](../saas/web/features/projects/local-library.tsx), [file upload](../saas/web/features/projects/local-upload.ts), [link preview](../saas/web/features/projects/local-link-preview.ts), [All Videos](../saas/web/features/projects/local-videos.tsx), [clip review](../saas/web/features/projects/project-detail.tsx), [clip controls](../saas/web/features/projects/local-clip-controls.tsx), [hosted composer](../saas/web/features/staging/hosted-dashboard.tsx), [hosted library](../saas/web/features/staging/hosted-library.ts) and the current [shared project view](../saas/web/features/projects/project-detail.tsx).
 
 ## Creators, Setup and Live
 
@@ -48,7 +50,7 @@ Sources include the [creator list and picker](../saas/web/features/creators/loca
 
 | Screen or control | Studio requests on 8769 | Hosted FastAPI or Supabase today |
 |---|---|---|
-| Sidebar, account menu and bell | `GET /api/status` for account/unread state. Opening the bell loads `GET /api/notifications`. Mark read uses `POST /api/notifications/read`. Notification destinations come from Studio response data. Take the tour uses `PUT /api/settings` with `tour_done: true` on close. Sign out uses `POST /api/auth/logout`. Send feedback currently only closes the menu, although the proxy exposes `/api/feedback`. | Cloud navigation has Home, All Videos, Recent jobs, Profile and Usage. Hosted bell, tour persistence and feedback action are missing. |
+| Sidebar, account menu and bell | `GET /api/status` for account/unread state. Opening the bell loads `GET /api/notifications`. Mark read uses `POST /api/notifications/read`. Notification destinations come from Studio response data. Take the tour uses `PUT /api/settings` with `tour_done: true` on close. Sign out uses `POST /api/auth/logout`. The current account menu opens the configured feedback link or reports that no link is available. | Cloud navigation has Home, All Videos, Recent jobs, Profile and Usage. Hosted bell, tour persistence and feedback action are missing. |
 | Settings `/settings/` and Storage `/settings/storage/` | `GET /api/status`, plus `GET /api/storage` for admins. Open folder and Browse use `POST /api/storage/open` and `POST /api/storage/pick`. Save/schedule or undo a storage move uses `PUT /api/storage`. | No hosted Settings root or Storage route. Device folders, drive capacity and moves need an owner-approved cloud storage/retention equivalent. |
 | Profile `/settings/profile/` | `GET /api/status` and `GET /api/me/photo` when an avatar is present. | `GET /v1/me/profile` reads the signed-in identity. Sign out uses Supabase. |
 | Security `/settings/security/` | `POST /api/auth/password` for setting/changing passwords, `POST /api/auth/logout` to sign out and `POST /api/account/delete` for confirmed deletion. Forgot it opens 8768 `/reset`. Account exit after sign-out/deletion goes to the 8768 root. | No hosted Security screen. Verified email, recovery, account deletion and the related lifecycle need wiring. |
