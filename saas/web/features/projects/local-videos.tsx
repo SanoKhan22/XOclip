@@ -11,6 +11,9 @@ import { eligibleJobKeys, isAllPicked, jobKey, selectedClips, selectedForDelete,
 import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { VideoCardMarks } from "@/features/library/card-actions";
 import { finishedPairs, startZip } from "@/features/library/zip";
+import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
+import { dashboardJob } from "@/features/staging/hosted-library";
+import { HostedJobReview } from "@/features/staging/hosted-job-review";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -52,7 +55,28 @@ function visibleVideos(jobs: LocalJob[], { filters, sort }: Preferences, now: nu
   }).sort(compare[sort]);
 }
 
-export function LocalVideos() {
+export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
+  const cloud = useHostedDashboard(hosted, "/videos/");
+  const [selectedJob, setSelectedJob] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hosted) return;
+    const readSelection = () => setSelectedJob(new URLSearchParams(location.search).get("job"));
+    readSelection();
+    window.addEventListener("popstate", readSelection);
+    return () => window.removeEventListener("popstate", readSelection);
+  }, [hosted]);
+
+  function openHostedJob(id: string) {
+    if (selectedJob === id) {
+      document.querySelector<HTMLElement>('[aria-label="Clip job"]')?.focus();
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("job", id);
+    url.searchParams.delete("clip");
+    history.replaceState(null, "", url);
+    setSelectedJob(id);
+  }
   const { creators } = useLocalCreators();
   const [preferences, setPreferences] = useState(defaults);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
@@ -83,6 +107,7 @@ export function LocalVideos() {
   }, []);
 
   useEffect(() => {
+    if (hosted) return;
     const controller = new AbortController();
     async function read<T>(path: string): Promise<T> {
       const response = await fetch(path, { cache: "no-store", signal: controller.signal });
@@ -98,7 +123,7 @@ export function LocalVideos() {
       },
     );
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, hosted]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -176,6 +201,7 @@ export function LocalVideos() {
   }
 
   function renderVideo(job: LocalJob, inCollection?: string) {
+    if (hosted) return <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />;
     return (
       <div>
         <VideoCard job={job} creator={creators?.find((item) => item.id === job.creator)?.name} />
@@ -217,32 +243,41 @@ export function LocalVideos() {
     try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Keep this choice in memory. */ }
   }
 
-  const videos = data ? visibleVideos(data.jobs, preferences, data.now).filter((job) => !hidden.has(job.id)) : [];
-  const activeFilters = Object.values(preferences.filters).filter(Boolean).length;
+  const rows = cloud.library?.rows;
+  const jobs = hosted ? rows?.map((row) => dashboardJob(row, row.filename)) : data?.jobs;
+  const effective = hosted ? {
+    ...preferences, filters: { ...preferences.filters, creator: "", clips: "" },
+    sort: preferences.sort === "clips" || preferences.sort === "longest" ? "new" as const : preferences.sort,
+  } : preferences;
+  const videos = jobs ? visibleVideos(jobs, effective, data?.now ?? Date.now() / 1000).filter((job) => !hidden.has(job.id)) : [];
+  const activeFilters = Object.values(effective.filters).filter(Boolean).length;
   const filterFields = [
     { key: "creator", label: "Creator", options: [["", "Anyone"], ...(creators ?? []).map(({ id, name }) => [id, name])] },
     { key: "age", label: "Added", options: [["", "Any time"], ["7", "Last 7 days"], ["30", "Last 30 days"]] },
     { key: "clips", label: "Clips", options: [["", "Any"], ["has", "Has clips"], ["none", "No clips yet"]] },
     { key: "state", label: "State", options: [["", "Any"], ["made", "Made"], ["making", "Being made"], ["stopped", "Stopped"]] },
   ] as const;
+  const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator" && key !== "clips") : filterFields;
+  const visibleSorts = hosted ? sorts.filter(([value]) => value !== "clips" && value !== "longest") : sorts;
 
   return (
     <section className="video-library">
       <div className="video-library-header">
         <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
-        <a className="back-link" href={studio + "/videos"}>Open full library</a>
+        {!hosted && <a className="back-link" href={studio + "/videos"}>Open full library</a>}
       </div>
+      {hosted && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}
       {data && <LinkComposer scope="videos" limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
       }} />}
-      <nav className="library-sections" aria-label="Library views">
+      {!hosted && <nav className="library-sections" aria-label="Library views">
         {([["videos", "Videos"], ["favourites", "Favourites"], ["collections", "Collections"]] as const)
           .map(([value, name]) => (
             <Button key={value} type="button" variant="quiet" aria-pressed={section === value}
               onClick={() => { setSection(value); setSelectedCollection(undefined); setSaveError(""); }}>{name}</Button>
           ))}
-      </nav>
+      </nav>}
       {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
       {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
       {undo.shown && (
@@ -259,8 +294,8 @@ export function LocalVideos() {
           <button type="button" aria-label="List view" title="List view" aria-pressed={preferences.layout === "list"}
             onClick={() => update({ ...preferences, layout: "list" })}><List size={16} aria-hidden="true" /></button>
         </div>
-        <span className="text-sm">{data ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
-        <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
+        <span className="text-sm">{jobs ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
+        <SelectionBar selectable={!hosted} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
           canDownload={data ? selectedClips(selection, data.jobs).length > 0 : false}
           canDelete={selection.size > 0}
           onSelect={() => { setSelecting(true); setPanel(null); }}
@@ -303,7 +338,7 @@ export function LocalVideos() {
       {/* The built-in panels are button groups, not dropdowns: every choice is visible and one tap away. */}
       {panel === "filter" && section === "videos" && (
         <div id="video-filters" className="video-library-panel" role="dialog" aria-label="Filters">
-          {filterFields.map(({ key, label, options }) => (
+          {visibleFilters.map(({ key, label, options }) => (
             <div className="vgroup" key={key}>
               <span>{label}</span>
               <div className="vopts">
@@ -322,17 +357,17 @@ export function LocalVideos() {
       )}
       {panel === "sort" && section === "videos" && (
         <div id="video-sort" className="video-library-panel vmenu-panel" role="menu" aria-label="Order">
-          {sorts.map(([value, label]) => (
-            <button type="button" key={value} role="menuitem" className="vmenu-item" aria-checked={preferences.sort === value}
+          {visibleSorts.map(([value, label]) => (
+            <button type="button" key={value} role="menuitem" className="vmenu-item" aria-checked={effective.sort === value}
               onClick={() => { update({ ...preferences, sort: value }); setPanel(null); }}>
-              <span className="tick">{preferences.sort === value ? "✓" : ""}</span>{label}
+              <span className="tick">{effective.sort === value ? "✓" : ""}</span>{label}
             </button>
           ))}
         </div>
       )}
       {activeFilters > 0 && section === "videos" && (
         <div className="vchips">
-          {filterFields.filter(({ key }) => preferences.filters[key]).map(({ key, options }) => (
+          {visibleFilters.filter(({ key }) => effective.filters[key]).map(({ key, options }) => (
             <button type="button" key={key} className="vchip" title="Remove this filter"
               onClick={() => update({ ...preferences, filters: { ...preferences.filters, [key]: "" } })}>
               {options.find(([value]) => value === preferences.filters[key])?.[1]} ×
@@ -341,12 +376,12 @@ export function LocalVideos() {
           <button type="button" className="vchip clear" onClick={() => update({ ...preferences, filters: defaultFilters })}>Clear all</button>
         </div>
       )}
-      {data === undefined && <p role="status">Loading videos…</p>}
-      {data === null && <div className="empty">
+      {!hosted && data === undefined && <p role="status">Loading videos…</p>}
+      {!hosted && data === null && <div className="empty">
         <p role="alert">Couldn’t load your videos.</p>
         <Button type="button" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</Button>
       </div>}
-      {data && section === "videos" && (videos.length ? (
+      {jobs && section === "videos" && (videos.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
           {videos.map((job) => (
             <li key={job.id}>
@@ -364,9 +399,17 @@ export function LocalVideos() {
           <p>{activeFilters ? "Nothing matches those filters" : "No videos yet"}</p>
           {activeFilters
             ? <Button type="button" onClick={() => update({ ...preferences, filters: defaultFilters })}>Show everything</Button>
-            : <p>Paste a video link above to make clips.</p>}
+            : <p>{hosted ? "Upload a video above to make clips." : "Paste a video link above to make clips."}</p>}
         </div>
       ))}
+      {hosted && cloud.library?.more && <Button variant="secondary" disabled={cloud.loadingMore} onClick={() => void cloud.loadMore()}>
+        {cloud.loadingMore ? "Loading…" : "Load more videos"}
+      </Button>}
+      {hosted && cloud.library && cloud.libraryError && <p role="alert">{cloud.libraryError}</p>}
+      {hosted && cloud.endpoint && selectedJob && (
+        <HostedJobReview key={selectedJob} id={selectedJob} endpoint={cloud.endpoint} token={cloud.token}
+          filename={rows?.find((row) => row.id === selectedJob)?.filename} />
+      )}
       {data && section === "favourites" && <SavedLibraryItems keys={data.library.favourites} jobs={data.jobs} renderVideo={renderVideo} />}
       {data && section === "collections" && (collection ? (
         <>
@@ -393,10 +436,12 @@ export function LocalVideos() {
   );
 }
 
-export function VideoCard({ job, creator }: { job: LocalJob; creator?: string }) {
+export function VideoCard({ job, creator, hosted, onOpen, selected }: {
+  job: LocalJob; creator?: string; hosted?: boolean; onOpen?: () => void; selected?: boolean;
+}) {
   const id = encodeURIComponent(job.id);
   const cover = localVideoCover(job);
-  const meta = [creator, `${job.clips.length} ${job.clips.length === 1 ? "clip" : "clips"}`];
+  const meta = [creator, hosted ? undefined : `${job.clips.length} ${job.clips.length === 1 ? "clip" : "clips"}`];
   if (job.created) meta.push(new Date(job.created * 1000).toLocaleDateString("sv-SE").replaceAll("-", "."));
   const body = (
     <>
@@ -406,11 +451,15 @@ export function VideoCard({ job, creator }: { job: LocalJob; creator?: string })
       </span>
       <span className="saved-video-text">
         <strong>{localVideoTitle(job)}</strong>
-        <small>{meta.filter(Boolean).join(" · ")}</small>
+        {meta.some(Boolean) && <small>{meta.filter(Boolean).join(" · ")}</small>}
+        {hosted && job.status === "done" && <small>Clips ready</small>}
         {job.status !== "done" && <small>{job.stage || (isMaking(job) ? "Being made" : "Stopped")}</small>}
       </span>
     </>
   );
+  if (onOpen) return <button type="button" className="saved-video-card w-full text-left aria-pressed:border-[var(--orange)]"
+    aria-pressed={selected} onClick={onOpen}>{body}</button>;
+  if (hosted) return <a className="saved-video-card" href={`/videos/?job=${id}`}>{body}</a>;
   return job.status === "done"
     ? <Link className="saved-video-card" href={`/project/?localJob=${id}`}>{body}</Link>
     : <a className="saved-video-card" href={`${studio}/videos/${id}`}>{body}</a>;

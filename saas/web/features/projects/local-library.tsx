@@ -47,7 +47,7 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued }: {
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, blocked = false }: {
   scope: ComposerScope;
   limits: UploadLimits;
   // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
@@ -55,6 +55,8 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
+  hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void) => Promise<LocalJob> };
+  blocked?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [creator, setCreator] = useState(lockedCreator ?? "");
@@ -69,7 +71,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     max_clips: target.max_clips, facecam_mode: target.facecam_mode, facecam_corner: target.facecam_corner,
     facecam_side: target.facecam_side, facecam_ratio: target.facecam_ratio,
   };
-  const draft = draftFor(scope);
+  const draft = draftFor(hostedUpload ? `hosted:${hostedUpload.account}:${scope}` : scope);
   const { files, links, sending, queueing, feedback } = useSyncExternalStore(draft.subscribe, draft.snapshot, draft.serverSnapshot);
   const { tasks, setFiles, setLinks, setSending, setQueueing, setFeedback } = draft;
   const mounted = useRef(false);
@@ -127,12 +129,12 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   }
 
   const attach = useCallback((selected: FileList | null) => {
-    if (!selected || draft.busy) return;
+    if (!selected || draft.busy || blocked) return;
     const updated = [...files];
     const errors: string[] = [];
     for (const file of selected) {
-      if (!file.type.startsWith("video/") && !allowedVideo.test(file.name)) {
-        errors.push(`${file.name} is not a video file.`);
+      if (hostedUpload ? !/\.mp4$/i.test(file.name) : !file.type.startsWith("video/") && !allowedVideo.test(file.name)) {
+        errors.push(hostedUpload ? "Choose an MP4 video." : `${file.name} is not a video file.`);
         continue;
       }
       if (file.size === 0 || file.size > limits.max_upload_mb * bytesPerMiB) {
@@ -148,7 +150,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     }
     setFiles(updated);
     setFeedback(errors.length ? { text: errors.join(" "), error: true } : undefined);
-  }, [activeLinks, draft, files, limit, limits.max_upload_mb, setFeedback, setFiles, url]);
+  }, [activeLinks, blocked, draft, files, hostedUpload, limit, limits.max_upload_mb, setFeedback, setFiles, url]);
 
   useEffect(() => {
     function dragOver(event: DragEvent) {
@@ -182,7 +184,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (draft.busy) return;
+    if (draft.busy || blocked) return;
     if (!count || count > limit) {
       setFeedback({ text: count ? `You can send up to ${limit} videos at a time.` : "Paste a video link or upload a file first.", error: true });
       return;
@@ -229,7 +231,9 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
       for (const { file } of files) {
         updateFile(file, { progress: 0, error: undefined });
         try {
-          const job = await uploadLocalFile(file, who, limits.upload_part_mb, options, (progress) => updateFile(file, { progress }));
+          const progress = (value: number) => updateFile(file, { progress: value });
+          const job = hostedUpload ? await hostedUpload.submit(file, progress)
+            : await uploadLocalFile(file, who, limits.upload_part_mb, options, progress);
           if (mounted.current) onQueued?.(job);
           setFiles((items) => items.filter((item) => item.file !== file));
           queued++;
@@ -252,7 +256,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
 
   return (
     <form className={dragging ? "library-composer library-composer-dragging" : "library-composer"} onSubmit={(event) => void submit(event)}>
-      <label className="library-link">
+      {!hostedUpload && <label className="library-link">
         <Link2 size={17} aria-hidden="true" />
         <span className="sr-only">Video link</span>
         <input ref={linkInput} type="url" maxLength={500} placeholder={files.length || links.length ? "Paste another link" : "Paste a YouTube, Twitch or Kick video link"}
@@ -260,8 +264,10 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           onKeyDown={(event) => {
             if (event.key === "Enter" && url.trim()) { event.preventDefault(); stageLink(url.trim()); }
           }} />
-      </label>
-      <input ref={picker} type="file" aria-label="Video files" accept="video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts,.flv" multiple hidden
+      </label>}
+      <input ref={picker} type="file" aria-label="Video files"
+        accept={hostedUpload ? "video/mp4,.mp4" : "video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts,.flv"} multiple={!hostedUpload} hidden
+        disabled={blocked}
         onChange={(event) => { attach(event.currentTarget.files); event.currentTarget.value = ""; }} />
       {!!links.length && <ul className="library-attachments">
         {links.map((item) => (
@@ -295,7 +301,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           </li>
         ))}
       </ul>}
-      {!!(files.length || links.length) && count < limit && !sending && (
+      {!hostedUpload && !!(files.length || links.length) && count < limit && !sending && (
         <Button type="button" variant="quiet" className="px-2" onClick={() => {
           if (url) picker.current?.click();
           else {
@@ -307,16 +313,16 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
         </Button>
       )}
       <div className="library-composer-actions">
-        <Button type="button" variant="quiet" className="px-2" disabled={sending} onClick={() => picker.current?.click()}>
+        <Button type="button" variant="quiet" className="px-2" disabled={sending || blocked} onClick={() => picker.current?.click()}>
           <Upload size={15} aria-hidden="true" /> Upload video
         </Button>
-        <CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
+        {!hostedUpload && <><CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
         <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
           disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
-        </Button>
+        </Button></>}
         <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>
-        <Button type="submit" className="ml-auto" disabled={sending}>
+        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !files.length)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>

@@ -30,7 +30,7 @@ function post(payload?: object): RequestInit {
   } : { method: "POST" };
 }
 
-export function LocalProfile({ user }: { user: LocalUser }) {
+export function LocalProfile({ user, onSignOut }: { user: LocalUser; onSignOut?: () => void }) {
   const [photoFailed, setPhotoFailed] = useState(false);
   let hash = 0;
   for (const character of user.email || user.name) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
@@ -56,10 +56,12 @@ export function LocalProfile({ user }: { user: LocalUser }) {
       <dl className="local-profile-details">
         <div><dt>Email</dt><dd>{user.email} <span className={`status ${user.verified === false ? "status--processing" : "status--ready"}`}>{user.verified === false ? "Not confirmed" : "Confirmed"}</span></dd></div>
         <div><dt>Sign-in method</dt><dd>{user.google ? (user.has_password ? "Google and password" : "Google") : "Email and password"}</dd></div>
-        <div><dt>Account type</dt><dd>{user.is_admin ? "Admin" : "Standard"}</dd></div>
+        {!onSignOut && <div><dt>Account type</dt><dd>{user.is_admin ? "Admin" : "Standard"}</dd></div>}
         {joined ? <div><dt>Member since</dt><dd>{joined}</dd></div> : null}
       </dl>
-      {user.google && <p className="mt-4">Your name and picture come from your Google account.</p>}
+      {onSignOut ? <Button type="button" className="mt-4" variant="secondary" onClick={onSignOut}>
+        <LogOut size={16} aria-hidden="true" /> Sign out
+      </Button> : user.google && <p className="mt-4">Your name and picture come from your Google account.</p>}
     </section>
   );
 }

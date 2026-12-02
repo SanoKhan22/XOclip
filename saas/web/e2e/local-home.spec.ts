@@ -15,6 +15,9 @@ test("Home shows saved activity and opens the working dashboard links", async ({
   await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("href", /\/videos\/$/);
   await expect(page.getByRole("button", { name: "Make clips" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/:8769\/settings\/$/);
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
@@ -59,16 +62,25 @@ test("Home and All videos keep separate link and file drafts across navigation",
   await page.locator('input[aria-label="Video files"]').setInputFiles({
     name: "home-draft.mp4", mimeType: "video/mp4", buffer: Buffer.from([1, 2, 3]),
   });
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "All videos", exact: true }).click();
   await expect(link).toBeVisible();
   await expect(page.getByText("home-draft.mp4", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Home draft link", { exact: true })).toHaveCount(0);
   await link.fill("https://youtu.be/lmnopqrstuv");
   await expect(page.getByText("Library draft link", { exact: true })).toBeVisible();
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("Home draft link", { exact: true })).toBeVisible();
   await expect(page.getByText("home-draft.mp4", { exact: true })).toBeVisible();
   await expect(page.getByText("Library draft link", { exact: true })).toHaveCount(0);
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "All videos", exact: true }).click();
   await expect(page.getByText("Library draft link", { exact: true })).toBeVisible();
 });

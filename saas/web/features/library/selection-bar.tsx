@@ -6,9 +6,10 @@ import type { SelKey, Selection } from "./selection";
 
 // The built-in `vbar()` swaps its Filter and Sort buttons for a selection bar. The labels, order and disabled
 // rules are copied from it so the two pages read the same.
-export function SelectionBar({ mode, selection, allPicked, canDownload, canDelete, onSelect, onSelectAll, onUnselectAll,
+export function SelectionBar({ mode, selectable = true, selection, allPicked, canDownload, canDelete, onSelect, onSelectAll, onUnselectAll,
   onDownload, onDelete, onCancel, onFilter, onSort, filterCount, filterOpen, sortOpen }: {
   mode: boolean;
+  selectable?: boolean;
   selection: Selection;
   allPicked: boolean;
   canDownload: boolean;
@@ -44,9 +45,9 @@ export function SelectionBar({ mode, selection, allPicked, canDownload, canDelet
   }
   return (
     <div className="selection-tools" role="group" aria-label="Library actions">
-      <Button type="button" variant="secondary" className="px-2" onClick={onSelect}>
+      {selectable && <Button type="button" variant="secondary" className="px-2" onClick={onSelect}>
         <Check size={15} aria-hidden="true" /> Select
-      </Button>
+      </Button>}
       <Button type="button" variant="secondary" aria-expanded={filterOpen} aria-controls="video-filters" onClick={onFilter}>
         <Filter size={15} aria-hidden="true" /> Filter{filterCount > 0 && ` ${filterCount}`}
       </Button>

@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { LocalConnectedApps } from "./local-connected-apps";
 import { LocalProfile, LocalSecurity, type LocalUser } from "./local-account-settings";
 import { LocalAiSettings } from "./local-ai-settings";
+import { HostedSignIn } from "@/features/staging/hosted-dashboard";
+import { useHostedProfile } from "@/features/staging/hosted-profile";
+import { useHostedSession } from "@/features/staging/hosted-session";
 import { request } from "./local-settings-request";
 
 type StorageInfo = {
@@ -28,11 +31,16 @@ type Data = { status: Status; storage: StorageInfo | null };
 
 const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
 
-export function LocalSettings({ section = "storage" }: { section?: "storage" | "ai" | "apps" | "profile" | "security" }) {
+export function LocalSettings({ section = "storage", hosted = false }: {
+  section?: "storage" | "ai" | "apps" | "profile" | "security"; hosted?: boolean;
+}) {
+  const account = useHostedSession(hosted, "/settings/profile/");
+  const profile = useHostedProfile(account.token, account.user);
   const [data, setData] = useState<Data>();
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (hosted) return;
     const controller = new AbortController();
     const init = { signal: controller.signal };
     async function load() {
@@ -46,10 +54,10 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
     }
     void load();
     return () => controller.abort();
-  }, [attempt, section]);
+  }, [attempt, section, hosted]);
 
   const tabs = [
-    ...(data?.status.accounts ? [
+    ...(hosted || data?.status.accounts ? [
       { name: "Profile", route: "profile", icon: User, detail: "Your name, email and how you sign in" },
       { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
     ] : []),
@@ -58,45 +66,54 @@ export function LocalSettings({ section = "storage" }: { section?: "storage" | "
   return (
     <section className="settings-page">
       <h1>Settings</h1>
-      {error && <div className="settings-panel">
+      {hosted && !account.user && <div className="settings-panel"><HostedSignIn account={account} /></div>}
+      {hosted && account.user && account.error && <p role="alert">{account.error}</p>}
+      {hosted && account.user && !profile.profile && !profile.error && <p role="status">Loading your profile…</p>}
+      {hosted && account.user && profile.error && <div className="settings-panel">
+        <p role="alert">{profile.error}</p><Button onClick={profile.retry}>Retry profile</Button>
+        <Button type="button" variant="secondary" onClick={() => void account.signOut()}>Sign out</Button>
+      </div>}
+      {!hosted && error && <div className="settings-panel">
         <p role="alert">{error}</p>
         <Button type="button" className="mt-3" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Try again</Button>
       </div>}
-      {!data && !error && <p role="status">Loading Settings…</p>}
-      {data && (
+      {!hosted && !data && !error && <p role="status">Loading Settings…</p>}
+      {(data || (hosted && account.user && profile.profile)) && (
         <div className="settings-layout">
           <nav aria-label="Settings sections" className="settings-nav">
-            {data.status.user?.is_admin && (
+            {data?.status.user?.is_admin && (
               <Link href="/settings/ai/" aria-current={section === "ai" ? "page" : undefined}>
                 <Zap size={17} aria-hidden="true" />
                 <span><strong>AI</strong><small>Your AI service, model and key</small></span>
               </Link>
             )}
-            {tabs.map(({ name, route, detail, icon: Icon }) => (
+            {tabs.filter(({ route }) => !hosted || route === "profile").map(({ name, route, detail, icon: Icon }) => (
               <Link key={route} href={`/settings/${route}/`} aria-current={section === route ? "page" : undefined}>
                 <Icon size={17} aria-hidden="true" />
                 <span><strong>{name}</strong><small>{detail}</small></span>
               </Link>
             ))}
-            <Link href="/settings/apps/" aria-current={section === "apps" || (section === "storage" && !data.storage) ? "page" : undefined}>
+            {!hosted && <Link href="/settings/apps/" aria-current={section === "apps" || (section === "storage" && !data?.storage) ? "page" : undefined}>
               <Plug size={17} aria-hidden="true" />
               <span><strong>Connected apps</strong><small>Where your clips get posted</small></span>
-            </Link>
-            {data.status.user?.is_admin && (
+            </Link>}
+            {data?.status.user?.is_admin && (
               <Link href="/settings/storage/" aria-current={section === "storage" ? "page" : undefined}>
                 <Folder size={17} aria-hidden="true" />
                 <span><strong>Storage</strong><small>Where videos and clips are kept</small></span>
               </Link>
             )}
           </nav>
-          {(section === "profile" || section === "security") ? (
+          {hosted && profile.profile ? (
+            <LocalProfile user={profile.profile} onSignOut={() => void account.signOut()} />
+          ) : data && ((section === "profile" || section === "security") ? (
             data.status.accounts && data.status.user ? (
               section === "profile" ? <LocalProfile user={data.status.user} /> : <LocalSecurity user={data.status.user} />
             ) : <section className="settings-panel"><h2>{section === "profile" ? "Profile" : "Security"}</h2><p>Sign-in is off for this XOclip installation.</p></section>
           ) : section === "ai" ? (
             data.status.user?.is_admin ? <LocalAiSettings /> : <section className="settings-panel"><h2>AI</h2><p>An admin manages the AI service.</p></section>
           ) : section === "apps" || !data.storage ? <LocalConnectedApps admin={Boolean(data.status.user?.is_admin)} />
-          : <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} />}
+          : <StoragePanel info={data.storage} onChange={(storage) => setData({ ...data, storage })} />)}
         </div>
       )}
     </section>

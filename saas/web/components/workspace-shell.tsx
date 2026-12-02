@@ -62,7 +62,11 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
     <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
       <a className="skip-link" href="#main">Skip to content</a>
       {drawer && <button type="button" className="rail-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
-      <aside className={hosted ? "rail max-[860px]:static! max-[860px]:transform-none!" : mini ? "rail mini" : drawer ? "rail open" : "rail"}>
+      <aside className={hosted ? "rail max-[860px]:static! max-[860px]:transform-none!"
+        : local ? `rail local-rail${drawer ? " open" : mini ? " mini" : ""}` : "rail"}
+        onClick={(event) => {
+          if (drawer && event.target instanceof Element && event.target.closest("a[href]")) setDrawer(false);
+        }}>
         <BrandLink className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip

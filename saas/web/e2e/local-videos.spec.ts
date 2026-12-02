@@ -7,6 +7,9 @@ test("All videos opens saved results and keeps the selected layout", async ({ pa
     new URL(response.url()).pathname === "/api/jobs" && response.ok(),
   );
   await page.goto("/");
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "All videos", exact: true }).click();
   await expect(page).toHaveURL(/\/videos\/$/);
   const items: { id: string; status: string; clips: { status: string; file: string; cover: string }[] }[] = await (await jobs).json();

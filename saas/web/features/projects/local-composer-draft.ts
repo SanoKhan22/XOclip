@@ -14,7 +14,7 @@ type Draft = {
 
 // Home, All videos and every creator keep their own attachments, so a link typed for one creator never
 // shows up under another. Same rule as the built-in composer, which keys its drafts by creator.
-export type ComposerScope = "home" | "videos" | `creator:${string}`;
+export type ComposerScope = "home" | "videos" | `creator:${string}` | `hosted:${string}`;
 
 const empty: Draft = { files: [], links: [], sending: false, queueing: false };
 

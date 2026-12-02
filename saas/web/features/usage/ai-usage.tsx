@@ -39,12 +39,12 @@ export function AiUsage({ usage, isAdmin }: { usage: Usage; isAdmin?: boolean })
       )}
 
       <div className="usage-tiles">
-        <Tile icon={<Zap size={17} aria-hidden="true" />} value={usage.ready ? usage.provider || "Ready" : "Not set up"}
+        <UsageTile icon={<Zap size={17} aria-hidden="true" />} value={usage.ready ? usage.provider || "Ready" : "Not set up"}
           label={usage.ready && usage.model ? usage.model : "AI service"} />
-        <Tile icon={<Activity size={17} aria-hidden="true" />} value={(usage.today_calls ?? 0).toLocaleString()} label="AI calls today" />
-        <Tile icon={<Activity size={17} aria-hidden="true" />} value={fmtK(usage.today_tokens)} label="Tokens today" />
-        <Tile icon={<Scissors size={17} aria-hidden="true" />} value={(usage.calls_total ?? 0).toLocaleString()} label="AI calls in total" />
-        <Tile icon={<Receipt size={17} aria-hidden="true" />} value={fmtK(usage.tokens_total)} label="Tokens in total" />
+        <UsageTile icon={<Activity size={17} aria-hidden="true" />} value={(usage.today_calls ?? 0).toLocaleString()} label="AI calls today" />
+        <UsageTile icon={<Activity size={17} aria-hidden="true" />} value={fmtK(usage.today_tokens)} label="Tokens today" />
+        <UsageTile icon={<Scissors size={17} aria-hidden="true" />} value={(usage.calls_total ?? 0).toLocaleString()} label="AI calls in total" />
+        <UsageTile icon={<Receipt size={17} aria-hidden="true" />} value={fmtK(usage.tokens_total)} label="Tokens in total" />
       </div>
 
       <section className="home-card" aria-label="Tokens per day">
@@ -92,8 +92,8 @@ export function AiUsage({ usage, isAdmin }: { usage: Usage; isAdmin?: boolean })
   );
 }
 
-function Tile({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
-  return <div className="usage-tile"><i>{icon}</i><b>{value}</b><span>{label}</span></div>;
+export function UsageTile({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
+  return <div className="usage-tile" role="group" aria-label={label}><i>{icon}</i><b>{value}</b><span>{label}</span></div>;
 }
 
 // `tokenChart` in web/dashboard.js: a bar per day, four grid lines, and a label every fifth day.

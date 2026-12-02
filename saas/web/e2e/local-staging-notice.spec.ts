@@ -14,13 +14,3 @@ test("the staging page says hosted clips need the cloud site", async ({ page }) 
   // check looks at the page's own error slot instead of every alert on the document.
   await expect(page.locator("main p[role=alert]")).toHaveCount(0);
 });
-
-test("a build with the hosted API still offers sign-in", async ({ page }) => {
-  await page.route("**/staging/config", (route) => route.fulfill({ json: {
-    url: "https://example.supabase.co", publishable_key: "public-anon-key",
-  } }));
-  await page.route("https://example.supabase.co/**", (route) => route.fulfill({ status: 200, body: "{}" }));
-  await page.goto("/staging/");
-  await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-  await expect(page.getByText("This page runs on the cloud staging site only.")).toHaveCount(0);
-});

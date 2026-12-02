@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { request, type Clip, type Job, type RecentJob } from "./staging-client";
+import type { LocalJob } from "@/features/projects/local-project";
+
+type Library = { user: string; id: string; exempt: boolean; rows: RecentJob[]; more: boolean };
+const pageSize = 10;
+
+export function dashboardJob(job: Job, filename?: string): LocalJob {
+  return {
+    id: job.id, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
+    stage: job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
+  };
+}
+
+export function useHostedLibrary(token: string, user?: string) {
+  const [data, setData] = useState<Library>();
+  const [failure, setFailure] = useState<{ user: string; message: string }>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const olderRequest = useRef<AbortController | null>(null);
+  const library = token && data?.user === user ? data : undefined;
+  const endpoint = library ? `/v1/workspaces/${library.id}` : "";
+
+  useEffect(() => {
+    if (!token || !user) return;
+    const controller = new AbortController();
+    const init = { signal: controller.signal };
+    const account = user;
+    async function load() {
+      try {
+        const workspace = await request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token,
+          { ...init, method: "POST" });
+        const rows = await request<RecentJob[]>(`/v1/workspaces/${workspace.id}/jobs`, token, init);
+        if (!controller.signal.aborted) {
+          setData({ user: account, id: workspace.id, exempt: workspace.job_quota_exempt === true, rows, more: rows.length === pageSize });
+          setFailure(undefined);
+          setLoadingMore(false);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setFailure({ user: account, message: (error as Error).message });
+      }
+    }
+    void load();
+    return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
+  }, [token, user, attempt]);
+
+  useEffect(() => {
+    if (!endpoint || !token || !library) return;
+    const active = library.rows.filter((row) => row.status === "queued" || row.status === "running");
+    if (!active.length) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        if (!document.hidden) {
+          const results = await Promise.allSettled(active.map(({ id }) =>
+            request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal: controller.signal })));
+          const updates = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+          if (!controller.signal.aborted && updates.length) setData((current) => current && {
+            ...current, rows: current.rows.map((row) => ({ ...row, ...updates.find(({ id }) => id === row.id) })),
+          });
+        }
+      } catch { /* Keep the last known statuses and retry. */ }
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 3000);
+    }
+    timer = setTimeout(refresh, 3000);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [endpoint, token, library]);
+
+  async function loadMore() {
+    const before = library?.rows.at(-1)?.id;
+    if (!user || !before || olderRequest.current) return;
+    const controller = new AbortController();
+    olderRequest.current = controller;
+    setLoadingMore(true);
+    try {
+      const rows = await request<RecentJob[]>(`${endpoint}/jobs?before=${encodeURIComponent(before)}`, token,
+        { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setData((current) => current?.user === user ? {
+        ...current, more: rows.length === pageSize,
+        rows: [...current.rows, ...rows.filter((row) => !current.rows.some(({ id }) => id === row.id))],
+      } : current);
+      setFailure(undefined);
+    } catch (error) {
+      if (!controller.signal.aborted) setFailure({ user, message: (error as Error).message });
+    } finally {
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  function add(job: Job, filename: string) {
+    setData((current) => current && current.user === user ? {
+      ...current, rows: [{ ...job, filename }, ...current.rows.filter(({ id }) => id !== job.id)],
+    } : current);
+  }
+
+  return { library, endpoint, loadingMore, loadMore, add,
+    error: failure?.user === user ? failure?.message : undefined, retry: () => setAttempt((value) => value + 1) };
+}
+
+export function useHostedJob(endpoint: string, token: string, id: string | null) {
+  const [record, setRecord] = useState<{ path: string; job: Job; clips?: Clip[] }>();
+  const [failure, setFailure] = useState<{ path: string; message: string }>();
+  const [attempt, setAttempt] = useState(0);
+  const path = endpoint && id && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? `${endpoint}/jobs/${encodeURIComponent(id)}` : "";
+  useEffect(() => {
+    if (!path || !token) return;
+    const controller = new AbortController();
+    const init = { signal: controller.signal };
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const job = await request<Job>(path, token, init);
+        if (controller.signal.aborted) return;
+        setRecord({ path, job });
+        setFailure(undefined);
+        if (job.status === "done") {
+          const clips = await request<Clip[]>(`${path}/clips`, token, init);
+          if (!controller.signal.aborted) setRecord({ path, job, clips });
+        } else if (job.status === "queued" || job.status === "running") {
+          timer = setTimeout(poll, 2500);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setFailure({ path, message: (error as Error).message });
+      }
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [path, token, attempt]);
+  return { path, current: record?.path === path ? record : undefined, error: failure?.path === path ? failure.message : undefined,
+    retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
+}

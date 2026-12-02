@@ -14,8 +14,11 @@ import { ClipCardActions } from "@/features/library/card-actions";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
 
-function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: string; updateJob: (job: LocalJob) => void }) {
-  const playable = (clip: Clip) => !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
+export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
+  clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
+  hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
+}) {
+  const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useState<"grid" | "list">("grid");
   useEffect(() => {
     try {
@@ -40,6 +43,22 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   const selected = clips.find((clip) => clip.id === selectedId);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [media, setMedia] = useState<{ id: string; video: string; download: string }>();
+  const [mediaError, setMediaError] = useState("");
+  const [mediaRetry, setMediaRetry] = useState(0);
+  const selectedMedia = selectedId === media?.id ? media : undefined;
+  useEffect(() => {
+    if (!selectedId || !hostedMedia) return;
+    const controller = new AbortController();
+    setMedia(undefined);
+    setMediaError("");
+    hostedMedia(selectedId, controller.signal).then((links) => {
+      if (!controller.signal.aborted) setMedia({ id: selectedId, ...links });
+    }, (failure) => {
+      if (!controller.signal.aborted) setMediaError(failure.message);
+    });
+    return () => controller.abort();
+  }, [selectedId, hostedMedia, mediaRetry]);
   const lastCard = useRef<HTMLButtonElement | null>(null);
   const [message, setMessage] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -116,7 +135,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
       if (!document.hidden) {
         try {
           const response = await fetch(path, { cache: "no-store", signal: controller.signal });
-          if (response.ok && !controller.signal.aborted) updateJob(await response.json());
+          if (response.ok && !controller.signal.aborted) updateJob?.(await response.json());
         } catch { /* Continue trying while the last known state is visible. */ }
       }
       if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
@@ -153,9 +172,11 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
   }
 
   function downloadClip(clip: Clip, inDialog = false) {
+    if (hostedMedia && !inDialog) return null;
+    if (hostedMedia && !selectedMedia) return null;
     return (
-      <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label="Download"
-        href={clip.assets?.download ?? clipAsset(clip, "mp4")} download={clip.assets ? true : `xoclip-${clip.id}.mp4`}>
+      <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label={hostedMedia ? "Download clip" : "Download"}
+        href={selectedMedia?.download ?? clip.assets?.download ?? clipAsset(clip, "mp4")} download={clip.assets ? true : `xoclip-${clip.id}.mp4`}>
         <Download size={15} aria-hidden="true" />{inDialog && "Download"}
       </a>
     );
@@ -185,7 +206,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
       <section className="clip-library" aria-label="Project clips">
         <div className="clip-heading">
           <h2>Clips of this video</h2>
-          <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
+          {!hostedMedia && <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
             canDownload={selection.size > 0}
             canDelete={selection.size > 0}
             onSelect={() => setSelecting(true)}
@@ -201,7 +222,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
             onCancel={() => { setSelecting(false); setSelection(new Set()); }}
             onFilter={() => setPanel(panel === "filter" ? null : "filter")}
             onSort={() => setPanel(panel === "sort" ? null : "sort")}
-            filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
+            filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />}
           <div className="clip-switch" role="group" aria-label="Clip layout">
             <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
               <LayoutGrid size={18} aria-hidden="true" />
@@ -222,12 +243,13 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
                 )}
                 <button type="button" className="clip-cover" aria-label={`Open clip: ${clip.title}`}
                   onClick={(event) => openClip(clip, event.currentTarget)}>
-                  {playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :
+                  {hostedMedia ? <span className="clip-card-state"><Film size={26} aria-hidden="true" /></span>
+                    : playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :
                     <span className="clip-card-state">{clip.local?.status === "error" ? "Could not make this clip" : "Making this clip…"}</span>}
                   <span className="clip-duration">{clip.duration}</span>
-                  <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
+                  {!hostedMedia && <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
                     {clip.score ?? "Hand"}
-                  </span>
+                  </span>}
                   {playable(clip) && <span className="clip-play"><Play size={15} aria-hidden="true" /></span>}
                 </button>
                 <div className="clip-description">
@@ -284,8 +306,13 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
           <div className="clip-editor">
             <div className="clip-stage">
-              {playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={clipAsset(selected, "mp4")} playsInline
-                poster={clipAsset(selected, "jpg")} preload="metadata" src={clipAsset(selected, "mp4")} /> : (
+              {hostedMedia && (!selectedMedia || mediaError) ? (
+                mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
+                  <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
+                  : <p className="clip-stage-state" role="status">Loading clip…</p>
+              ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={selectedMedia?.video ?? clipAsset(selected, "mp4")} playsInline
+                poster={hostedMedia ? undefined : clipAsset(selected, "jpg")} preload="metadata" src={selectedMedia?.video ?? clipAsset(selected, "mp4")}
+                onError={hostedMedia ? () => setMediaError("Couldn’t play the clip.") : undefined} /> : (
                 <p className="clip-stage-state" role="status">{selected.local?.status === "error"
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
               )}
@@ -302,7 +329,7 @@ function ClipReview({ clips, localId, updateJob }: { clips: Clip[]; localId?: st
                   <X size={18} aria-hidden="true" />
                 </Button>
               </div>
-              {localId && selected.local ? (
+              {localId && selected.local && updateJob ? (
                 <LocalClipControls key={selected.id} jobId={localId} clip={selected.local} updateJob={updateJob} />
               ) : (
                 <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>

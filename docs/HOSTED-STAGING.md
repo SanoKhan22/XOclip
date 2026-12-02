@@ -65,11 +65,11 @@ This staging deployment requires an operator to invoke recovery. The synthetic j
 
 Hosted Home uses the shared workspace layout and the verified cloud upload, recent jobs, preview and download components. Access to data and submission still requires an invited Google session. The hosted root has links only for the creator workflows enabled in this pilot. Google returns through the existing allowlisted staging callback, which brings creators back to Home when sign-in started there.
 
-The Home composer opens the admitted job in `/videos/?job=<id>`. All Videos uses the same account and workspace. It shows recent files and status with a Load more action, and opens clips in a keyboard-dismissible preview dialog with a download link. The existing `/staging/` upload route remains available. This slice covers the file input and cloud library. Platform link imports, hosted Live and any local library import have their own acceptance checks.
+The Home composer opens the admitted job in `/videos/?job=<id>`. All Videos uses the same account and workspace. It shows recent files and status with a Load more action and uses the existing clip review dialog for playback and download. `/staging/` handles the Google callback and returns to the originating dashboard page. Platform link imports, hosted Live and any local library import have their own acceptance checks.
 
 Open Profile at `/settings/profile/` and Processing Usage at `/usage/` from the hosted sidebar. Both use the same invited Google session and return to the requested screen after sign-in. Profile shows the verified email. Usage shows consumed, remaining, and daily source-video time.
 
-These pages verify the hosted APIs. The dashboard on port 8769 supplies the shared screens that will replace the pilot forms and lists. Test the same screen locally against Studio and over HTTPS against FastAPI before switching a workflow. [Dashboard connection checks](EXECUTION.md#phases-2-and-3--learn-then-expand)
+Home, All Videos, Profile and Usage use the existing dashboard components on both port 8769 and HTTPS. Studio supplies local data, and FastAPI supplies hosted data. Controls such as cloud upload, local link clipping, and local AI call totals depend on what the backend supports. [Dashboard connection checks](EXECUTION.md#phases-2-and-3--learn-then-expand)
 
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
 - [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)

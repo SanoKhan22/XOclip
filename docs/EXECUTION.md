@@ -258,8 +258,9 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
   - [x] Verify the deployed Profile and Usage pages and anonymous API denial.
   - [ ] Review both pages with the signed-in owner as checks of the hosted endpoints.
 - [ ] **2.4 Connect the port 8769 dashboard to hosted services.** Test each shared screen on both local and HTTPS staging builds. Keep staged API checks usable until the shared screen passes review.
-  - [ ] Start with the existing Profile and Usage layouts. Map the hosted API fields to the shared screen, preserve supported local controls, and verify sign-in, account isolation and navigation at desktop and phone widths.
-  - [ ] Connect the existing Home composer and All Videos screens to hosted job, upload and clip adapters. Compare navigation, upload retry, selection, progress, preview and download with the local workflow.
+  - [x] Connect the existing Profile and Usage layouts. Map the hosted API fields to the shared screen, preserve supported local controls, and verify sign-in, account isolation and navigation at desktop and phone widths.
+  - [x] Connect the existing Home composer and All Videos screens to hosted job, upload and clip adapters. Compare navigation, upload retry, selection, progress, preview and download with the local workflow.
+  - [ ] Complete the signed-in owner review of the four shared screens over HTTPS.
   - [ ] Add workspace-scoped hosted creator storage and endpoints. Connect the existing creator picker and Setup form. Verify saved fields round-trip and one workspace cannot read or edit another workspace's creators.
   - [ ] Preview and explicitly import selected local creator profiles and settings into the owner's chosen hosted workspace. Verify repeated imports, name conflicts and preservation of local data.
   - [ ] Connect the existing paste-link control to a supported hosted recorded-source adapter. Verify authorization, duration accounting, idempotency and job results before enabling each platform.

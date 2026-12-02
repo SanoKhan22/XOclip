@@ -6,7 +6,7 @@ const jobPath = "/v1/workspaces/workspace/jobs/job";
 
 const entryPoints = process.env.XOCLIP_TEST_HOSTED_HOME === "1"
   ? { staging: "/staging/", "hosted Home": "/" }
-  : { staging: "/staging/" };
+  : {};
 
 for (const [label, entry] of Object.entries(entryPoints)) {
   test(`${label} resumes a failed upload part and opens a published clip`, async ({ page }) => {
@@ -60,9 +60,11 @@ for (const [label, entry] of Object.entries(entryPoints)) {
     });
 
     await page.goto(entry);
-    await page.getByLabel("Video file").setInputFiles({ name: "fixture.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8) });
+    if (entry === "/staging/") await expect(page).toHaveURL(new URL("/", page.url()).href);
+    await expect(page.getByRole("button", { name: "Upload video" })).toBeEnabled();
+    await page.getByLabel("Video files").setInputFiles({ name: "fixture.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8) });
     await page.getByRole("button", { name: "Make clips" }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Upload part 2 failed (503).");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("Upload part 2 failed (503).");
     expect(admitted).toBe(0);
     await page.getByRole("button", { name: "Make clips" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
@@ -70,12 +72,12 @@ for (const [label, entry] of Object.entries(entryPoints)) {
     await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
     expect(admitted).toBe(1);
     complete = true;
-    await expect(page.getByRole("heading", { name: "Test clip" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open clip: Test clip" })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Test clip" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open clip: Test clip" })).toBeVisible();
     expect(admitted).toBe(1);
     expect(partRequests).toEqual(["/1.staging-test-part", "/2.staging-test-part", "/2.staging-test-part"]);
-    await page.getByRole("button", { name: "Open clip" }).click();
+    await page.getByRole("button", { name: "Open clip: Test clip" }).click();
     await expect(page.locator("video")).toHaveAttribute("src", "/sample/xoclip-demo-clean.mp4");
     await expect.poll(() => page.locator("video").evaluate((video: HTMLVideoElement) => video.readyState)).toBeGreaterThan(0);
     await expect(page.getByRole("link", { name: "Download clip" })).toHaveAttribute("href", "/fixture-download");

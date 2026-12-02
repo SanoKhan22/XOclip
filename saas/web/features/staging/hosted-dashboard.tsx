@@ -1,0 +1,61 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { LinkComposer } from "@/features/projects/local-library";
+import type { LocalJob } from "@/features/projects/local-project";
+import { dashboardJob, useHostedLibrary } from "./hosted-library";
+import { processingTime, useHostedSession, useProcessingUsage, type HostedSession } from "./hosted-session";
+import { uploadHostedFile } from "./staging-client";
+
+const limits = { max_upload_mb: 512, upload_part_mb: 16, max_batch: 1, styles: {}, layouts: {} };
+
+export function useHostedDashboard(enabled: boolean, returnPath: string) {
+  const account = useHostedSession(enabled, returnPath);
+  const library = useHostedLibrary(account.token, account.user);
+  const balance = useProcessingUsage(account.token, account.user);
+  return { ...account, ...library, libraryError: library.error, error: account.error, balance };
+}
+
+export function HostedSignIn({ account }: { account: HostedSession }) {
+  return (
+    <>
+      {account.error && <p role="alert">{account.error}</p>}
+      <Button type="button" disabled={!account.ready} onClick={() => void account.signIn()}>Sign in with Google</Button>
+    </>
+  );
+}
+
+export function HostedComposer({ data, scope, onQueued }: {
+  data: ReturnType<typeof useHostedDashboard>;
+  scope: "home" | "videos";
+  onQueued: (job: LocalJob) => void;
+}) {
+  if (!data.user) return <HostedSignIn account={data} />;
+  if (!data.library) return data.libraryError ? (
+    <div role="alert">{data.libraryError} <Button onClick={data.retry}>Try again</Button></div>
+  ) : <p role="status">Loading clip composer…</p>;
+
+  const usage = data.balance.usage;
+  const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
+  return (
+    <>
+      <LinkComposer scope={scope} limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
+        account: data.user,
+        async submit(file, progress) {
+          try {
+            const job = await uploadHostedFile(data.endpoint, data.token, file, progress);
+            data.add(job, file.name);
+            return dashboardJob(job, file.name);
+          } finally {
+            data.balance.refresh();
+          }
+        },
+      }} />
+      {usage && <p className="text-sm" aria-live="polite">
+        {usage.remaining_seconds === null ? "Admin access. " : <strong>{processingTime(usage.remaining_seconds)} remaining today. </strong>}
+        {processingTime(usage.used_seconds)} used. Resets at midnight UTC.
+      </p>}
+      {blocked && <p className="text-sm">Wait for your current video to finish before adding another.</p>}
+    </>
+  );
+}

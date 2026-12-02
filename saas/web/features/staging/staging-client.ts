@@ -5,9 +5,9 @@ export type ProcessingUsage = {
   remaining_seconds: number | null;
   resets_at: string;
 };
-export type Job = { id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number };
+export type Job = { id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
 export type RecentJob = Job & { filename: string };
-export type Clip = { id: string; title: string };
+export type Clip = { id: string; title: string; start: number; end: number };
 export type Links = { preview_url: string; download_url: string };
 
 // An error from the hosted API that remembers the HTTP status, so callers can tell "this build has no
@@ -43,4 +43,34 @@ export async function sendParts(
     }
     onProgress(end);
   }
+}
+
+const uploads = new WeakMap<File, { endpoint: string; id: string; key: string }>();
+
+export async function uploadHostedFile(endpoint: string, token: string, file: File, onProgress: (percent: number) => void) {
+  const saved = uploads.get(file);
+  const draft = saved?.endpoint === endpoint ? saved : { endpoint, id: "", key: crypto.randomUUID() };
+  uploads.set(file, draft);
+  const uploadPath = `${endpoint}/uploads`;
+  const upload = draft.id
+    ? await request<Upload>(`${uploadPath}/${draft.id}`, token)
+    : await request<Upload>(uploadPath, token, {
+      method: "POST", body: JSON.stringify({ filename: file.name, size: file.size }),
+    });
+  draft.id = upload.id;
+  const path = `${uploadPath}/${upload.id}`;
+  if (upload.status === "pending") {
+    await sendParts(path, token, upload, file, (sent) => onProgress(Math.min(99, Math.round(sent / file.size * 100))));
+  } else if (upload.status !== "ready") {
+    uploads.delete(file);
+    throw new Error("That upload expired or was rejected. Choose a valid MP4 and try again.");
+  }
+  if (upload.status === "pending" || upload.source_seconds === null) {
+    await request<Upload>(`${path}/finalize`, token, { method: "POST" });
+  }
+  const job = await request<Job>(`${endpoint}/jobs`, token, {
+    method: "POST", headers: { "Idempotency-Key": draft.key }, body: JSON.stringify({ source_id: upload.id }),
+  });
+  uploads.delete(file);
+  return job;
 }

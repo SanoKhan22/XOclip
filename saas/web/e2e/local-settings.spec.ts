@@ -5,6 +5,9 @@ test.skip(process.env.XOCLIP_TEST_LOCAL_HOME !== "1", "Requires the running loca
 test("Settings and Storage stay in the Next.js app", async ({ page }) => {
   await page.goto("/videos/");
   const origin = new URL(page.url()).origin;
+  if (await page.getByRole("button", { name: "Show the menu" }).isVisible()) {
+    await page.getByRole("button", { name: "Show the menu" }).click();
+  }
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(origin + "/settings/");
   await expect(page.getByRole("heading", { name: "Storage" })).toBeVisible();

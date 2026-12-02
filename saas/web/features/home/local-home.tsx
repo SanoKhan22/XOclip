@@ -8,6 +8,9 @@ import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { creatorHref, useLocalCreators } from "@/features/creators/local-creators";
 import { LinkComposer } from "@/features/projects/local-library";
+import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
+import { dashboardJob } from "@/features/staging/hosted-library";
+import { VideoCard } from "@/features/projects/local-videos";
 import type { UploadLimits } from "@/features/projects/local-upload";
 
 const studio = "http://127.0.0.1:8768/app";
@@ -41,7 +44,8 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalHome() {
+export function DashboardHome({ hosted = false }: { hosted?: boolean }) {
+  const cloud = useHostedDashboard(hosted, "/");
   const router = useRouter();
   const [composer, setComposer] = useState<UploadLimits | null>();
   const [composerAttempt, setComposerAttempt] = useState(0);
@@ -73,6 +77,7 @@ export function LocalHome() {
   }
 
   useEffect(() => {
+    if (hosted) return;
     const controller = new AbortController();
     Promise.all([read<Overview>("/api/overview", controller.signal), read<StudioStatus>("/api/status", controller.signal)])
       .then(([activity, status]) => {
@@ -81,9 +86,10 @@ export function LocalHome() {
         if (!controller.signal.aborted) setData(null);
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, hosted]);
 
   useEffect(() => {
+    if (hosted) return;
     const controller = new AbortController();
     const signal = controller.signal;
     read<UploadLimits>("/api/status", signal)
@@ -93,14 +99,16 @@ export function LocalHome() {
         if (!signal.aborted) setComposer(null);
       });
     return () => controller.abort();
-  }, [composerAttempt]);
+  }, [composerAttempt, hosted]);
 
   return (
     <div className="creator-home">
       <section className="home-composer">
         <h1>What do you want to clip today?</h1>
-        <p>Paste a link or drop in videos. You get captioned shorts back.</p>
-        {composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {
+        <p>{hosted ? "Upload an MP4 to make captioned shorts." : "Paste a link or drop in videos. You get captioned shorts back."}</p>
+        {hosted ? <HostedComposer data={cloud} scope="home" onQueued={(job) => {
+          location.assign(`/videos/?job=${encodeURIComponent(job.id)}`);
+        }} /> : composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {
           // A submission filed under a creator opens that creator's Clips, which is now a Next.js page.
           if (creator) router.push(creatorHref(creator));
           else router.push("/videos/");
@@ -111,8 +119,18 @@ export function LocalHome() {
           </div>
         ) : <p role="status">Loading clip composer…</p>}
       </section>
-      {data === undefined && <p role="status">Loading Home…</p>}
-      {data === null && (
+      {hosted && (
+        <section className="home-card space-y-3" aria-labelledby="recent-clip-jobs">
+          <div className="card-head"><h2 id="recent-clip-jobs">Recent jobs</h2><a className="back-link" href="/videos/">View all videos</a></div>
+          {cloud.library?.rows.length ? <ul className="saved-videos-grid">{cloud.library.rows.slice(0, 3).map((row) => (
+            <li key={row.id}><VideoCard job={dashboardJob(row, row.filename)} hosted /></li>
+          ))}</ul> : cloud.library ? <p>Your videos will appear here after you make clips.</p>
+            : !cloud.user ? <p>Sign in to see your videos.</p>
+            : !cloud.libraryError && <p role="status">Loading recent jobs…</p>}
+        </section>
+      )}
+      {!hosted && data === undefined && <p role="status">Loading Home…</p>}
+      {!hosted && data === null && (
         <section className="home-card">
           <p role="alert">Couldn’t load your activity and AI usage.</p>
           <div className="mt-3 flex flex-wrap gap-2">
