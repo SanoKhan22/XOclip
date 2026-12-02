@@ -251,11 +251,12 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
     - [x] Apply the migration and verify in hosted staging before expanding invites. [Run evidence](PROGRESS.md#hosted-staging)
   - [ ] Gate hosted live clipping on a separate 600-second daily allowance per verified account. Persist the reservation, stop ingestion at the funded deadline, and verify that reconnects, simultaneous sessions and worker restarts cannot extend it. Local Studio has a separate Live workflow.
   - [x] Verify configured limits against staging with a synthetic workspace. [Pilot usage checks](HOSTED-STAGING.md#pilot-usage-limit)
-  - [ ] Set and verify a provider spending guard before expanding invites.
+  - [ ] Set and verify the owner-selected $25 monthly Modal workspace usage cap before expanding invites. Modal shows a $1 provider-set cap and requires a payment method to raise it. [Staging runbook](HOSTED-STAGING.md#pilot-usage-limit)
 - [ ] **2.2 Measure creator outcomes.** Review first-playable time, jobs that finish, clips downloaded or kept, missed moments, repeat submissions, and compute cost. Report sample size and group by source length. Use feedback to order improvements.
 - [ ] **2.3 Hosted account views.** Add Profile and Processing Usage to the hosted dashboard using the current Google session.
-  - [ ] Verify that separate accounts see only their own verified email and processing balance in the API and browser.
-  - [ ] Verify the deployed Profile and Usage pages, and review both with the signed-in owner.
+  - [x] Verify that separate accounts see only their own verified email and processing balance in the API and browser.
+  - [x] Verify the deployed Profile and Usage pages and anonymous API denial.
+  - [ ] Review both pages with the signed-in owner.
 - [ ] **3.1 Paid credits.** Add an append-only ledger, an auditable quota or reservation, payment event deduplication, and refunds. Test replay, concurrent submissions, failed jobs, and reconciliation in test mode before live billing.
 - [ ] **3.2 Expand creator workflows.** Choose the next editor, live clipping, brand, publishing, or team capability based on observed demand. Give each feature its own task, flag if needed, release check, and rollback.
 - [ ] **3.3 Grow capacity and integrations.** Load-test approved concurrency in staging and measure the actual bottleneck. Use versioned API contracts for future Flutter, API, and MCP clients. Recheck cost and recovery before widening access.
