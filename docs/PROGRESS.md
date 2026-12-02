@@ -5,7 +5,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
-**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. On 8769, Google auth, Home MP4 submission, All Videos, Profile and Usage use the hosted account. Creators and other unfinished workflows still use Studio during cutover. An invited account verified library and clip playback on 8769. The broader pilot smoke test remains open. Historical checks below describe their original environments.
+**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. On 8769, Google auth, Home MP4 submission, All Videos, Profile and Usage use the hosted account. Creator profiles and recorded defaults use the hosted API. Remaining workflows are tracked in the cloud frontend audit. An invited account verified library and clip playback on 8769. The broader pilot smoke test remains open. Historical checks below describe their original environments.
 
 ## Up next
 
@@ -13,11 +13,13 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
-- [ ] Start the [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout) with workspace-owned profiles and recorded clip defaults.
+- [ ] Release and verify recorded upload attribution in the [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout).
 - [ ] Build and verify the one-time import before retiring Studio and its proxy.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Added recorded-upload attribution to the shared dashboard and snapshotted the effective clip settings at admission so retries and later profile edits preserve the original job settings. The disposable worker test passed after verifying the nested options passed to the engine. Migration 0015, hosted release, and invited-account smoke testing remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Connected the 8769 Creators page and Setup to the hosted API. The mobile drawer test timed out initially, so the Creators landing page now also offers New creator. All 24 desktop and mobile fixtures passed on the rebuilt export. Verified 200 for the Creators page, 401 for anonymous reads and 403 for off-origin PATCH. Signed-in pilot verification and upload attribution remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 

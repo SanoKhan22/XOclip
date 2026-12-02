@@ -91,7 +91,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
             event("source.staged", size_bytes=claim.size)
             phase = "render"
             state = {"id": str(job_id), "dir": str(directory), "kind": "video", "creator": None,
-                     "title": claim.filename, "uploader": "", "options": dict(recorded.DEFAULTS),
+                     "title": claim.filename, "uploader": "", "options": {**recorded.DEFAULTS, **claim.clip_options},
                      "source": {"type": "file", "path": str(source), "name": claim.filename}}
             (engine or recorded.run)(state, update=update, checkpoint=checkpoint,
                                      log=lambda _message: None, clip_ready=lambda job, _clip: checkpoint(job))

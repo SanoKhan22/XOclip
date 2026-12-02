@@ -55,7 +55,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
-  hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void) => Promise<LocalJob> };
+  hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void, creator: string, options: ClipOptions) => Promise<LocalJob> };
   blocked?: boolean;
 }) {
   const [url, setUrl] = useState("");
@@ -232,7 +232,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
         updateFile(file, { progress: 0, error: undefined });
         try {
           const progress = (value: number) => updateFile(file, { progress: value });
-          const job = hostedUpload ? await hostedUpload.submit(file, progress)
+          const job = hostedUpload ? await hostedUpload.submit(file, progress, who, options)
             : await uploadLocalFile(file, who, limits.upload_part_mb, options, progress);
           if (mounted.current) onQueued?.(job);
           setFiles((items) => items.filter((item) => item.file !== file));
@@ -316,17 +316,17 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
         <Button type="button" variant="quiet" className="px-2" disabled={sending || blocked} onClick={() => picker.current?.click()}>
           <Upload size={15} aria-hidden="true" /> Upload video
         </Button>
-        {!hostedUpload && <><CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
+        <CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
         <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
           disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
-        </Button></>}
+        </Button>
         <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>
         <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !files.length)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>
-      {optionsOpened && <LocalClipOptions key={creator || "none"} visible={optionsOpen} busy={sending} styles={limits.styles}
+      {optionsOpened && <LocalClipOptions hosted={Boolean(hostedUpload)} key={creator || "none"} visible={optionsOpen} busy={sending} styles={limits.styles}
         layouts={limits.layouts} captions={captions} setCaptions={setCaptionOverride} defaults={defaults} />}
       {feedback && <p className="mt-2 text-sm" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>

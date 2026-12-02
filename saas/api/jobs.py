@@ -7,12 +7,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, Field, field_validator
 
-from saas.data import artifacts, jobs, ops, remakes, workspaces
+from saas.data import artifacts, creators, jobs, ops, remakes, workspaces
 from saas.events import emit
 
 from .auth import has_job_quota_exemption
+from .creators import ClipDefaults
 from .dependencies import Database, UserId
 from .uploads import Storage, upload_store
 
@@ -23,11 +24,15 @@ RECENT_JOBS_LIMIT = 10
 
 class NewJob(BaseModel):
     source_id: UUID
+    creator_id: UUID | None = None
+    options: dict[str, bool | str | int] = Field(default_factory=dict)
 
 
 class Job(BaseModel):
     id: UUID
     source_id: UUID
+    creator_id: UUID | None = None
+    clip_options: dict[str, bool | str | int] = Field(default_factory=dict)
     filename: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"]
     stage: str
@@ -111,8 +116,8 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
     jobs.lock_admission(conn, workspace_id)
     existing = jobs.by_key(conn, workspace_id, idempotency_key)
     if existing is not None:
-        if existing["source_id"] != body.source_id:
-            raise HTTPException(409, "This idempotency key belongs to a different source.")
+        if (existing["source_id"], existing["creator_id"], existing["clip_overrides"]) != (body.source_id, body.creator_id, body.options):
+            raise HTTPException(409, "This idempotency key belongs to a different job submission.")
         return _view(existing)
     settings = request.app.state.settings
     if settings.operator_emails is not None and ops.admission(conn, lock=True)["paused"]:
@@ -142,7 +147,18 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
         if jobs.active_count(conn, workspace_id) >= settings.max_active_jobs_per_workspace:
             raise HTTPException(429, "This workspace already has the maximum number of active jobs.")
 
-    job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key, source_seconds)
+    defaults = {}
+    if body.creator_id is not None:
+        creator = creators.get(conn, workspace_id, body.creator_id)
+        if creator is None:
+            raise HTTPException(404, "Creator not found.")
+        defaults = creator["defaults"]
+    try:
+        effective = ClipDefaults.model_validate(defaults | body.options).model_dump() if defaults or body.options else {}
+    except ValidationError:
+        raise HTTPException(422, "Invalid clip options.") from None
+    job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key, source_seconds,
+                      creator_id=body.creator_id, clip_options=effective, overrides=body.options)
     dispatch = request.app.state.job_dispatch
     background.add_task(emit, "job.admitted", job_id=job["id"], attempt_id=job["attempt_id"], component="api",
                         source_seconds=source_seconds)
@@ -153,11 +169,11 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
 
 
 @router.get("", response_model=list[RecentJob])
-def recent(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database, before: UUID | None = None):
+def recent(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database, before: UUID | None = None, creator_id: UUID | None = None):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     response.headers["Cache-Control"] = "no-store"
-    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT, before=before)
+    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT, before=before, creator_id=creator_id)
     for row in rows:
         key = row.pop("thumbnail_key")
         if key:

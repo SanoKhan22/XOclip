@@ -9,6 +9,8 @@ import { LinkComposer } from "@/features/projects/local-library";
 import type { UploadLimits } from "@/features/projects/local-upload";
 import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
+import { dashboardJob } from "@/features/staging/hosted-library";
+import { request, type RecentJob } from "@/features/staging/staging-client";
 import { CreatorLive } from "./local-creator-live";
 import { CreatorActivity, CreatorSetup } from "./local-creator-setup";
 import { CreatorAvatar, creatorStatus, useLocalCreators } from "./local-creators";
@@ -159,9 +161,8 @@ export function LocalCreatorWorkspace() {
             aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
         })}
       </nav>
-      {hosted && section !== "setup" ? (
-        <p className="settings-note">{section === "clips" ? "Creator clips will appear here after uploads support creator profiles."
-          : section === "live" ? "Live recording is not connected for cloud creators yet."
+      {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} /> : hosted && section !== "setup" ? (
+        <p className="settings-note">{section === "live" ? "Live recording is not connected for cloud creators yet."
           : "Creator activity will appear here when cloud jobs are linked."}</p>
       ) : section === "clips" ? (
         <CreatorClips videos={mine} loading={videos === undefined} failures={videos === null} limits={limits}
@@ -181,6 +182,34 @@ export function LocalCreatorWorkspace() {
       )}
     </section>
   );
+}
+
+function HostedCreatorClips({ creatorId }: { creatorId: string }) {
+  const { endpoint, token } = useLocalCreators();
+  const [rows, setRows] = useState<RecentJob[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!endpoint || !token) return;
+    const controller = new AbortController();
+    request<RecentJob[]>(`${endpoint}/jobs?creator_id=${encodeURIComponent(creatorId)}`, token,
+      { signal: controller.signal }).then(result => {
+        if (!controller.signal.aborted) setRows(result);
+      }).catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [endpoint, token, creatorId, attempt]);
+
+  if (failed) return <p role="alert">Could not load creator projects. <Button type="button" onClick={() => {
+    setFailed(false);
+    setAttempt(value => value + 1);
+  }}>Try again</Button></p>;
+  if (!rows) return <p role="status">Loading creator projects…</p>;
+  if (!rows.length) return <p className="settings-note">Choose this creator when uploading a video to see the project here.</p>;
+  return <div className="saved-videos-grid">{rows.map(row =>
+    <VideoCard key={row.id} hosted job={dashboardJob(row, row.filename)} />
+  )}</div>;
 }
 
 function CreatorClips({ creator, videos, loading, failures, limits, preferences, update, panel, setPanel, retry }: {

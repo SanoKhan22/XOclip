@@ -193,9 +193,17 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   });
   const queued = { ...job, status: "queued", stage: "Queued", progress: 0 };
   const other = { ...job, id: "other-job", filename: "Other video.mp4", status: "failed" };
+  const creatorId = "fixture-creator";
+  await page.route("**/v1/workspaces/pilot-space/creators", (route) => route.fulfill({
+    json: [{ id: creatorId, name: "Fixture creator", defaults: { style: "clean", max_clips: 4 } }],
+  }));
+  await page.route(`**${jobs}?creator_id=${creatorId}`, (route) => route.fulfill({ json: [job] }));
   let submissions = 0;
   await page.route(`**${jobs}`, (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: submissions ? [job, other] : [other] });
+    expect(route.request().postDataJSON()).toMatchObject({
+      source_id: "source", creator_id: creatorId, options: { style: "clean", max_clips: 5 },
+    });
     submissions += 1;
     used = 480;
     return route.fulfill({ json: queued });
@@ -210,6 +218,10 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   }));
   await page.goto("/");
   await expect(page.getByText("20 min remaining today")).toBeVisible();
+  await page.getByRole("button", { name: "File under creator" }).click();
+  await page.getByRole("radio", { name: "Fixture creator" }).click();
+  await page.getByRole("button", { name: "Options" }).click();
+  await page.getByRole("button", { name: "More: How many" }).click();
   await page.getByLabel("Video files").setInputFiles({
     name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
   });
@@ -243,6 +255,9 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("12 min remaining today")).toBeVisible();
+  await page.goto(`/creators/?id=${creatorId}`);
+  await page.getByRole("link", { name: /pilot\.mp4/ }).click();
+  await expect(page).toHaveURL(/job=pilot-job$/);
 });
 
 test("All videos loads older history without creating a job", async ({ page }) => {

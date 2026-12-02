@@ -295,10 +295,15 @@ def main():
         workspace = client.post("/v1/workspaces/personal").json()["id"]
         other_workspace = client.post("/v1/workspaces/personal", headers=other_headers).json()["id"]
         source_id = transaction(seed_upload, workspace, first, 9)
+        creator_url = f"/v1/workspaces/{workspace}/creators"
+        profile = client.post(creator_url, json={"name": "Fixture", "defaults": {"style": "clean", "max_clips": 4}}).json()
         admitted = client.post(f"/v1/workspaces/{workspace}/jobs", headers={"Idempotency-Key": str(uuid4())},
-                               json={"source_id": str(source_id)})
+                               json={"source_id": str(source_id), "creator_id": profile["id"], "options": {"max_clips": 2}})
         assert admitted.status_code == 202, admitted.text
         job = admitted.json()
+        assert job["creator_id"] == profile["id"]
+        assert job["clip_options"]["style"] == "clean" and job["clip_options"]["max_clips"] == 2
+        assert client.get(f"/v1/workspaces/{workspace}/jobs", params={"creator_id": profile["id"]}).json()[0]["id"] == job["id"]
         with workspaces.open_database(settings.database_url) as conn:
             job["attempt_id"] = conn.execute("SELECT id FROM xoclip.job_attempts WHERE job_id = %s",
                                              (job["id"],)).fetchone()["id"]
@@ -310,7 +315,12 @@ def main():
         assert client.get(prefix).json() == []
         assert client.get(prefix + "/clip01/links").status_code == 404
 
-        result = run_attempt(settings.database_url, storage, job["id"], job["attempt_id"], engine=engine)
+        def creator_engine(state, **callbacks):
+            assert state["options"]["style"] == "clean" and state["options"]["max_clips"] == 2, state
+            return engine(state, **callbacks)
+
+        assert client.get(f"/v1/workspaces/{workspace}/jobs", params={"creator_id": str(uuid4())}).json() == []
+        result = run_attempt(settings.database_url, storage, job["id"], job["attempt_id"], engine=creator_engine)
         assert result["status"] == "done" and result["clips_rendered"] == 2, result
         assert run_attempt(settings.database_url, storage, job["id"], job["attempt_id"], engine=engine)["status"] == "skipped"
         assert storage.puts == 4 and len(storage.objects) == 4

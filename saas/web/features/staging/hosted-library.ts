@@ -10,7 +10,7 @@ const pageSize = 10;
 
 export function dashboardJob(job: Job, filename?: string): LocalJob {
   return {
-    id: job.id, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
+    id: job.id, creator: job.creator_id ?? undefined, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
     coverUrl: job.thumbnail_url ?? undefined, clipCount: job.clip_count, duration: job.source_seconds ?? undefined,
     stage: job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
   };

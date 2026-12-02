@@ -123,7 +123,7 @@ Collections allow 100 groups per member and 1,000 items per group. Names are tri
 
 ### Hosted creator profiles
 
-A creator belongs to one workspace. Members can list and read profiles, and workspace owners can create and edit them through `/v1/workspaces/{workspace_id}/creators`. Display names may repeat. The profile stores recorded clip defaults for captions, style, layout, minimum and maximum length, and maximum clip count. A partial update preserves omitted defaults and validates the resulting range. Existing Studio data stays in place until the one-time import.
+A creator belongs to one workspace. Members can list and read profiles, and workspace owners can create and edit them through `/v1/workspaces/{workspace_id}/creators`. Display names may repeat. The profile stores recorded clip defaults for captions, style, layout, minimum and maximum length, and maximum clip count. A partial update preserves omitted defaults and validates the resulting range. Existing Studio data stays in place until the one-time import. Home and All Videos allow optional creator attribution on MP4 submissions. FastAPI saves the workspace-bound creator and effective recorded options when admitting the job. Per-upload options take precedence over the saved defaults. Later profile edits affect future submissions. The worker renders from the stored options, and Creator Clips opens the existing All Videos project view. Unassigned projects remain available in All Videos.
 
 ### Delete a video
 

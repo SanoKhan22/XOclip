@@ -60,7 +60,7 @@ export type LocalCreator = {
   plan?: string;
 };
 
-type CreatorContext = { hosted?: boolean; signedOut?: boolean; saveDefaults?: (id: string, defaults: object) => Promise<LocalCreator>; creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };
+type CreatorContext = { endpoint?: string; token?: string; hosted?: boolean; signedOut?: boolean; saveDefaults?: (id: string, defaults: object) => Promise<LocalCreator>; creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };
 const LocalCreatorContext = createContext<CreatorContext>({ failed: false, reload: () => {}, openNew: () => {} });
 export const useLocalCreators = () => useContext(LocalCreatorContext);
 
@@ -80,10 +80,10 @@ export function creatorStatus(creator: LocalCreator) {
   return creator.auto_watch ? "Offline · records when live" : "Offline";
 }
 
-export function LocalCreatorsProvider({ children, hosted = false }: { children: ReactNode; hosted?: boolean }) {
-  const account = useHostedSession(hosted, "/creators/");
+export function LocalCreatorsProvider({ children, hosted = false, connection }: { children: ReactNode; hosted?: boolean; connection?: { endpoint: string; token: string } }) {
+  const account = useHostedSession(hosted && !connection, "/creators/");
   const workspace = useHostedLibrary(account.token, account.user, false);
-  const cloud = { ...account, ...workspace, libraryError: workspace.error };
+  const cloud = { ...account, ...workspace, ...connection, libraryError: workspace.error };
   const scope = hosted ? cloud.endpoint : "local";
   const [loadedScope, setLoadedScope] = useState("");
   const [creators, setCreators] = useState<LocalCreator[]>();
@@ -136,7 +136,7 @@ export function LocalCreatorsProvider({ children, hosted = false }: { children: 
 
   return (
     <LocalCreatorContext.Provider value={{ creators: scope && loadedScope === scope ? creators : undefined, failed: failed || Boolean(cloud.libraryError),
-      hosted, signedOut: hosted && cloud.ready && !cloud.token, saveDefaults: hosted && scope ? saveDefaults : undefined,
+      hosted, endpoint: hosted ? scope : undefined, token: hosted ? cloud.token : undefined, signedOut: hosted && cloud.ready && !cloud.token, saveDefaults: hosted && scope ? saveDefaults : undefined,
       reload: () => { if (cloud.libraryError) cloud.retry(); setAttempt(value => value + 1); },
       openNew: () => { if (!hosted || scope) setOpened(true); } }}>
       {children}

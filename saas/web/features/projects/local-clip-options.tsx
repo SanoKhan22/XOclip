@@ -54,9 +54,9 @@ function Stepper({ name, label, initial, min, max, step, unit }: {
 
 // The composer opens on the creator's saved clip settings when it is filed under one, and on the built-in
 // defaults otherwise. Changing anything here only affects this batch: the creator's saved settings stay as they are.
-export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults }: {
+export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults, hosted }: {
   visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
-  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions;
+  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions; hosted?: boolean;
 }) {
   const [style, setStyle] = useState(defaults?.style ?? "bounce");
   const [layout, setLayout] = useState(defaults?.layout ?? "blur");
@@ -97,7 +97,7 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
             </button>
           ))}
         </div>
-        <div hidden={layout !== "gameplay"} className="composer-option-fields mt-3">
+        {!hosted && <div hidden={layout !== "gameplay"} className="composer-option-fields mt-3">
           <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
             <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
           </select></label>
@@ -111,9 +111,9 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
           <label hidden={mode !== "split"}>Facecam / gameplay<select name="facecam_ratio" defaultValue={String(defaults?.facecam_ratio ?? 30)}>
             <option value="30">30% / 70%</option><option value="50">50% / 50%</option><option value="70">70% / 30%</option>
           </select></label>
-        </div>
+        </div>}
       </div>
-      <div>
+      {!hosted && <><div>
         <h3>Video quality</h3>
         <input type="hidden" name="quality" value={quality} />
         <div className="composer-choices" role="group" aria-label="Video quality">
@@ -127,7 +127,7 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
           <label>From<input type="number" name="range_from" min="0" step="any" placeholder="start" aria-label="From minute" /></label>
           <label>To<input type="number" name="range_to" min="0" step="any" placeholder="end" aria-label="Up to minute" /></label>
         </div>
-      </div>
+      </div></>}
     </fieldset>
   );
 }

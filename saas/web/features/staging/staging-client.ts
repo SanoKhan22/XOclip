@@ -5,7 +5,7 @@ export type ProcessingUsage = {
   remaining_seconds: number | null;
   resets_at: string;
 };
-export type Job = { filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
+export type Job = { creator_id?: string | null; filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
 export type RecentJob = Job & { filename: string };
 export type Clip = { id: string; title: string; start: number; end: number;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
@@ -51,7 +51,7 @@ export async function sendParts(
 
 const uploads = new WeakMap<File, { endpoint: string; id: string; key: string }>();
 
-export async function uploadHostedFile(endpoint: string, token: string, file: File, onProgress: (percent: number) => void) {
+export async function uploadHostedFile(endpoint: string, token: string, file: File, onProgress: (percent: number) => void, creator = "", options: object = {}) {
   const saved = uploads.get(file);
   const draft = saved?.endpoint === endpoint ? saved : { endpoint, id: "", key: crypto.randomUUID() };
   uploads.set(file, draft);
@@ -73,7 +73,7 @@ export async function uploadHostedFile(endpoint: string, token: string, file: Fi
     await request<Upload>(`${path}/finalize`, token, { method: "POST" });
   }
   const job = await request<Job>(`${endpoint}/jobs`, token, {
-    method: "POST", headers: { "Idempotency-Key": draft.key }, body: JSON.stringify({ source_id: upload.id }),
+    method: "POST", headers: { "Idempotency-Key": draft.key }, body: JSON.stringify({ source_id: upload.id, ...(creator ? { creator_id: creator } : {}), options }),
   });
   uploads.delete(file);
   return job;

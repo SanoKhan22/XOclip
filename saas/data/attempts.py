@@ -26,6 +26,7 @@ class Claim:
     etag: str
     size: int
     filename: str
+    clip_options: dict
 
 
 def _lock_job(conn, job_id):
@@ -58,7 +59,7 @@ def claim(conn, job_id, attempt_id, *, lease_seconds):
         "UPDATE xoclip.jobs SET status = 'running', stage = 'Preparing source' WHERE id = %s", (job_id,),
     )
     return Claim(job_id, attempt_id, token, job["workspace_id"], source["object_key"],
-                 source["object_etag"], source["size_bytes"], source["filename"])
+                 source["object_etag"], source["size_bytes"], source["filename"], job["clip_options"])
 
 
 _LIVE = """WHERE id = %s AND job_id = %s AND lease_token = %s

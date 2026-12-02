@@ -1,5 +1,7 @@
 """Transactional records for hosted job admission and cancellation."""
 
+from psycopg.types.json import Jsonb
+
 
 def lock_admission(conn, workspace_id):
     # Serialize quota checks and new admissions within each workspace.
@@ -63,17 +65,17 @@ def processing_usage(conn, user_id):
     ).fetchone()
 
 
-def create(conn, workspace_id, source_id, user_id, idempotency_key, source_seconds=None):
+def create(conn, workspace_id, source_id, user_id, idempotency_key, source_seconds=None, *, creator_id=None, clip_options=None, overrides=None):
     return conn.execute(
         """WITH new_job AS (
-            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, source_seconds)
-            VALUES (%s, %s, %s, %s, %s) RETURNING *
+            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, source_seconds, creator_id, clip_options, clip_overrides)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
         ), first_attempt AS (
             INSERT INTO xoclip.job_attempts (job_id, attempt_no)
             SELECT id, 1 FROM new_job RETURNING id
         )
         SELECT new_job.*, first_attempt.id AS attempt_id FROM new_job CROSS JOIN first_attempt""",
-        (workspace_id, source_id, user_id, idempotency_key, source_seconds),
+        (workspace_id, source_id, user_id, idempotency_key, source_seconds, creator_id, Jsonb(clip_options or {}), Jsonb(overrides or {})),
     ).fetchone()
 
 
@@ -89,7 +91,7 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_delet
     return conn.execute(query, (workspace_id, job_id, user_id)).fetchone()
 
 
-def recent_for_member(conn, workspace_id, user_id, *, limit, before=None):
+def recent_for_member(conn, workspace_id, user_id, *, limit, before=None, creator_id=None):
     return conn.execute(
         """SELECT jobs.*, uploads.filename, uploads.source_seconds, published.clip_count, published.thumbnail_key
         FROM xoclip.jobs AS jobs
@@ -104,11 +106,12 @@ def recent_for_member(conn, workspace_id, user_id, *, limit, before=None):
           WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
         ) published ON true
         WHERE jobs.deleted_at IS NULL AND jobs.workspace_id = %s AND members.user_id = %s
+          AND (%s::uuid IS NULL OR jobs.creator_id = %s)
           AND (%s::uuid IS NULL OR (jobs.created_at, jobs.id) < (
               SELECT cursor.created_at, cursor.id FROM xoclip.jobs AS cursor
               WHERE cursor.workspace_id = jobs.workspace_id AND cursor.id = %s))
         ORDER BY jobs.created_at DESC, jobs.id DESC LIMIT %s""",
-        (workspace_id, user_id, before, before, limit),
+        (workspace_id, user_id, creator_id, creator_id, before, before, limit),
     ).fetchall()
 
 
