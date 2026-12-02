@@ -11,6 +11,11 @@ upcoming work in [docs/PROGRESS.md](docs/PROGRESS.md). Use [docs/EXECUTION.md](d
 verification, debugging, and handoffs between coding agents. When a decision changes, check the effect on
 creators, code, data, and cost. Update the PRD and record the dated reason in the progress log.
 
+For pilot work, start with the first unchecked task in the [pilot delivery plan](docs/EXECUTION.md#pilot-delivery-plan)
+and check [Up next](docs/PROGRESS.md#up-next) for the latest handoff. Use the [capacity runbook](docs/CAPACITY.md)
+for offline load tests and budgeted cloud verification. Prefer local fixtures and disposable PostgreSQL for
+routine tests. Verify the workspace budget before enabling scheduled recovery or running cloud load tests.
+
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
 
@@ -19,8 +24,9 @@ and describe any effect on deployment, upgrades, or rollback.
 Keep browser API requests relative to the dashboard origin, with the upstream configured in the proxy.
 Deploy this same Next.js app when `xoclip.com` is ready. Keep the Google return route inside the dashboard.
 
-The browser uses Supabase Auth for Google and verified email sign-in and sends its access token to
-`saas/api/`. FastAPI checks workspace membership and entitlement, persists records in Supabase Postgres,
+The hosted pilot uses Supabase Auth for Google sign-in. Verified email sign-in and recovery are planned.
+The browser sends its access token to `saas/api/`. FastAPI checks workspace membership and entitlement,
+persists records in Supabase Postgres,
 dispatches processing to Modal, and issues scoped URLs for direct transfers to private Cloudflare R2.
 New dashboard workflows must use this contract. Remove the Studio proxy, local-mode switches, and links to
 port 8768 as their cloud replacements pass verification. Treat the old Studio app and `web/` as temporary
