@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { Clock, Film, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HostedSignIn } from "@/features/staging/hosted-dashboard";
 import { processingTime, useHostedSession, useProcessingUsage } from "@/features/staging/hosted-session";
 import { AiUsage, UsageTile, type Usage } from "./ai-usage";
 
@@ -44,7 +43,6 @@ export function DashboardUsage({ hosted = false }: { hosted?: boolean }) {
           <p className="sub">{hosted ? "Your recorded video allowance." : "What your AI service has done for you."}</p></div>
         {!hosted && <a className="back-link" href={studio}>Open full library</a>}
       </div>
-      {hosted && !account.user && <HostedSignIn account={account} />}
       {hosted && account.user && (
         <section className="home-card space-y-4">
           {balance.usage ? (

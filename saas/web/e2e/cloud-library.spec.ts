@@ -1,0 +1,109 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+
+const project = "https://xoclip-library-fixture.supabase.co";
+const clipPath = "/sample/xoclip-demo-clean.mp4";
+const job = { id: "owner-job", filename: "Owner video.mp4", status: "done", stage: "Ready", progress: 1 };
+
+test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cloud library.");
+
+test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
+  let account = "owner";
+  const studioRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.port === "8768" || /^\/(api|media)\//.test(url.pathname)) studioRequests.push(url.pathname);
+  });
+  const session = () => ({
+    access_token: account, refresh_token: account + "-refresh", token_type: "bearer", expires_in: 3600,
+    user: { id: account, email: account + "@example.test" },
+  });
+
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route(project + "/auth/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === "OPTIONS") {
+      return route.fulfill({ status: 204, headers: {
+        "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers": route.request().headers()["access-control-request-headers"] ?? "*",
+      } });
+    }
+    if (url.pathname.endsWith("/authorize")) {
+      expect(url.searchParams.get("provider")).toBe("google");
+      expect(url.searchParams.get("code_challenge_method")).toBe("s256");
+      const redirect = new URL(url.searchParams.get("redirect_to")!);
+      expect(redirect.origin).toBe(new URL(page.url()).origin);
+      redirect.searchParams.set("code", "fixture-code");
+      return route.fulfill({ status: 302, headers: { location: redirect.href } });
+    }
+    if (url.searchParams.get("grant_type") === "pkce") {
+      expect(route.request().postDataJSON().code_verifier).toBeTruthy();
+      return route.fulfill({ json: session(), headers: { "access-control-allow-origin": "*" } });
+    }
+    expect(url.pathname.endsWith("/logout")).toBe(true);
+    return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+  });
+
+  await page.route((url) => url.pathname.startsWith("/v1/"), async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    expect(route.request().headers().authorization).toBe("Bearer " + account);
+    if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: account + "-space" } });
+    if (path === "/v1/me/processing-usage") return route.fulfill({ json: { used_seconds: 0 } });
+    const jobs = "/v1/workspaces/" + account + "-space/jobs";
+    if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
+    if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
+    if (path === jobs + "/owner-job/clips" && account === "owner") {
+      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: 5 }] });
+    }
+    if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
+      return route.fulfill({ json: {
+        preview_url: clipPath, download_url: clipPath + "?download=1",
+      } });
+    }
+    return route.fulfill({ status: 404, json: { detail: "Job not found" } });
+  });
+
+  const signIn = page.getByRole("banner").getByRole("button", { name: "Sign in with Google" });
+  await page.goto("/videos/");
+  await expect(page.getByRole("heading", { name: "All videos" })).toBeVisible();
+  await expect(page.getByText("No videos yet")).toHaveCount(0);
+  await signIn.click();
+  await expect(page).toHaveURL(/\/videos\/$/);
+  await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
+  const layout = page.getByRole("group", { name: "Video layout" });
+  await layout.getByRole("button", { name: "List view" }).click();
+  await expect(page.locator(".saved-videos-list")).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".saved-videos-list")).toBeVisible();
+  await layout.getByRole("button", { name: "Grid view" }).click();
+  await expect(page.locator(".saved-videos-grid")).toBeVisible();
+  await page.getByRole("button", { name: /Owner video/ }).click();
+  await page.getByRole("button", { name: "Open clip: Owner clip" }).click();
+  const dialog = page.getByRole("dialog", { name: "Owner clip" });
+  await expect(dialog).toBeVisible();
+  const video = dialog.locator("video");
+  await video.evaluate(async (element) => {
+    const player = element as HTMLVideoElement;
+    player.muted = true;
+    await player.play();
+  });
+  await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+  const downloaded = page.waitForEvent("download");
+  await dialog.getByRole("link", { name: "Download clip" }).click();
+  const clipDownload = await downloaded;
+  expect(await readFile(await clipDownload.path())).toEqual(await readFile("public" + clipPath));
+  await page.keyboard.press("Escape");
+  await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
+  await expect(signIn).toBeEnabled();
+  await expect(page.getByText("Owner video.mp4")).toHaveCount(0);
+
+  account = "empty";
+  await signIn.click();
+  await expect(page.getByText("No videos yet")).toBeVisible();
+  await page.goto("/videos/?job=owner-job&clip=clip-one");
+  await expect(page.getByRole("region", { name: "Clip job" }).getByRole("alert")).toHaveText("Job not found");
+  await expect(page.getByText("Owner clip")).toHaveCount(0);
+  expect(studioRequests).toEqual([]);
+});

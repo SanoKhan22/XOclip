@@ -30,7 +30,7 @@ export function HostedComposer({ data, scope, onQueued }: {
   scope: "home" | "videos";
   onQueued: (job: LocalJob) => void;
 }) {
-  if (!data.user) return <HostedSignIn account={data} />;
+  if (!data.user) return null;
   if (!data.library) return data.libraryError ? (
     <div role="alert">{data.libraryError} <Button onClick={data.retry}>Try again</Button></div>
   ) : <p role="status">Loading clip composer…</p>;

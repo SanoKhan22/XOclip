@@ -5,28 +5,34 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/local-creators";
-import { buttonClass } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { NotificationBell } from "@/features/shell/notifications";
 import { AccountMenu, type Account } from "@/features/shell/account-menu";
 import { Tour } from "@/features/shell/tour";
 import { StatusBanner } from "@/features/shell/status-banner";
+import { HostedSignIn } from "@/features/staging/hosted-dashboard";
+import { useHostedSession } from "@/features/staging/hosted-session";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (pathname === "/staging" || pathname.startsWith("/staging/")) return children;
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
   const route = pathname.replace(/\/$/, "");
-  const hosted = !local && process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1"
-    && ["", "/videos", "/settings/profile", "/usage"].includes(route);
-  const shell = <Shell local={local} hosted={hosted}>{children}</Shell>;
-  return local ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
+  const cloud = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
+  const hosted = cloud && (route === "/videos" || (!local && ["", "/settings/profile", "/usage"].includes(route)));
+  const shell = <Shell local={local} hosted={hosted} cloud={cloud}>{children}</Shell>;
+  return local && !hosted ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
 
-function Shell({ children, local, hosted }: { children: ReactNode; local: boolean; hosted: boolean }) {
+function Shell({ children, local, hosted, cloud }: {
+  children: ReactNode; local: boolean; hosted: boolean; cloud: boolean;
+}) {
   const pathname = usePathname();
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
   const videos = pathname.replace(/\/$/, "") === "/videos";
-  const BrandLink = hosted ? "a" : Link;
+  const BrandLink = hosted && !local ? "a" : Link;
+  const legacy = local && !hosted;
+  const account = useHostedSession(cloud, videos ? "/videos/" : settings ? "/settings/profile/" : pathname === "/usage/" ? "/usage/" : "/");
   // The unread count comes from /api/status, which the whole page already loads.
   const [unread, setUnread] = useState(0);
   const [user, setUser] = useState<Account>();
@@ -47,7 +53,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
     try { localStorage.setItem("mini", next ? "1" : ""); } catch { /* Keep going without the memory. */ }
   }
   useEffect(() => {
-    if (!local) return;
+    if (!legacy) return;
     const controller = new AbortController();
     fetch("/api/status", { cache: "no-store", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
@@ -60,13 +66,13 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
       })
       .catch(() => { /* No badge beats a broken header. */ });
     return () => controller.abort();
-  }, [local, pathname]);
+  }, [legacy, pathname]);
 
   return (
     <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
       <a className="skip-link" href="#main">Skip to content</a>
       {drawer && <button type="button" className="rail-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
-      <aside className={hosted ? "rail max-[860px]:static! max-[860px]:transform-none!"
+      <aside className={hosted && !local ? "rail max-[860px]:static! max-[860px]:transform-none!"
         : local ? `rail local-rail${drawer ? " open" : mini ? " mini" : ""}` : "rail"}
         onClick={(event) => {
           if (drawer && event.target instanceof Element && event.target.closest("a[href]")) setDrawer(false);
@@ -75,7 +81,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip
         </BrandLink>
-        {hosted ? (
+        {hosted && !local ? (
           <nav className="local-navigation flex-wrap" aria-label="Workspace">
             <a className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}><House size={16} aria-hidden="true" /> Home</a>
             <a className="rail-link" href="/videos/" aria-current={videos ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</a>
@@ -91,7 +97,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
             </nav>
-            <Suspense fallback={null}><CreatorNavigation /></Suspense>
+            {legacy && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
             <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
             <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
               onClick={() => collapse(!mini)}>
@@ -117,14 +123,17 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
             </button>
           )}
           <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
-          {local && <NotificationBell unread={unread} onCountChange={setUnread} />}
-          {local && <AccountMenu user={user} accounts={accounts} follow={meta.follow} onTour={() => setTour(true)} />}
+          {legacy && <NotificationBell unread={unread} onCountChange={setUnread} />}
+          {legacy && <AccountMenu user={user} accounts={accounts} follow={meta.follow} onTour={() => setTour(true)} />}
+          {cloud && (account.user ? (
+            <Button type="button" variant="secondary" onClick={() => void account.signOut()}>Sign out</Button>
+          ) : <HostedSignIn account={account} />)}
           {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}
         </header>
         <main className="content" id="main" tabIndex={-1}>
-          {local && (
+          {legacy && (
             <StatusBanner update={meta.update as never}
               unverifiedEmail={meta.verified === false ? user?.email : undefined}
               onDismissUpdate={() => setMeta((current) => ({ ...current, update: null }))}
@@ -143,10 +152,11 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
                 }
               }} />
           )}
-          {notice && <p className="vb-note" role="status">{notice}</p>}
+          {cloud && account.user && account.error && <p role="alert">{account.error}</p>}
+          {legacy && notice && <p className="vb-note" role="status">{notice}</p>}
           {children}
         </main>
-        {tour && <Tour onClose={() => {
+        {legacy && tour && <Tour onClose={() => {
           setTour(false);
           void fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tour_done: true }) }).catch(() => { /* It will be offered again next time. */ });

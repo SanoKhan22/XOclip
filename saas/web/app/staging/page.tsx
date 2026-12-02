@@ -4,8 +4,7 @@ import { HostedSignIn } from "@/features/staging/hosted-dashboard";
 import { useHostedSession } from "@/features/staging/hosted-session";
 
 export default function StagingPage() {
-  const hosted = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1"
-    && process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS !== "1";
+  const hosted = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
   const account = useHostedSession(hosted, "/");
 
   if (!hosted) return (

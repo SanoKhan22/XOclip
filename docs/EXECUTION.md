@@ -239,7 +239,9 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769, HTTPS staging and production use the same route tree and frontend components. Configure the API origin and the Supabase redirect origins for each deployment. Build and verify cloud behavior without any request to Studio.
 
 - [x] Inventory all 15 App Router routes and compare Studio and hosted requests, including direct links and browser-only controls. [Audit](CLOUD-FRONTEND-AUDIT.md)
-- [ ] Connect the 8769 preview to the cloud account session. Keep Google sign-in and add verified email sign-in and recovery. Verify callbacks, expired sessions, sign-out, pilot invites, and two-account isolation.
+- [x] Connect the 8769 dashboard shell and All Videos to the shared Supabase Google session and hosted FastAPI. Reuse the current Grid/List and Clip Dialog. Test callback exchange, reload, sign-out, an empty account, an account with clips, playback, download and cross-account denial with browser fixtures. Verify membership checks with the hosted API and isolated PostgreSQL tests.
+- [ ] Complete a real Google sign-in on 8769 with the invited pilot account. Open a saved hosted video, play and download a clip, and use the second invited account to confirm it cannot see the first account's job. The live redirect reached Google account selection. Account selection and private media checks require an invited Google session.
+- [ ] Add verified email sign-in and recovery. Verify callbacks, expired sessions, sign-out, pilot invites, and two-account isolation.
 - [ ] Cut Home, All Videos, Profile, Usage and the Clip Dialog over to their hosted reads and writes. The hosted MP4-to-clip path is already verified. Fill the missing library actions, editing and usage capabilities from the audit. Verify no local requests on either frontend origin.
 - [ ] Add workspace-scoped hosted creator storage, channels, settings and activity. Connect the existing creator picker, Clips and Setup controls. Verify saved fields round-trip and foreign workspaces cannot read or edit them.
 - [ ] Connect the existing recorded link composer to supported hosted sources. Verify authorization, duration accounting, idempotency and job results before enabling each platform.
@@ -247,6 +249,20 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [ ] Connect Settings, posting, notifications and operator tools. Replace device-specific settings with their supported cloud equivalents and review any change in behavior with the owner.
 - [ ] Build the one-time snapshot import. Provide a dry-run command with an explicit source snapshot, destination workspace and manifest. Require an explicit apply option before cloud writes. Import selected creators, settings, test videos and available clips through authorized cloud paths. Verify repeated imports, conflict reports, workspace isolation, counts and playback. Retain the source backup.
 - [ ] Remove the mode flags, Studio proxy and legacy links after replacements pass. Test Google and email accounts, upload, replay, clip actions, creator settings and monitoring on desktop and phone with port 8768 stopped in a controlled check. Keep rollback on a known-good cloud release. Retire the Studio service after owner approval and verified import.
+
+### 8769 Google and All Videos preview
+
+The 8769 preview enables both temporary build switches. The hosted switch selects the shared auth and All Videos. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.
+
+```bash
+NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 npm --prefix saas/web run build
+docker exec xoclip-creator-local nginx -t
+docker restart xoclip-creator-local
+XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 XOCLIP_TEST_CLOUD_LIBRARY=1 \
+  npm --prefix saas/web run test:e2e -- e2e/cloud-library.spec.ts
+```
+
+The loopback nginx route forwards only the required cloud API paths to the HTTPS pilot. A healthy `GET /staging/config` returns 200. An unsigned request to a protected `/v1/` route returns 401. For an account with clips, requests proceed through personal workspace lookup, jobs, clip metadata, then signed links. Inspect the first failing status and record the affected job ID. Leave session tokens, callback codes and signed links out of logs. Roll back the 8769 UI by rebuilding with only the Studio switch and restarting the preview container.
 
 ## Logging and debugging runbook
 

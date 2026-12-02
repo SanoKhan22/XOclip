@@ -5,17 +5,20 @@ steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
-**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. The port 8769 build still uses the Studio proxy. The new architecture is agreed and implementation is pending. Historical checks below describe their original environments.
+**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. The 8769 shell now uses shared Google auth and All Videos uses hosted jobs and clips. Home, Creators and other unfinished 8769 workflows still use Studio during cutover. Live verification with an invited Google account on 8769 is pending. Historical checks below describe their original environments.
 
 ## Up next
 
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
-- [ ] Connect the 8769 preview to hosted auth and APIs. Start with Google plus verified email and the existing recorded flow.
+- [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
 - [ ] Connect creator storage and Setup, recorded links, Live and the remaining Settings and operator controls.
 - [ ] Build and verify the one-time import before retiring Studio and its proxy.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — The 8769 shell now shares the Supabase Google session and callback with the HTTPS build. All Videos uses workspace-scoped hosted jobs, clips and R2 links in the existing layout and dialog. The 8769 combined export and the isolated hosted-only export built successfully. `npm run typecheck` and `nginx -t` passed. The 8769 fixture run passed 34 Chromium checks, including the cloud library, local Settings and notifications. The hosted-only export passed 16 Chromium checks. For fixture job `owner-job`, the owner received the clip and a byte-for-byte MP4 download. A second account had an empty library, received 404 for the same job ID, and obtained no media. The cloud library made zero Studio requests.
+- 2026-12-02 — Ran `tests/test_hosted_identity.py`, `tests/test_hosted_jobs.py` and `tests/test_hosted_artifacts.py` against isolated PostgreSQL with fixture providers. All passed, including denial of foreign job reads and clip-link issuance. Live 8769 returned 200 for All Videos and Supabase client configuration and 401 for unsigned or invalid-session API calls. Supabase now allows the exact numeric loopback callback alongside HTTPS. The live browser reached Google account selection. Completing Google sign-in and testing private cloud clips on 8769 require an invited account. The HTTPS deployment was left on its current release. [Preview runbook](EXECUTION.md#8769-google-and-all-videos-preview)
 
 - 2026-12-02 — Updated the architecture and audited all 15 App Router pages. Compared frontend request paths, FastAPI route registrations, and checked-in and running nginx rules. Read-only GETs of the 8769 Home and creator-list endpoint returned HTTP 200. Verified the documentation links and diff. This check covered the current dependency map. Signed-in cloud parity, live writes and the import remain pending. [Audit](CLOUD-FRONTEND-AUDIT.md)
 

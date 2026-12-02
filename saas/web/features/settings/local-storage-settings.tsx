@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { LocalConnectedApps } from "./local-connected-apps";
 import { LocalProfile, LocalSecurity, type LocalUser } from "./local-account-settings";
 import { LocalAiSettings } from "./local-ai-settings";
-import { HostedSignIn } from "@/features/staging/hosted-dashboard";
 import { useHostedProfile } from "@/features/staging/hosted-profile";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { request } from "./local-settings-request";
@@ -66,7 +65,6 @@ export function LocalSettings({ section = "storage", hosted = false }: {
   return (
     <section className="settings-page">
       <h1>Settings</h1>
-      {hosted && !account.user && <div className="settings-panel"><HostedSignIn account={account} /></div>}
       {hosted && account.user && account.error && <p role="alert">{account.error}</p>}
       {hosted && account.user && !profile.profile && !profile.error && <p role="status">Loading your profile…</p>}
       {hosted && account.user && profile.error && <div className="settings-panel">
