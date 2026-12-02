@@ -5,7 +5,7 @@ Keep the bucket private and the database URL in the scoped Modal secrets.
 
 ## Deployment
 
-- Build the local static export with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm --prefix saas/web run build`. The latter flag remains for Studio workflows awaiting cloud cutover.
+- Export the public `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` into the build environment. Build from the repository root with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS=1 npm --prefix saas/web run build`. Cloud browser fixtures build without the two Supabase values so they can supply a simulated auth provider through `/staging/config`. The Studio flag remains for workflows awaiting cloud cutover.
 - Set `XOCLIP_HOSTED_DB_CA_FILE` to the Supabase database CA and `XOCLIP_REVISION` to the verified source revision. Run `modal deploy --name xoclip-cloud-api --strategy rolling -m saas.workers.modal_api`. The API schedules work after admission commits. The deployed recovery function can redispatch queued work or recover expired leases.
 - In the [8769 nginx config](../deploy/nginx-local-creator.conf), set the cloud route's `proxy_pass` to the deployed API origin. Run `docker exec xoclip-creator-local nginx -t` before reloading. The dashboard build uses relative API paths.
 - Keep `http://127.0.0.1:8769/staging/` in Supabase's auth redirect allowlist and `http://127.0.0.1:8769` in the private R2 bucket's upload CORS rule. The current Google and R2 configuration works with the local browser origin.

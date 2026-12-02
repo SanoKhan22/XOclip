@@ -273,3 +273,38 @@ test("All videos loads older history without creating a job", async ({ page }) =
   await page.getByRole("button", { name: /Older video/ }).click();
   await expect(page.getByRole("region", { name: "Clip job" })).toBeFocused();
 });
+
+test("a direct project refresh loads clips without requesting recent videos", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  let recentReads = 0;
+  let releaseRecent!: () => void;
+  const recentResponse = new Promise<void>(resolve => { releaseRecent = resolve; });
+  await page.route(`**${jobs}`, async (route) => {
+    recentReads += 1;
+    await recentResponse;
+    await route.fulfill({ json: [job] });
+  });
+  await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: job }));
+  await page.route(`**${jobs}/pilot-job/clips`, (route) => route.fulfill({
+    json: [{ id: "clip01", title: "Pilot clip", start: 0, end: 5 }],
+  }));
+  try {
+    await page.goto("/videos/?job=pilot-job");
+    await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible({ timeout: 5000 });
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible({ timeout: 5000 });
+    expect(recentReads).toBe(0);
+  } finally {
+    releaseRecent();
+  }
+});

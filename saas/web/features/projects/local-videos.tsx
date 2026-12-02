@@ -57,11 +57,16 @@ function visibleVideos(jobs: LocalJob[], { filters, sort }: Preferences, now: nu
 }
 
 export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
-  const cloud = useHostedDashboard(hosted, "/videos/");
   const [selectedJob, setSelectedJob] = useState<string | null>(null);
+  const [loadRecent, setLoadRecent] = useState(false);
+  const cloud = useHostedDashboard(hosted, "/videos/", loadRecent);
   useEffect(() => {
     if (!hosted) return;
-    const readSelection = () => setSelectedJob(new URLSearchParams(location.search).get("job"));
+    const readSelection = () => {
+      const job = new URLSearchParams(location.search).get("job");
+      setSelectedJob(job);
+      if (!job) setLoadRecent(true);
+    };
     readSelection();
     window.addEventListener("popstate", readSelection);
     return () => window.removeEventListener("popstate", readSelection);
@@ -292,8 +297,13 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   ] as const;
   const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator") : filterFields;
 
-  if (hosted && selectedJob && cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks}
-    endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
+  if (hosted && selectedJob && cloud.token) {
+    if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks}
+      endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
+    return cloud.libraryError ? <section aria-label="Clip job">
+      <p role="alert">{cloud.libraryError}</p><Button onClick={cloud.retry}>Try again</Button>
+    </section> : <p role="status">Loading video…</p>;
+  }
 
   return (
     <section className="video-library">
@@ -417,7 +427,9 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
           <button type="button" className="vchip clear" onClick={() => update({ ...preferences, filters: defaultFilters })}>Clear all</button>
         </div>
       )}
-      {!hosted && data === undefined && <p role="status">Loading videos…</p>}
+      {section === "videos" && ((!hosted && data === undefined)
+        || (hosted && (!cloud.ready || (cloud.token && !jobs && !cloud.libraryError)) && !cloud.error))
+        && <p role="status">Loading videos…</p>}
       {!hosted && data === null && <div className="empty">
         <p role="alert">Couldn’t load your videos.</p>
         <Button type="button" onClick={() => { setData(undefined); setAttempt(attempt + 1); }}>Try again</Button>

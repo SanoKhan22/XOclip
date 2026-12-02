@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { request, type Clip, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
-type Library = { user: string; id: string; exempt: boolean; rows: RecentJob[]; more: boolean };
+type Workspace = { user: string; id: string; exempt: boolean };
+type Library = Workspace & { rows: RecentJob[]; more: boolean };
 const pageSize = 10;
 
 export function dashboardJob(job: Job, filename?: string): LocalJob {
@@ -15,14 +16,15 @@ export function dashboardJob(job: Job, filename?: string): LocalJob {
   };
 }
 
-export function useHostedLibrary(token: string, user?: string) {
+export function useHostedLibrary(token: string, user?: string, loadRecent = true) {
+  const [workspace, setWorkspace] = useState<Workspace>();
   const [data, setData] = useState<Library>();
   const [failure, setFailure] = useState<{ user: string; message: string }>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const olderRequest = useRef<AbortController | null>(null);
   const library = token && data?.user === user ? data : undefined;
-  const endpoint = library ? `/v1/workspaces/${library.id}` : "";
+  const endpoint = token && workspace?.user === user && workspace ? `/v1/workspaces/${workspace.id}` : "";
 
   useEffect(() => {
     if (!token || !user) return;
@@ -31,21 +33,34 @@ export function useHostedLibrary(token: string, user?: string) {
     const account = user;
     async function load() {
       try {
-        const workspace = await request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token,
+        const result = await request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token,
           { ...init, method: "POST" });
-        const rows = await request<RecentJob[]>(`/v1/workspaces/${workspace.id}/jobs`, token, init);
         if (!controller.signal.aborted) {
-          setData({ user: account, id: workspace.id, exempt: workspace.job_quota_exempt === true, rows, more: rows.length === pageSize });
+          setWorkspace({ user: account, id: result.id, exempt: result.job_quota_exempt === true });
           setFailure(undefined);
-          setLoadingMore(false);
         }
       } catch (error) {
         if (!controller.signal.aborted) setFailure({ user: account, message: (error as Error).message });
       }
     }
     void load();
-    return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
+    return () => controller.abort();
   }, [token, user, attempt]);
+
+  useEffect(() => {
+    if (!loadRecent || !endpoint || !token || !workspace) return;
+    const controller = new AbortController();
+    request<RecentJob[]>(`${endpoint}/jobs`, token, { signal: controller.signal }).then((rows) => {
+      if (!controller.signal.aborted) {
+        setData({ ...workspace, rows, more: rows.length === pageSize });
+        setFailure(undefined);
+        setLoadingMore(false);
+      }
+    }, (error: Error) => {
+      if (!controller.signal.aborted) setFailure({ user: workspace.user, message: error.message });
+    });
+    return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
+  }, [endpoint, token, workspace, loadRecent]);
 
   useEffect(() => {
     if (!endpoint || !token || !library) return;

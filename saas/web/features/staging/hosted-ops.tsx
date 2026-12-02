@@ -3,9 +3,9 @@
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { browserAuthConfig } from "./browser-auth-config";
 import { request } from "./staging-client";
 
-type AuthConfig = { url: string; publishable_key: string };
 type Admission = { paused: boolean };
 type Job = {
   id: string;
@@ -30,7 +30,7 @@ export function HostedOps() {
   useEffect(() => {
     const controller = new AbortController();
     let unsubscribe: (() => void) | undefined;
-    request<AuthConfig>("/staging/config", "", { signal: controller.signal }).then((config) => {
+    browserAuthConfig(controller.signal).then((config) => {
       if (controller.signal.aborted) return;
       const auth = createClient(config.url, config.publishable_key, {
         auth: { flowType: "pkce", storage: window.sessionStorage },

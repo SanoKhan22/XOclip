@@ -9,10 +9,10 @@ import { uploadHostedFile } from "./staging-client";
 
 const limits = { max_upload_mb: 512, upload_part_mb: 16, max_batch: 1, styles: {}, layouts: {} };
 
-export function useHostedDashboard(enabled: boolean, returnPath: string) {
+export function useHostedDashboard(enabled: boolean, returnPath: string, loadRecent = true) {
   const account = useHostedSession(enabled, returnPath);
-  const library = useHostedLibrary(account.token, account.user);
-  const balance = useProcessingUsage(account.token, account.user);
+  const library = useHostedLibrary(account.token, account.user, loadRecent);
+  const balance = useProcessingUsage(loadRecent ? account.token : "", account.user);
   return { ...account, ...library, libraryError: library.error, error: account.error, balance };
 }
 

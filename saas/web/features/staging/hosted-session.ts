@@ -2,6 +2,7 @@
 
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
+import { browserAuthConfig } from "./browser-auth-config";
 import { request, type ProcessingUsage } from "./staging-client";
 
 const returnKey = "xoclip-hosted-home-return";
@@ -17,7 +18,7 @@ function useSupabaseSession(enabled: boolean) {
     if (!enabled) return;
     const controller = new AbortController();
     let unsubscribe: (() => void) | undefined;
-    request<{ url: string; publishable_key: string }>("/staging/config", "", { signal: controller.signal }).then((config) => {
+    browserAuthConfig(controller.signal).then((config) => {
       if (controller.signal.aborted) return;
       const auth = createClient(config.url, config.publishable_key, {
         auth: { flowType: "pkce", storage: window.sessionStorage },
