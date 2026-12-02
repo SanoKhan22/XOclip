@@ -228,7 +228,10 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
     .toHaveAttribute("href", "/pilot-download");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  const projectDocument = await page.evaluate(() => performance.timeOrigin);
   await page.getByRole("link", { name: "Back to All videos" }).click();
+  await expect(page).toHaveURL(/\/videos\/$/);
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(projectDocument);
   await page.getByRole("button", { name: /Other video\.mp4/ }).click();
   await expect(page).toHaveURL(/job=other-job$/);
   await page.goBack();

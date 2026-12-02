@@ -441,10 +441,17 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
     jobError={jobError} report={report} />;
 }
 
-export function CloudProjectLoading({ filename }: { filename?: string }) {
+function CloudProjectBack({ onBack }: { onBack: () => void }) {
+  return <Link className="back-link" href="/videos/" prefetch={false}
+    onNavigate={(event) => { event.preventDefault(); onBack(); }}>
+    <ArrowLeft size={16} aria-hidden="true" /> Back to All videos
+  </Link>;
+}
+
+export function CloudProjectLoading({ filename, onBack }: { filename?: string; onBack: () => void }) {
   const [view] = useClipView();
   return <>
-    <a className="back-link" href="/videos/"><ArrowLeft size={16} aria-hidden="true" /> Back to All videos</a>
+    <CloudProjectBack onBack={onBack} />
     <div className="source-summary">
       <div className="source-cover" aria-hidden="true" />
       <div>
@@ -463,7 +470,8 @@ export function CloudProjectLoading({ filename }: { filename?: string }) {
   </>;
 }
 
-export function CloudProject({ id, endpoint, token, filename, marks }: {
+export function CloudProject({ id, endpoint, token, filename, marks, onBack }: {
+  onBack: () => void;
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
@@ -496,7 +504,10 @@ export function CloudProject({ id, endpoint, token, filename, marks }: {
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
-      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} /> : <CloudProjectLoading filename={filename} />}
+      project ? <>
+        <CloudProjectBack onBack={onBack} />
+        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} />
+      </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
 }
 
@@ -508,7 +519,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
 }) {
   return (
     <>
-      {hostedMedia ? <a className="back-link" href="/videos/"><ArrowLeft size={16} /> Back to All videos</a> : localLink ? (
+      {hostedMedia ? null : localLink ? (
         <div className="flex flex-wrap justify-between gap-2">
           <Link className="back-link" href="/videos/"><ArrowLeft size={16} aria-hidden="true" /> Back to All videos</Link>
           <a className="back-link" href={localLink}>Open full dashboard</a>

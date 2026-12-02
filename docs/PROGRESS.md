@@ -5,11 +5,11 @@ steps, verification, debugging, and agent handoffs.
 
 ## Current phase
 
-**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. On 8769, Google auth, Home MP4 submission, All Videos, Profile and Usage use the hosted account. Creators and other unfinished workflows still use Studio during cutover. Live verification with an invited Google account on 8769 is pending. Historical checks below describe their original environments.
+**Cloud dashboard cutover.** Hosted Google sign-in, uploads, processing, playback, Profile and the recorded quota are working. On 8769, Google auth, Home MP4 submission, All Videos, Profile and Usage use the hosted account. Creators and other unfinished workflows still use Studio during cutover. An invited account verified library and clip playback on 8769. The broader pilot smoke test remains open. Historical checks below describe their original environments.
 
 ## Up next
 
-- [ ] Measure signed-in refresh and implement the [library loading and editor design](EXECUTION.md#library-loading-and-editor-design) on 8769 before expanding the editor.
+- [ ] Continue the [library loading and editor design](EXECUTION.md#library-loading-and-editor-design) on 8769. Warm signed-in timings and in-page library return are verified. Hard refresh, first request after API idle and broader caching remain open.
 - [ ] Review the proposed remake-second allowance and the [current API gap audit](CLOUD-FRONTEND-AUDIT.md#current-cloud-api-and-editor-audit) before changing quota rules.
 - [ ] Review the deployed Trim and Remake flow with an invited account on 8769.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
@@ -20,6 +20,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Measured the live signed-in dashboard on 8769. Library refresh showed the first title in 2.02–2.30 s. Opening a project from the list took 1.56 s, hard refresh showed the first clip title in 2.08–2.24 s, and clip preview produced a decoded frame in 1.43–2.18 s. These wall-clock samples include browser automation overhead. Hosted logs showed the old Back action went through workspace lookup and library loading again. Rebuilt 8769 so Back preserves the current document and reuses the loaded library. Three signed-in returns took 0.19–0.21 s after the change, compared with one earlier sample of 2.91 s. Both production exports built successfully, nginx configuration passed, and all 24 desktop and mobile fixtures passed against the isolated static export. The development run duplicated effect requests and timed out during account switching. The same cases passed on the static export. Hard refresh still makes authorized reads. [Loading checklist](EXECUTION.md#library-loading-and-editor-design)
 
 - 2026-12-02 — Deployed the combined project-detail read in Modal API v2 and rebuilt the dashboard on 8769. The project card load now uses one authenticated API request instead of two sequential reads. The existing Grid/List cards reserve space during loading. All 35 hosted checks passed against disposable PostgreSQL 17 and all 24 Chromium fixtures passed against 8769. The configured export also showed Grid and List placeholders with a 900 ms simulated response delay. Video cards appeared at 1.73–1.75 s and clip cards at 1.58–1.64 s in those simulated samples. During the rolling release the old container returned 404 until it drained. The new route then returned 401 through both the Modal API and 8769 without a session. The in-app browser showed the signed-out library, so real signed-in timings remain open. [Loading checklist](EXECUTION.md#library-loading-and-editor-design)
 

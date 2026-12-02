@@ -98,6 +98,13 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     history.pushState(null, "", url);
     setSelectedJob(id);
   }
+  function backToHostedVideos() {
+    history.pushState(null, "", "/videos/");
+    setSelectedJob(null);
+    setLoadRecent(true);
+    setSection("videos");
+  }
+
   const { creators } = useLocalCreators();
   const [preferences, setPreferences] = useState(defaults);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
@@ -311,14 +318,14 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   ] as const;
   const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator") : filterFields;
 
-  if (hosted && selectedJob && !cloud.ready && !cloud.error) return <CloudProjectLoading />;
+  if (hosted && selectedJob && !cloud.ready && !cloud.error) return <CloudProjectLoading onBack={backToHostedVideos} />;
 
   if (hosted && selectedJob && cloud.token) {
-    if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks}
+    if (cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks} onBack={backToHostedVideos}
       endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
     return cloud.libraryError ? <section aria-label="Clip job">
       <p role="alert">{cloud.libraryError}</p><Button onClick={cloud.retry}>Try again</Button>
-    </section> : <CloudProjectLoading />;
+    </section> : <CloudProjectLoading onBack={backToHostedVideos} />;
   }
 
   return (
