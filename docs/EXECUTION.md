@@ -280,8 +280,10 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from the verified bearer token and scope every referenced job, clip, collection, account and creator to that workspace.
 
 - [x] Implement the first four library routes below in FastAPI and migration 0009. Library writes return the current personal library. Use a UUID for `job` items and `<job UUID>.<clip ID>` for `clip` items. Verify idempotent item writes, foreign media rejection, isolation between two members of one workspace, and preservation of media on collection deletion.
-- [ ] Apply migration 0009 to the hosted database and grant the API role select, insert, update and delete on collections and select, insert and delete on items. Deploy the API and check the new routes with invited accounts.
-- [ ] Wire the existing library tabs, project cards and clip dialog to those routes. Resolve saved videos and clips by their job IDs even when the jobs fall outside the recent page. Verify Grid/List, collection creation, rename, delete, add/remove and personal isolation on 8769. Request owner review before starting Remake.
+- [x] Apply migration 0009 in staging Supabase. Confirm the API role has collection and item grants, the worker cannot add items, and the direct authenticated role cannot read items.
+- [x] Connect the existing library tabs, project cards and clip dialog. On the combined 8769 build, verify Grid/List, saved videos outside the recent page, creation from the clip dialog, rename, reopen, remove, delete, and fixture account isolation.
+- [x] Deploy the matching API and hosted-only export. Modal staging v15 serves the Videos page and assets with HTTP 200. Anonymous library reads and writes return 401 through HTTPS and 8769. The 8769 proxy returns 403 to a write from a foreign origin. During the rolling update the first new-route probe returned 404. The next probe passed after routing switched to the new release.
+- [ ] Review Favourites and Collections with an invited Google session on 8769 before starting Remake. Save a video, create a collection from the clip dialog, reload and reopen the saved clip. Confirm a second account sees its own library.
 
 | Batch | Method and path | UI behavior |
 |---|---|---|

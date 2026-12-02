@@ -9,7 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] Deploy the saved-library API and connect the existing Favourites and Collections controls on 8769.
+- [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
 - [ ] Connect creator storage and Setup, recorded links, Live and the remaining Settings and operator controls.
@@ -17,6 +17,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Applied Supabase migration `0009_saved_library` with scoped API grants. Connected Favourites and Collections in the existing library, cards and clip dialog from `57391f7` and deployed the API and hosted export as Modal staging v15. Next.js builds, TypeScript and nginx checks passed. Ran `e2e/hosted-home.spec.ts` and `e2e/cloud-library.spec.ts` on 8769 and on an isolated hosted-only export. Each run passed 16 desktop and mobile cases with fixture sessions. Verified persistence after refresh, a saved video outside the recent list, and collection create, rename, reopen, remove and delete. Live Videos pages and assets returned HTTP 200. Anonymous reads and writes returned 401 through both origins after rolling cutover. The loopback proxy denied an off-origin write with 403. Invited Google-session review remains open. [Library rollout checklist](EXECUTION.md#batch-2-and-batch-3-fastapi-contract) · [Modal deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging)
 
 - 2026-12-02 — The owner confirmed the repaired covers are visible on 8769. Implemented the hosted saved-library API for Favourites and Collections. The five hosted Python checks and the CI clean and upgrade migration checks passed against disposable PostgreSQL 17 with a limited API role. The library scenario covered repeated writes, foreign media, personal isolation within one workspace, and preservation of clips after collection deletion. Hosted deployment and dashboard wiring remain open. [Library rollout checklist](EXECUTION.md#batch-2-and-batch-3-fastapi-contract)
 
