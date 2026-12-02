@@ -203,6 +203,22 @@ def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: Us
     return _clip_cards(conn, store, workspace_id, job_id, user_id)
 
 
+@router.delete("/{job_id}")
+def delete_video(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database, response: Response):
+    member = workspaces.get_for_user(conn, workspace_id, user_id)
+    if member is None or member["role"] != "owner":
+        raise HTTPException(404, "Video not found.")
+    jobs.lock_admission(conn, workspace_id)
+    job = jobs.for_member(conn, workspace_id, job_id, user_id, lock=True, include_deleted=True)
+    if job is None:
+        raise HTTPException(404, "Video not found.")
+    if job["status"] in ("queued", "running") or remakes.active_for_job(conn, job_id):
+        raise HTTPException(409, "Wait for processing to finish before deleting this video.")
+    jobs.hide(conn, workspace_id, job_id)
+    response.headers["Cache-Control"] = "no-store"
+    return {"deleted": True}
+
+
 @router.delete("/{job_id}/clips/{clip_id}")
 def delete_clip(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn: Database, response: Response):
     member = workspaces.get_for_user(conn, workspace_id, user_id)

@@ -8,10 +8,11 @@ const job = { id: "owner-job", filename: "Owner video.mp4", status: "done", stag
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cloud library.");
 
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(75_000);
   let account = "owner";
   let requested = false;
   let deleted = false;
+  let videoDeleted = false;
   let editedTitle = "Owner clip";
   let editedDescription = "The post";
   let firstOptionsRead = true;
@@ -125,7 +126,11 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     }
     if (path === jobs + "/older-job" && account === "owner") return route.fulfill({ json: older });
     if (path === jobs + "/older-job/clips" && account === "owner") return route.fulfill({ json: [] });
-    if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
+    if (path === jobs) return route.fulfill({ json: account === "owner" && !videoDeleted ? [job] : [] });
+    if (path === jobs + "/owner-job" && account === "owner" && route.request().method() === "DELETE") {
+      videoDeleted = true;
+      return route.fulfill({ json: { deleted: true } });
+    }
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (account === "owner" && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
       const clips = [{ id: "clip-one", title: editedTitle, start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: editedDescription, hashtags: ["sample"], style: "bounce", layout: "blur" }];
@@ -255,6 +260,19 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page.getByText("No finished clips in this video.")).toBeVisible({ timeout: 12_000 });
   await page.reload();
   await expect(page.getByText("No finished clips in this video.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to All videos" }).click();
+  const deleteVideo = page.getByRole("button", { name: "Delete this video" });
+  page.once("dialog", dialog => dialog.accept());
+  await deleteVideo.click();
+  await expect(page.getByText("1 video deleted")).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  expect(videoDeleted).toBe(false);
+  await expect(deleteVideo).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await deleteVideo.click();
+  await expect.poll(() => videoDeleted, {timeout: 12_000}).toBe(true);
+  await page.reload();
+  await expect(page.getByText("No videos yet")).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
   await expect(signIn).toBeEnabled();
   await expect(page.getByText("Owner video.mp4")).toHaveCount(0);

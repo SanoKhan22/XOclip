@@ -77,11 +77,13 @@ def create(conn, workspace_id, source_id, user_id, idempotency_key, source_secon
     ).fetchone()
 
 
-def for_member(conn, workspace_id, job_id, user_id, *, lock=False):
+def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_deleted=False):
     query = """SELECT jobs.*, uploads.filename FROM xoclip.jobs
         JOIN xoclip.upload_sessions AS uploads ON uploads.id = jobs.source_id AND uploads.workspace_id = jobs.workspace_id
         JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
         WHERE jobs.workspace_id = %s AND jobs.id = %s AND members.user_id = %s"""
+    if not include_deleted:
+        query += " AND jobs.deleted_at IS NULL"
     if lock:
         query += " FOR UPDATE OF jobs"
     return conn.execute(query, (workspace_id, job_id, user_id)).fetchone()
@@ -101,13 +103,22 @@ def recent_for_member(conn, workspace_id, user_id, *, limit, before=None):
           FROM xoclip.clip_artifacts c JOIN xoclip.job_attempts a ON a.id = c.attempt_id
           WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
         ) published ON true
-        WHERE jobs.workspace_id = %s AND members.user_id = %s
+        WHERE jobs.deleted_at IS NULL AND jobs.workspace_id = %s AND members.user_id = %s
           AND (%s::uuid IS NULL OR (jobs.created_at, jobs.id) < (
               SELECT cursor.created_at, cursor.id FROM xoclip.jobs AS cursor
               WHERE cursor.workspace_id = jobs.workspace_id AND cursor.id = %s))
         ORDER BY jobs.created_at DESC, jobs.id DESC LIMIT %s""",
         (workspace_id, user_id, before, before, limit),
     ).fetchall()
+
+
+def hide(conn, workspace_id, job_id):
+    conn.execute(
+        "UPDATE xoclip.jobs SET deleted_at = clock_timestamp() WHERE id = %s AND deleted_at IS NULL",
+        (job_id,),
+    )
+    conn.execute("DELETE FROM xoclip.library_items WHERE workspace_id = %s AND job_id = %s",
+                 (workspace_id, job_id))
 
 
 def request_cancel(conn, job_id, *, queued):

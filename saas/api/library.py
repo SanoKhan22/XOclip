@@ -130,10 +130,10 @@ def _change_item(workspace_id, kind, item_id, user_id, conn, response, method, c
     if method == "DELETE":
         library.remove_item(*args)
     else:
+        jobs.lock_admission(conn, workspace_id)
         if clip_id is None:
             media = jobs.for_member(conn, workspace_id, job_id, user_id)
         else:
-            jobs.lock_admission(conn, workspace_id)
             media = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
         if media is None:
             raise HTTPException(404, "Media not found.")

@@ -354,6 +354,12 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 
 For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
+#### Delete a hosted video
+
+- [x] Apply migration 0013 and scope UPDATE on job `deleted_at` to the hosted API role. Verify the owner can repeat deletion, foreign accounts cannot delete, old project and clip reads return 404, and usage remains intact. Disposable PostgreSQL hosted suite passed 38 checks.
+- [x] Verify desktop and phone can undo before the DELETE request and see the project stay deleted after reload when the toast expires.
+- [ ] Verify the signed-in pilot with an explicitly disposable project. Private source and clip objects remain in R2. Existing signed links can work until expiry. Rollback must retain the visibility filter for deleted projects.
+
 #### Delete an individual hosted clip
 
 - [x] Apply migration 0012 and scope UPDATE on `deleted_at` to the hosted API role. Only a workspace owner can delete a clip. Serialize deletion with remake admission and saved clip writes. Keep usage and the source.

@@ -30,6 +30,16 @@ def active_for_clip(conn, attempt_id, clip_id):
     ).fetchone()["active"]
 
 
+def active_for_job(conn, job_id):
+    return conn.execute(
+        """SELECT EXISTS (
+               SELECT 1 FROM xoclip.clip_remakes r
+               JOIN xoclip.job_attempts a ON a.id = r.attempt_id
+               WHERE a.job_id = %s AND r.status IN ('queued', 'running')
+           ) AS active""", (job_id,),
+    ).fetchone()["active"]
+
+
 def daily_admissions(conn, workspace_id):
     return conn.execute(
         """WITH day AS (SELECT date_trunc('day', now(), 'UTC') AS starts_at)

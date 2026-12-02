@@ -15,6 +15,7 @@ import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-da
 import { saveHostedItem, useHostedMarks, useSavedHostedJobs } from "@/features/staging/hosted-marks";
 import { dashboardJob } from "@/features/staging/hosted-library";
 import { CloudProject, CloudProjectLoading } from "./project-detail";
+import { request } from "@/features/staging/staging-client";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -127,7 +128,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const savedKeys = section === "favourites" ? library?.favourites : section === "collections"
     ? collection?.clips ?? library?.collections.flatMap(item => item.clips.slice(0, 3)) : undefined;
   const saved = useSavedHostedJobs(hosted && !selectedJob ? cloud.endpoint : "", cloud.token, savedKeys ?? []);
-  const savedJobs = hosted ? saved.jobs : data?.jobs ?? [];
+  const savedJobs = hosted ? saved.jobs.filter(job => !hidden.has(job.id)) : data?.jobs ?? [];
   const librarySaving = hosted ? marks.saving : saving;
 
   async function saveHosted(action: () => Promise<LocalLibrary>, message = "") {
@@ -258,6 +259,26 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
         favourites={library?.favourites ?? []} collections={library?.collections ?? []}
         busy={librarySaving || !library} onOpen={() => openHostedJob(job.id)}
         inCollection={Boolean(inCollection)}
+        onDelete={job.status === "queued" || job.status === "running" ? undefined : () => {
+          if (!window.confirm("Delete this video and all its clips?")) return;
+          const restore = () => setHidden(current => {
+            const next = new Set(current);
+            next.delete(job.id);
+            return next;
+          });
+          setSaveError("");
+          setHidden(current => new Set([...current, job.id]));
+          undo.begin("1 video", async () => {
+            try {
+              await request(`${cloud.endpoint}/jobs/${encodeURIComponent(job.id)}`, cloud.token, { method: "DELETE" });
+              cloud.retry();
+              marks.retry();
+            } catch (error) {
+              restore();
+              setSaveError((error as Error).message);
+            }
+          }, restore);
+        }}
         onFavourite={add => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add))}
         onCollect={(id, add) => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add, id))}
         onUncollect={inCollection ? () => void saveHosted(

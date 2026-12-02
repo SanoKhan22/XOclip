@@ -383,6 +383,18 @@ def main():
         assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
         print("PASS deleting a clip preserves sibling clips and processing usage")
 
+        video_delete = detail_path.removesuffix("/detail")
+        assert client.delete(video_delete, headers=other_headers).status_code == 404
+        assert client.put(f"/v1/workspaces/{workspace}/favourites/job/{job['id']}").status_code == 200
+        for _ in range(2):
+            assert client.delete(video_delete).json() == {"deleted": True}
+        assert client.get(detail_path).status_code == 404
+        assert client.get(prefix + "/clip02/links").status_code == 404
+        assert str(job["id"]) not in {row["id"] for row in client.get(f"/v1/workspaces/{workspace}/jobs").json()}
+        assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
+        assert client.get(f"/v1/workspaces/{workspace}/library").json()["favourites"] == []
+        print("PASS video deletion hides the project and its clips while retaining usage")
+
         failed = transaction(seed, workspace, first)
         storage.fail_stage = True
         assert run_attempt(settings.database_url, storage, failed["id"], failed["attempt_id"], engine=engine)["status"] == "failed"

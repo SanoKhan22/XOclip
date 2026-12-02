@@ -20,7 +20,7 @@ _VISIBLE = """FROM xoclip.clip_artifacts AS clips
     JOIN xoclip.jobs AS jobs ON jobs.id = attempts.job_id
     JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
     WHERE jobs.workspace_id = %s AND jobs.id = %s AND members.user_id = %s
-      AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL"""
+      AND jobs.deleted_at IS NULL AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL"""
 
 
 def list_for_member(conn, workspace_id, job_id, user_id):

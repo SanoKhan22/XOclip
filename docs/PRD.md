@@ -121,6 +121,10 @@ Favourites and collections belong to the signed-in member of a workspace. Both a
 
 Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
 
+### Delete a video
+
+Workspace owners can remove a finished or stopped project and its clips with the eight-second Undo toast. The API rejects deletion during generation or an active remake. It removes saved references and stops issuing media links while retaining usage records and private storage objects.
+
 ### Delete a clip
 
 A workspace owner can remove one published clip. The editor offers an eight-second Undo toast before sending the deletion. The API removes saved references and stops issuing media links for the clip. Source video, siblings and processing usage remain available. Deletion retains private R2 objects pending a storage cleanup policy.
