@@ -16,6 +16,8 @@ and describe any effect on deployment, upgrades, or rollback.
 
 **XOclip is one cloud SaaS.** `saas/web/` is the only frontend. Port 8769 is a development preview
 of that application. HTTPS staging and production deploy the same routes and components against hosted services.
+Use the 8769 dashboard shell for all cloud-connected screens on every origin. Keep the Google return route
+inside that shell. Verify the sidebar and mobile menu on both the preview and the hosted export when they change.
 
 The browser uses Supabase Auth for Google and verified email sign-in and sends its access token to
 `saas/api/`. FastAPI checks workspace membership and entitlement, persists records in Supabase Postgres,

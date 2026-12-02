@@ -74,7 +74,12 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
   await expect(page.getByRole("heading", { name: "What do you want to clip today?" })).toBeVisible();
   await expect(page.locator("form.library-composer").getByRole("button", { name: "Upload video" })).toBeVisible();
   const menu = page.getByRole("button", { name: "Show the menu" });
-  if (await menu.isVisible()) await menu.click();
+  if ((page.viewportSize()?.width ?? 0) <= 860) {
+    await expect(menu).toBeVisible({ timeout: 5000 });
+    await menu.click();
+  }
+  await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Collapse the sidebar" })).toBeVisible();
   await nav.getByRole("link", { name: "Recent jobs" }).click();
   await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
   await page.getByRole("link", { name: /pilot\.mp4/ }).click();

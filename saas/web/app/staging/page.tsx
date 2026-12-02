@@ -1,6 +1,5 @@
 "use client";
 
-import { HostedSignIn } from "@/features/staging/hosted-dashboard";
 import { useHostedSession } from "@/features/staging/hosted-session";
 
 export default function StagingPage() {
@@ -15,11 +14,7 @@ export default function StagingPage() {
     </main>
   );
 
-  return (
-    <main className="mx-auto max-w-2xl space-y-3 px-5 py-12">
-      <h1 className="text-xl font-semibold">Sign in to XOclip</h1>
-      <HostedSignIn account={account} />
-      <p><a className="underline" href="/">Return to Home</a></p>
-    </main>
-  );
+  return account.ready || account.error
+    ? <p><a className="underline" href="/">Return to Home</a></p>
+    : <p role="status">Finishing sign-in…</p>;
 }

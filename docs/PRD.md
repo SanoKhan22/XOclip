@@ -27,6 +27,8 @@ XOclip is one cloud SaaS. `saas/web/` uses Supabase Auth for Google and verified
 
 The cutover requires port 8769, HTTPS staging and production to run the same Next.js screens. Their deployment configuration selects the cloud environment. Remove the Studio proxy and frontend mode switches at cutover. Home, All Videos, Creators, Setup, Live, Settings, Profile, Usage and the Clip Dialog remain in the single dashboard.
 
+Use the 8769 dashboard shell on every origin, including its responsive sidebar. Serve the Google return path inside that shell. The loopback origin is for local review. The hosted HTTPS origin serves the FastAPI backend and gives invited testers remote access to the same dashboard. Its hostname can move when the API, Google return URLs and R2 origins move together.
+
 Enable recorded links through the existing composer as each supported source passes cloud validation. Apply the same server-verified duration and admission rules used for uploads. See the [frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cloud cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 
 Provide a one-time import utility for selected local creators, channels, supported settings, test videos and available clips. Preview the items and destination workspace. Report conflicts, unsupported fields and missing files. Save workspace-owned records in Postgres and keep media private in R2. Preserve creator associations and make retries safe with stable mappings. Exclude credentials, account sessions and automatic recording. Verify counts, playback and ownership, preserve the source backup, then retire port 8768 after approval.

@@ -15,11 +15,11 @@ import { useHostedSession } from "@/features/staging/hosted-session";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  if (pathname === "/staging" || pathname.startsWith("/staging/")) return children;
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
-  const route = pathname.replace(/\/$/, "");
   const cloud = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
-  const hosted = cloud && ["", "/videos", "/settings/profile", "/usage"].includes(route);
+  const route = pathname.replace(/\/$/, "");
+  if (route.startsWith("/staging/") || (route === "/staging" && !cloud)) return children;
+  const hosted = cloud && ["", "/videos", "/settings/profile", "/usage", "/staging"].includes(route);
   const shell = <Shell local={local} hosted={hosted} cloud={cloud}>{children}</Shell>;
   return local && !hosted ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
@@ -30,7 +30,8 @@ function Shell({ children, local, hosted, cloud }: {
   const pathname = usePathname();
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
   const videos = pathname.replace(/\/$/, "") === "/videos";
-  const BrandLink = hosted && !local ? "a" : Link;
+  const NavLink = hosted && !local ? "a" : Link;
+  const dashboard = local || hosted;
   const legacy = local && !hosted;
   const account = useHostedSession(cloud, videos ? "/videos/" : settings ? "/settings/profile/" : pathname === "/usage/" ? "/usage/" : "/");
   // The unread count comes from /api/status, which the whole page already loads.
@@ -69,39 +70,30 @@ function Shell({ children, local, hosted, cloud }: {
   }, [legacy, pathname]);
 
   return (
-    <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
+    <div className={dashboard ? "workspace workspace-local" : "workspace"}>
       <a className="skip-link" href="#main">Skip to content</a>
       {drawer && <button type="button" className="rail-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
-      <aside className={hosted && !local ? "rail max-[860px]:static! max-[860px]:transform-none!"
-        : local ? `rail local-rail${drawer ? " open" : mini ? " mini" : ""}` : "rail"}
+      <aside className={dashboard ? `rail local-rail${drawer ? " open" : mini ? " mini" : ""}` : "rail"}
         onClick={(event) => {
           if (drawer && event.target instanceof Element && event.target.closest("a[href]")) setDrawer(false);
         }}>
-        <BrandLink className="brand" href="/">
+        <NavLink className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip
-        </BrandLink>
-        {hosted && !local ? (
-          <nav className="local-navigation flex-wrap" aria-label="Workspace">
-            <a className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}><House size={16} aria-hidden="true" /> Home</a>
-            <a className="rail-link" href="/videos/" aria-current={videos ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</a>
-            {pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
-            <a className="rail-link" href="/settings/profile/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Profile</a>
-            <a className="rail-link" href="/usage/" aria-current={pathname.replace(/\/$/, "") === "/usage" ? "page" : undefined}>Usage</a>
-          </nav>
-        ) : local ? (
+        </NavLink>
+        {dashboard ? (
           <>
             <nav className="local-navigation" aria-label="Workspace">
-              <Link className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
+              <NavLink className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
                 <House size={16} aria-hidden="true" /> Home
-              </Link>
-              <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
+              </NavLink>
+              <NavLink className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</NavLink>
               {hosted && pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
-              {cloud && <Link className="rail-link" href="/settings/profile/">Profile</Link>}
-              {cloud && <Link className="rail-link" href="/usage/">Usage</Link>}
+              {cloud && <NavLink className="rail-link" href="/settings/profile/">Profile</NavLink>}
+              {cloud && <NavLink className="rail-link" href="/usage/">Usage</NavLink>}
             </nav>
             {legacy && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
-            <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
+            <NavLink className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</NavLink>
             <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
               onClick={() => collapse(!mini)}>
               {mini ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
@@ -120,12 +112,12 @@ function Shell({ children, local, hosted, cloud }: {
 
       <div className="workspace-body">
         <header className="topbar">
-          {local && (
+          {dashboard && (
             <button type="button" className="rail-open" aria-label="Show the menu" onClick={() => setDrawer(true)}>
               <Menu size={18} aria-hidden="true" />
             </button>
           )}
-          <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
+          <span className="topbar-label">{dashboard && pathname === "/" ? "Home" : dashboard && videos ? "All videos" : dashboard && settings ? "Settings" : "Creator workspace"}</span>
           {legacy && <NotificationBell unread={unread} onCountChange={setUnread} />}
           {legacy && <AccountMenu user={user} accounts={accounts} follow={meta.follow} onTour={() => setTour(true)} />}
           {cloud && (account.user ? (

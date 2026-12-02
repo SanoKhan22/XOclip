@@ -46,8 +46,9 @@ for (const [label, entry] of Object.entries(entryPoints)) {
         admitted++;
         return route.fulfill({ json: { ...job, status: "queued", stage: "Waiting for a worker" } });
       }
+      if (path.endsWith("/library")) return route.fulfill({ json: { favourites: [], collections: [] } });
       if (path === jobPath) return route.fulfill({ json: job });
-      if (path.endsWith("/clips")) return route.fulfill({ json: [{ id: "clip01", title: "Test clip" }] });
+      if (path.endsWith("/clips")) return route.fulfill({ json: [{ id: "clip01", title: "Test clip", start: 0, end: 5 }] });
       return route.fulfill({ json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/fixture-download" } });
     });
     await page.route("**/sample/xoclip-demo-clean.mp4", (route) => route.fulfill({
@@ -67,9 +68,9 @@ for (const [label, entry] of Object.entries(entryPoints)) {
     await expect(page.getByRole("main").getByRole("alert")).toContainText("Upload part 2 failed (503).");
     expect(admitted).toBe(0);
     await page.getByRole("button", { name: "Make clips" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Transcribing", exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("status").filter({ hasText: "Transcribing" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Transcribing", exact: true })).toBeVisible();
     expect(admitted).toBe(1);
     complete = true;
     await expect(page.getByRole("button", { name: "Open clip: Test clip" })).toBeVisible();
