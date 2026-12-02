@@ -8,10 +8,11 @@ const job = { id: "owner-job", filename: "Owner video.mp4", status: "done", stag
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cloud library.");
 
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
-  test.setTimeout(75_000);
+  test.setTimeout(95_000);
   let account = "owner";
   let requested = false;
   let deleted = false;
+  let creator: { id: string; name: string; defaults: { min_len: number; max_len: number; max_clips: number; captions: boolean; style: string; layout: string } } | undefined;
   let videoDeleted = false;
   let editedTitle = "Owner clip";
   let editedDescription = "The post";
@@ -65,6 +66,18 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: account + "-space" } });
     const jobs = "/v1/workspaces/" + account + "-space/jobs";
     const library = "/v1/workspaces/" + account + "-space";
+    if (path === library + "/creators") {
+      if (route.request().method() === "GET") return route.fulfill({ json: account === "owner" && creator ? [creator] : [] });
+      expect(account).toBe("owner");
+      creator = { id: "fixture-creator", name: route.request().postDataJSON().name,
+        defaults: { min_len: 15, max_len: 60, max_clips: 6, captions: true, style: "bounce", layout: "blur" } };
+      return route.fulfill({ status: 201, json: creator });
+    }
+    if (path === library + "/creators/fixture-creator" && account === "owner" && creator) {
+      expect(route.request().method()).toBe("PATCH");
+      Object.assign(creator.defaults, route.request().postDataJSON().defaults);
+      return route.fulfill({ json: creator });
+    }
     if (path === library + "/clip-options") {
       if (firstOptionsRead) {
         firstOptionsRead = false;
@@ -261,6 +274,17 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await page.reload();
   await expect(page.getByText("No finished clips in this video.")).toBeVisible();
   await page.getByRole("link", { name: "Back to All videos" }).click();
+  await page.goto("/creators/");
+  await page.getByRole("main").getByRole("button", { name: "New creator" }).click();
+  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Pilot creator");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Pilot creator" })).toBeVisible();
+  await page.getByLabel("Shortest clip (seconds)").fill("20");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Shortest clip (seconds)")).toHaveValue("20");
+  await page.goto("/videos/");
   const deleteVideo = page.getByRole("button", { name: "Delete this video" });
   page.once("dialog", dialog => dialog.accept());
   await deleteVideo.click();

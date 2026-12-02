@@ -44,12 +44,13 @@ function fromCreator(creator: LocalCreator): Draft {
   return draft;
 }
 
-export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
+export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted, saveCloud }: {
   creator: LocalCreator;
   styles: Record<string, string>;
   layouts: Record<string, string>;
   onSaved: (creator: LocalCreator) => void;
   onDeleted: () => void;
+  saveCloud?: (defaults: object) => Promise<LocalCreator>;
 }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [draft, setDraft] = useState<Draft>(() => fromCreator(creator));
@@ -63,12 +64,13 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
   const [channelInputs, setChannelInputs] = useState<Partial<Record<Platform, string>>>({});
 
   useEffect(() => {
+    if (saveCloud) return;
     const controller = new AbortController();
     fetch("/api/accounts", { cache: "no-store", signal: controller.signal }).then(async (response) => {
       if (response.ok && !controller.signal.aborted) setAccounts(await response.json());
     }).catch(() => { if (!controller.signal.aborted) setAccounts([]); });
     return () => controller.abort();
-  }, []);
+  }, [saveCloud]);
 
   // A background refresh (the creator list polls live status) must not overwrite what is being typed.
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(saved), [draft, saved]);
@@ -90,15 +92,8 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
     setError("");
     if (!quiet) setNotice("");
     try {
-      const response = await fetch(`/api/creators/${encodeURIComponent(creator.id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t save these settings.");
+      const result = saveCloud ? await saveCloud(body) : await saveLocal();
       onSaved(result);
-      // The server clamps numbers and settles the channel list, so take its answer as the new baseline.
       const next = fromCreator(result);
       setDraft(next);
       setSaved(next);
@@ -109,6 +104,17 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
       return false;
     } finally {
       setBusy(false);
+    }
+
+    async function saveLocal() {
+      const response = await fetch(`/api/creators/${encodeURIComponent(creator.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t save these settings.");
+      return result;
     }
   }
 
@@ -140,6 +146,11 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
   }
 
   async function saveForm() {
+    if (saveCloud) {
+      await save({ captions: Boolean(draft.captions), style: draft.style, layout: draft.layout,
+        min_len: Number(draft.min_len), max_len: Number(draft.max_len), max_clips: Number(draft.max_clips) });
+      return;
+    }
     const body: Record<string, unknown> = { accounts: Array.isArray(draft.accounts) ? draft.accounts : [] };
     // Text fields are numbers except the game and the post footer, which are free text.
     for (const key of textFields) {
@@ -189,6 +200,7 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
     <div className="creator-setup">
       {error && <p role="alert" className="settings-note">{error}</p>}
 
+      {!saveCloud && <>
       {/* Their stream */}
       <section className="home-card">
         <h2>Their stream</h2>
@@ -277,6 +289,8 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
         </div>
       </section>
 
+
+      </>}
       {/* Clips */}
       <section className="home-card">
         <h2>Clips</h2>
@@ -297,7 +311,7 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
               {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
-          {draft.layout === "gameplay" && (
+          {!saveCloud && draft.layout === "gameplay" && (
             <>
               <label>Facecam arrangement
                 <select value={number("facecam_mode")} disabled={busy} onChange={(event) => set("facecam_mode", event.target.value)}>
@@ -327,17 +341,18 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
               )}
             </>
           )}
-          <label>Game
+          {!saveCloud && <label>Game
             <input value={text("game")} placeholder="Read from the title" disabled={busy} onChange={(event) => set("game", event.target.value)} />
             <small className="field-note">Left empty, the game is read from the stream’s title. Set it for a streamer whose title says nothing: GTA 6, Fortnite, Elden Ring.</small>
-          </label>
+          </label>}
           <label>Shortest clip (seconds)<input type="number" value={number("min_len")} disabled={busy} onChange={(event) => set("min_len", event.target.value)} /></label>
           <label>Longest clip (seconds)<input type="number" value={number("max_len")} disabled={busy} onChange={(event) => set("max_len", event.target.value)} /></label>
           <label>Clips per video<input type="number" value={number("max_clips")} disabled={busy} onChange={(event) => set("max_clips", event.target.value)} /></label>
-          <label>Minutes of live stream to keep<input type="number" value={number("buffer_min")} disabled={busy} onChange={(event) => set("buffer_min", event.target.value)} /></label>
+          {!saveCloud && <label>Minutes of live stream to keep<input type="number" value={number("buffer_min")} disabled={busy} onChange={(event) => set("buffer_min", event.target.value)} /></label>}
         </div>
       </section>
 
+      {!saveCloud && <>
       {/* Posting */}
       <section className="home-card">
         <h2>Posting</h2>
@@ -413,6 +428,8 @@ export function CreatorSetup({ creator, styles, layouts, onSaved, onDeleted }: {
           </div>
         )}
       </section>
+      </>}
+
 
       {dirty && (
         <div className="save-bar" role="status">

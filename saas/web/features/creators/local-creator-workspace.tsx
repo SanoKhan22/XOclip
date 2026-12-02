@@ -47,7 +47,7 @@ export function LocalCreatorWorkspace() {
   const params = useSearchParams();
   const id = params.get("id");
   const section = tabs.find(([key]) => params.get("tab") === key)?.[0] ?? "clips";
-  const { creators, failed, reload } = useLocalCreators();
+  const { creators, failed, reload, hosted, signedOut, saveDefaults, openNew } = useLocalCreators();
   const creator = creators?.find((item) => item.id === id);
   const [videos, setVideos] = useState<Loaded<LocalJob[]>>();
   const [limits, setLimits] = useState<Loaded<UploadLimits>>();
@@ -58,7 +58,7 @@ export function LocalCreatorWorkspace() {
   const [liveJob, setLiveJob] = useState<LocalJob>();
 
   useEffect(() => {
-    if (!creator) return;
+    if (!creator || hosted) return;
     const controller = new AbortController();
     async function read<T>(path: string): Promise<T> {
       const response = await fetch(path, { cache: "no-store", signal: controller.signal });
@@ -72,7 +72,7 @@ export function LocalCreatorWorkspace() {
       () => { if (!controller.signal.aborted) { setVideos(null); setLimits(null); } },
     );
     return () => controller.abort();
-  }, [creator, section, attempt]);
+  }, [creator, section, attempt, hosted]);
 
   useEffect(() => {
     if (!preferenceKey) return;
@@ -125,7 +125,9 @@ export function LocalCreatorWorkspace() {
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [hasActiveJobs, creator]);
 
+  if (signedOut) return <p>Sign in to manage your creators.</p>;
   if (!creator) {
+    if (!id && hosted && creators) return <section className="settings-panel"><h1>Creators</h1><p>Choose a profile in the sidebar or create one here.</p><Button type="button" className="mt-3" onClick={openNew}>New creator</Button></section>;
     if (failed) return <section className="settings-panel"><h1>Couldn’t load the creator workspace</h1>
       <Button type="button" className="mt-3" onClick={reload}>Try again</Button></section>;
     if (!creators) return <p role="status">Loading creator…</p>;
@@ -157,12 +159,18 @@ export function LocalCreatorWorkspace() {
             aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
         })}
       </nav>
-      {section === "clips" ? (
+      {hosted && section !== "setup" ? (
+        <p className="settings-note">{section === "clips" ? "Creator clips will appear here after uploads support creator profiles."
+          : section === "live" ? "Live recording is not connected for cloud creators yet."
+          : "Creator activity will appear here when cloud jobs are linked."}</p>
+      ) : section === "clips" ? (
         <CreatorClips videos={mine} loading={videos === undefined} failures={videos === null} limits={limits}
           creator={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel}
           retry={() => { setVideos(undefined); setLimits(undefined); setAttempt(attempt + 1); }} />
       ) : section === "setup" ? (
-        <CreatorSetup creator={creator} styles={limits?.styles ?? {}} layouts={limits?.layouts ?? {}}
+        <CreatorSetup creator={creator} styles={hosted ? { bounce: "Bounce", hype: "Hype", clean: "Clean" } : limits?.styles ?? {}}
+          layouts={hosted ? { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" } : limits?.layouts ?? {}}
+          saveCloud={saveDefaults ? defaults => saveDefaults(creator.id, defaults) : undefined}
           onSaved={() => { reload(); setAttempt(attempt + 1); }}
           onDeleted={() => { reload(); window.location.assign("/"); }} />
       ) : section === "live" ? (

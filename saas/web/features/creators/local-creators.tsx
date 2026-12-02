@@ -6,6 +6,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
+import { useHostedSession } from "@/features/staging/hosted-session";
+import { useHostedLibrary } from "@/features/staging/hosted-library";
+import { request } from "@/features/staging/staging-client";
+
+type CloudCreator = { id: string; name: string; defaults: Omit<LocalCreator, "id" | "name"> };
+const fromCloud = ({id, name, defaults}: CloudCreator): LocalCreator => ({ ...defaults, id, name });
+
 type Profile = { channel: string; name?: string; followers?: string; live?: boolean; viewers?: number; pic?: string; at?: number };
 
 // Every field the API returns for a creator, as stored by `DEFAULTS` in studio/creators.py. Setup edits these;
@@ -53,7 +60,7 @@ export type LocalCreator = {
   plan?: string;
 };
 
-type CreatorContext = { creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };
+type CreatorContext = { hosted?: boolean; signedOut?: boolean; saveDefaults?: (id: string, defaults: object) => Promise<LocalCreator>; creators?: LocalCreator[]; failed: boolean; reload: () => void; openNew: () => void };
 const LocalCreatorContext = createContext<CreatorContext>({ failed: false, reload: () => {}, openNew: () => {} });
 export const useLocalCreators = () => useContext(LocalCreatorContext);
 
@@ -73,7 +80,12 @@ export function creatorStatus(creator: LocalCreator) {
   return creator.auto_watch ? "Offline · records when live" : "Offline";
 }
 
-export function LocalCreatorsProvider({ children }: { children: ReactNode }) {
+export function LocalCreatorsProvider({ children, hosted = false }: { children: ReactNode; hosted?: boolean }) {
+  const account = useHostedSession(hosted, "/creators/");
+  const workspace = useHostedLibrary(account.token, account.user, false);
+  const cloud = { ...account, ...workspace, libraryError: workspace.error };
+  const scope = hosted ? cloud.endpoint : "local";
+  const [loadedScope, setLoadedScope] = useState("");
   const [creators, setCreators] = useState<LocalCreator[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -83,16 +95,25 @@ export function LocalCreatorsProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
+    if (!scope) return;
     const controller = new AbortController();
     activeRequest.current = controller;
     setFailed(false);
-    fetch("/api/creators", { cache: "no-store", signal: controller.signal }).then(async (response) => {
-      if (!response.ok) throw new Error("Unable to load creators");
-      const result: LocalCreator[] = await response.json();
-      if (!controller.signal.aborted) setCreators(result);
+    const options = { cache: "no-store" as const, signal: controller.signal };
+    const load = hosted
+      ? request<CloudCreator[]>(scope + "/creators", cloud.token, options).then(rows => rows.map(fromCloud))
+      : fetch("/api/creators", options).then(async response => {
+        if (!response.ok) throw new Error("Unable to load creators");
+        return await response.json() as LocalCreator[];
+      });
+    load.then(result => {
+      if (!controller.signal.aborted) {
+        setCreators(result);
+        setLoadedScope(scope);
+      }
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, hosted, scope, cloud.token]);
 
   useEffect(() => {
     if (opened && !dialog.current?.open) dialog.current?.showModal();
@@ -106,14 +127,26 @@ export function LocalCreatorsProvider({ children }: { children: ReactNode }) {
     router.push(creatorHref(creator.id, creator.channel ? "clips" : "setup"));
   }
 
+  async function saveDefaults(id: string, defaults: object) {
+    const saved = fromCloud(await request<CloudCreator>(`${scope}/creators/${encodeURIComponent(id)}`,
+      cloud.token, { method: "PATCH", body: JSON.stringify({ defaults }) }));
+    setCreators(items => items?.map(item => item.id === id ? saved : item));
+    return saved;
+  }
+
   return (
-    <LocalCreatorContext.Provider value={{ creators, failed, reload: () => setAttempt((value) => value + 1), openNew: () => setOpened(true) }}>
+    <LocalCreatorContext.Provider value={{ creators: scope && loadedScope === scope ? creators : undefined, failed: failed || Boolean(cloud.libraryError),
+      hosted, signedOut: hosted && cloud.ready && !cloud.token, saveDefaults: hosted && scope ? saveDefaults : undefined,
+      reload: () => { if (cloud.libraryError) cloud.retry(); setAttempt(value => value + 1); },
+      openNew: () => { if (!hosted || scope) setOpened(true); } }}>
       {children}
       <dialog ref={dialog} className="account-delete-dialog" aria-labelledby="new-creator-title"
         onCancel={(event) => {
           if (event.currentTarget.querySelector('form[aria-busy="true"]')) event.preventDefault();
         }} onClose={() => setOpened(false)}>
-        {opened && <NewCreatorForm onCreated={created} close={() => dialog.current?.close()} />}
+        {opened && (!hosted || scope) && <NewCreatorForm hosted={hosted}
+          createCloud={hosted ? async name => fromCloud(await request<CloudCreator>(scope + "/creators",
+            cloud.token, { method: "POST", body: JSON.stringify({ name }) })) : undefined} onCreated={created} close={() => dialog.current?.close()} />}
       </dialog>
     </LocalCreatorContext.Provider>
   );
@@ -132,7 +165,7 @@ export function CreatorAvatar({ creator }: { creator: LocalCreator }) {
 }
 
 export function CreatorNavigation() {
-  const { creators, failed, reload, openNew } = useLocalCreators();
+  const { creators, failed, reload, openNew, hosted } = useLocalCreators();
   const pathname = usePathname();
   const selected = useSearchParams().get("id");
   return (
@@ -150,7 +183,7 @@ export function CreatorNavigation() {
           </Link>
         );
       })}
-      <button type="button" className="rail-link" onClick={openNew}><Plus size={16} aria-hidden="true" /> New creator</button>
+      <button type="button" className="rail-link" data-close-drawer disabled={hosted && !creators} onClick={openNew}><Plus size={16} aria-hidden="true" /> New creator</button>
       {failed && <button type="button" className="rail-link" onClick={reload}>Reload creators</button>}
     </nav>
   );
@@ -218,7 +251,10 @@ export function CreatorPicker({ value, onChange, disabled, locked }: {
 type ChannelPreview = { name: string; platform?: string; followers?: string; pic?: string };
 type PreviewState = { value: ChannelPreview } | { error: string } | { loading: true };
 
-function NewCreatorForm({ onCreated, close }: { onCreated: (creator: LocalCreator) => void; close: () => void }) {
+function NewCreatorForm({ onCreated, close, hosted, createCloud }: {
+  onCreated: (creator: LocalCreator) => void; close: () => void; hosted: boolean;
+  createCloud?: (name: string) => Promise<LocalCreator>;
+}) {
   const [channel, setChannel] = useState("");
   const [name, setName] = useState("");
   const [preview, setPreview] = useState<PreviewState>();
@@ -255,6 +291,10 @@ function NewCreatorForm({ onCreated, close }: { onCreated: (creator: LocalCreato
     setSaving(true);
     setError("");
     try {
+      if (createCloud) {
+        onCreated(await createCloud(name.trim()));
+        return;
+      }
       const response = await fetch("/api/creators", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -274,14 +314,14 @@ function NewCreatorForm({ onCreated, close }: { onCreated: (creator: LocalCreato
   return (
     <form className="settings-panel creator-create" onSubmit={(event) => void submit(event)} method="post" aria-busy={saving}>
       <h2 id="new-creator-title">New creator</h2>
-      <p>Each creator gets their own workspace, folder, settings and accounts.</p>
+      <p>{hosted ? "Save a creator profile and its clip defaults." : "Each creator gets their own workspace, folder, settings and accounts."}</p>
       <div className="clip-edit-fields mt-3">
-        <label>Channel link<input autoFocus placeholder="YouTube, Twitch or Kick channel" value={channel} disabled={saving} maxLength={300}
+        {!hosted && <label>Channel link<input autoFocus placeholder="YouTube, Twitch or Kick channel" value={channel} disabled={saving} maxLength={300}
           onChange={(event) => {
             const value = event.target.value;
             setChannel(value);
             setPreview(value.trim() ? { loading: true } : undefined);
-          }} /></label>
+          }} /></label>}
         {preview && ("loading" in preview ? <p role="status">Looking up the channel…</p> :
           "error" in preview ? <p role="alert">{preview.error}</p> : (
             <div className="creator-channel-preview">
@@ -289,7 +329,7 @@ function NewCreatorForm({ onCreated, close }: { onCreated: (creator: LocalCreato
               <div><strong>{preview.value.name}</strong><p>{[preview.value.platform, preview.value.followers].filter(Boolean).join(" · ")}</p></div>
             </div>
           ))}
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} disabled={saving} required placeholder="Filled in from the channel, or type one" /></label>
+        <label>Name<input autoFocus={hosted} maxLength={hosted ? 100 : undefined} value={name} onChange={(event) => setName(event.target.value)} disabled={saving} required placeholder={hosted ? "Creator name" : "Filled in from the channel, or type one"} /></label>
       </div>
       {error && <p role="alert" className="storage-note">{error}</p>}
       <div className="mt-4 flex flex-wrap gap-2">

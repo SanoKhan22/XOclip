@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Connected the 8769 Creators page and Setup to the hosted API. The mobile drawer test timed out initially, so the Creators landing page now also offers New creator. All 24 desktop and mobile fixtures passed on the rebuilt export. Verified 200 for the Creators page, 401 for anonymous reads and 403 for off-origin PATCH. Signed-in pilot verification and upload attribution remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
+
 - 2026-12-02 — Deployed workspace-owned creator profiles and recorded defaults with migration 0014. All 39 hosted checks passed on PostgreSQL 17, including foreign workspace denial, owner-only writes, validation and partial updates. Verified the hosted list returns 401 without a session. The next slice connects the picker and Setup on 8769. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — The owner confirmed remake accounting works for regular invited accounts. Reviewed the existing creator provider, Setup and Live calls and recorded the hosted rollout. The first implementation slice is workspace-owned creator profiles and recorded clip defaults. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)

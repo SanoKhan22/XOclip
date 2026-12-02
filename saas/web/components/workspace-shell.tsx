@@ -19,8 +19,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const cloud = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
   const route = pathname.replace(/\/$/, "");
   if (route.startsWith("/staging/") || (route === "/staging" && !cloud)) return children;
-  const hosted = cloud && ["", "/videos", "/settings/profile", "/usage", "/staging"].includes(route);
+  const hosted = cloud && ["", "/videos", "/creators", "/settings/profile", "/usage", "/staging"].includes(route);
   const shell = <Shell local={local} hosted={hosted} cloud={cloud}>{children}</Shell>;
+  if (hosted && route === "/creators") return <LocalCreatorsProvider hosted>{shell}</LocalCreatorsProvider>;
   return local && !hosted ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
 
@@ -33,7 +34,7 @@ function Shell({ children, local, hosted, cloud }: {
   const NavLink = hosted && !local ? "a" : Link;
   const dashboard = local || hosted;
   const legacy = local && !hosted;
-  const account = useHostedSession(cloud, videos ? "/videos/" : settings ? "/settings/profile/" : pathname === "/usage/" ? "/usage/" : "/");
+  const account = useHostedSession(cloud, videos ? "/videos/" : settings ? "/settings/profile/" : pathname === "/usage/" ? "/usage/" : pathname === "/creators/" ? "/creators/" : "/");
   // The unread count comes from /api/status, which the whole page already loads.
   const [unread, setUnread] = useState(0);
   const [user, setUser] = useState<Account>();
@@ -75,7 +76,7 @@ function Shell({ children, local, hosted, cloud }: {
       {drawer && <button type="button" className="rail-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
       <aside className={dashboard ? `rail local-rail${drawer ? " open" : mini ? " mini" : ""}` : "rail"}
         onClick={(event) => {
-          if (drawer && event.target instanceof Element && event.target.closest("a[href]")) setDrawer(false);
+          if (drawer && event.target instanceof Element && event.target.closest("a[href], [data-close-drawer]")) setDrawer(false);
         }}>
         <NavLink className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
@@ -92,7 +93,8 @@ function Shell({ children, local, hosted, cloud }: {
               {cloud && <NavLink className="rail-link" href="/settings/profile/">Profile</NavLink>}
               {cloud && <NavLink className="rail-link" href="/usage/">Usage</NavLink>}
             </nav>
-            {legacy && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
+            {(legacy || (hosted && pathname.startsWith("/creators"))) && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
+            {hosted && !pathname.startsWith("/creators") && <NavLink className="rail-link" href="/creators/">Creators</NavLink>}
             <NavLink className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</NavLink>
             <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
               onClick={() => collapse(!mini)}>
