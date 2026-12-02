@@ -8,8 +8,9 @@ import { useEffect, useRef, useState } from "react";
 // is nobody to sign out and no address to show.
 export type Account = { name?: string; email?: string; photo?: number };
 
-export function AccountMenu({ user, accounts, onTour }: { user?: Account; accounts: boolean; onTour?: () => void }) {
+export function AccountMenu({ user, accounts, follow, onTour }: { user?: Account; accounts: boolean; follow?: string; onTour?: () => void }) {
   const [open, setOpen] = useState(false);
+  const [noLink, setNoLink] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export function AccountMenu({ user, accounts, onTour }: { user?: Account; accoun
         {accounts ? <span className="account-avatar" aria-hidden="true">{initial}</span> : <User size={17} aria-hidden="true" />}
       </button>
 
+      {noLink && <p className="account-note" role="status">There&apos;s no feedback link on this server.</p>}
       {open && (
         <div className="account-pop" role="menu" aria-label="Account">
           {accounts && (
@@ -56,7 +58,13 @@ export function AccountMenu({ user, accounts, onTour }: { user?: Account; accoun
           <button role="menuitem" type="button" className="account-item" onClick={() => { setOpen(false); onTour?.(); }}>
             <Play size={15} aria-hidden="true" /> Take the tour
           </button>
-          <button role="menuitem" type="button" className="account-item" onClick={() => setOpen(false)}>
+          <button role="menuitem" type="button" className="account-item" onClick={() => {
+            setOpen(false);
+            // The built-in only offers this when the server names a follow link, and opens it in a new tab.
+            if (!follow) { setNoLink(true); return; }
+            setNoLink(false);
+            window.open(follow, "_blank", "noopener");
+          }}>
             <MessageSquare size={15} aria-hidden="true" /> Send feedback
           </button>
           {accounts && (

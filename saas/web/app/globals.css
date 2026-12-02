@@ -700,3 +700,20 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .tour-back { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line-strong); }
 .tour-back:disabled { opacity: .4; }
 .tour-next { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 16px; border-radius: 10px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 600; }
+
+/* The status banner above the page, and the update dialog. */
+.vb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.vb > span { flex: 1 1 240px; }
+.vb svg { color: var(--orange); flex: none; }
+.vb-note { margin-bottom: 12px; font-size: 13px; color: var(--secondary); }
+.account-note { position: absolute; top: 100%; right: 0; width: 220px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; font-size: 12px; }
+.update-dialog h2 { font-size: 17px; margin-bottom: 8px; }
+.update-dialog h3 { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--secondary); }
+.update-dialog .help { font-size: 13px; line-height: 1.5; }
+.update-dialog ul { margin: 8px 0; padding-left: 18px; font-size: 13px; }
+.update-dialog ul small { color: var(--secondary); }
+.cmd { display: flex; align-items: flex-start; gap: 8px; margin-top: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cmd code { flex: 1; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.dlg-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.err { margin-top: 8px; padding: 8px 10px; border: 1px solid #e3b7b3; border-radius: 10px; background: #fdf3f2; font-size: 13px; color: #b3261e; }
+.err .rep { margin-left: 8px; text-decoration: underline; font-weight: 600; }

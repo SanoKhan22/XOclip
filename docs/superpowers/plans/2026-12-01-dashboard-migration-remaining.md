@@ -447,12 +447,12 @@ Source: `bell`, `bellread`, `ntgo`, `acctmenu`, `collapse`, `menu`.
 
 Source: `feedback`, `report`, `resendverify`, `updhow`, `updlater`, `copytext`.
 
-### Task 11: Feedback, report and the update notice
+### Task 11: Feedback, report and the update notice — DONE
 
 **Files:** create `saas/web/features/shell/support.tsx`; modify shell and `project-detail.tsx`; test `saas/web/e2e/local-support.spec.ts`
 
-- [ ] Tests — feedback posts to `POST /api/feedback`, "Report this" on a failed job sends the job context, the update notice shows the latest revision with copy actions and "Remind me later" persisting to `xoclip_update_seen` (the same key the built-in uses), and email-verification banners offer resend.
-- [ ] Implement, run, commit.
+- [x] Tests — feedback posts to `POST /api/feedback`, "Report this" on a failed job sends the job context, the update notice shows the latest revision with copy actions and "Remind me later" persisting to `xoclip_update_seen` (the same key the built-in uses), and email-verification banners offer resend.
+- [x] Implement, run, commit.
 
 ---
 

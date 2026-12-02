@@ -379,6 +379,14 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
   }, [validLocalId]);
 
   const localLink = validLocalId && `http://127.0.0.1:8768/app/videos/${validLocalId}`;
+  // A failed video shows the server's own reason, with the same "Report this" the built-in offers.
+  const jobError = localResult?.project ? (localResult.project as { error?: string }).error : undefined;
+  function report(context: string) {
+    const follow = (window as unknown as { __xoclipFollow?: string }).__xoclipFollow;
+    // `openFeedback(kind, context)` copies the message first, so it can be pasted into a report.
+    void navigator.clipboard?.writeText(`Video failed: ${project?.title ?? ""} | ${context}`).catch(() => {});
+    if (follow) window.open(follow, "_blank", "noopener");
+  }
   if (validLocalId && localResult?.id !== validLocalId) return <p role="status">Loading video…</p>;
 
   return (
@@ -406,6 +414,12 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
                 {project.status !== "ready" && <span className={`status status--${project.status}`}>{statusLabel[project.status]}</span>}
               </div>
               <p>{project.sourceDetails ?? project.filename}</p>
+              {jobError && (
+                <div className="err">
+                  {jobError}
+                  <button type="button" className="rep" onClick={() => report(jobError)}>Report this</button>
+                </div>
+              )}
             </div>
           </div>
           {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} localId={validLocalId || undefined} updateJob={updateJob} />}

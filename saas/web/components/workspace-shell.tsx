@@ -9,6 +9,7 @@ import { buttonClass } from "@/components/ui/button";
 import { NotificationBell } from "@/features/shell/notifications";
 import { AccountMenu, type Account } from "@/features/shell/account-menu";
 import { Tour } from "@/features/shell/tour";
+import { StatusBanner } from "@/features/shell/status-banner";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -34,6 +35,8 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
   const [mini, setMini] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [tour, setTour] = useState(false);
+  const [meta, setMeta] = useState<{ update?: unknown; verified?: boolean; follow?: string }>({});
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     try { setMini(localStorage.getItem("mini") === "1"); } catch { /* A private window cannot remember. */ }
@@ -53,6 +56,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
         setUnread(Number(status?.unread ?? 0));
         setUser(status?.user ?? undefined);
         setAccounts(status?.accounts !== false);
+        setMeta({ update: status?.update ?? null, verified: status?.user?.verified, follow: status?.links?.follow });
       })
       .catch(() => { /* No badge beats a broken header. */ });
     return () => controller.abort();
@@ -114,12 +118,34 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
           )}
           <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
           {local && <NotificationBell unread={unread} onCountChange={setUnread} />}
-          {local && <AccountMenu user={user} accounts={accounts} onTour={() => setTour(true)} />}
+          {local && <AccountMenu user={user} accounts={accounts} follow={meta.follow} onTour={() => setTour(true)} />}
           {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}
         </header>
-        <main className="content" id="main" tabIndex={-1}>{children}</main>
+        <main className="content" id="main" tabIndex={-1}>
+          {local && (
+            <StatusBanner update={meta.update as never}
+              unverifiedEmail={meta.verified === false ? user?.email : undefined}
+              onDismissUpdate={() => setMeta((current) => ({ ...current, update: null }))}
+              onResend={async () => {
+                try {
+                  const response = await fetch("/api/auth/resend-verification", { method: "POST" });
+                  const result = await response.json().catch(() => null);
+                  if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t send the link.");
+                  setNotice(result?.verified
+                    ? "Your email is already confirmed."
+                    : result?.mail_ready
+                      ? `New link sent to ${user?.email}. Check your spam folder too.`
+                      : "Email isn't set up on this server yet, so the link was written to the server log.");
+                } catch (reason) {
+                  setNotice(reason instanceof Error ? reason.message : "Couldn’t send the link.");
+                }
+              }} />
+          )}
+          {notice && <p className="vb-note" role="status">{notice}</p>}
+          {children}
+        </main>
         {tour && <Tour onClose={() => {
           setTour(false);
           void fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },

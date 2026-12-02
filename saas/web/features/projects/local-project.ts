@@ -68,6 +68,8 @@ export async function loadLocalProject(id: string, signal: AbortSignal): Promise
 }
 
 export function localProject(job: LocalJob): Project | null {
+  // A failed video still has a reason worth showing, so it becomes a failed project rather than nothing.
+  if (job.status === "error") return { status: "failed", error: job.error } as unknown as Project;
   if (job.status !== "done") return null;
 
   const media = `/media/${encodeURIComponent(job.id)}/`;
