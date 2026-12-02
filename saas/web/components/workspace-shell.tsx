@@ -8,6 +8,7 @@ import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/lo
 import { buttonClass } from "@/components/ui/button";
 import { NotificationBell } from "@/features/shell/notifications";
 import { AccountMenu, type Account } from "@/features/shell/account-menu";
+import { Tour } from "@/features/shell/tour";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -32,6 +33,7 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
   // `localStorage.setItem("mini", ...)` in the built-in shell: the collapsed rail is remembered.
   const [mini, setMini] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [tour, setTour] = useState(false);
 
   useEffect(() => {
     try { setMini(localStorage.getItem("mini") === "1"); } catch { /* A private window cannot remember. */ }
@@ -108,12 +110,17 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
           )}
           <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
           {local && <NotificationBell unread={unread} onCountChange={setUnread} />}
-          {local && <AccountMenu user={user} accounts={accounts} />}
+          {local && <AccountMenu user={user} accounts={accounts} onTour={() => setTour(true)} />}
           {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}
         </header>
         <main className="content" id="main" tabIndex={-1}>{children}</main>
+        {tour && <Tour onClose={() => {
+          setTour(false);
+          void fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tour_done: true }) }).catch(() => { /* It will be offered again next time. */ });
+        }} />}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, LogOut, MessageSquare, Settings2, User } from "lucide-react";
+import { ChartColumn, LogOut, MessageSquare, Play, Settings2, User } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 // is nobody to sign out and no address to show.
 export type Account = { name?: string; email?: string; photo?: number };
 
-export function AccountMenu({ user, accounts }: { user?: Account; accounts: boolean }) {
+export function AccountMenu({ user, accounts, onTour }: { user?: Account; accounts: boolean; onTour?: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -53,6 +53,9 @@ export function AccountMenu({ user, accounts }: { user?: Account; accounts: bool
           <Link role="menuitem" className="account-item" href="/usage/" onClick={() => setOpen(false)}>
             <ChartColumn size={15} aria-hidden="true" /> AI usage
           </Link>
+          <button role="menuitem" type="button" className="account-item" onClick={() => { setOpen(false); onTour?.(); }}>
+            <Play size={15} aria-hidden="true" /> Take the tour
+          </button>
           <button role="menuitem" type="button" className="account-item" onClick={() => setOpen(false)}>
             <MessageSquare size={15} aria-hidden="true" /> Send feedback
           </button>

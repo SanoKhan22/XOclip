@@ -434,12 +434,12 @@ Source: `bell`, `bellread`, `ntgo`, `acctmenu`, `collapse`, `menu`.
 - [x] Tests — identity block only when accounts are on, `Settings`, `AI usage`, `Take the tour`, `Send feedback` (only when `links.follow`), `Sign out` (only when accounts are on); collapse persists; the mobile drawer has a scrim and takes Escape.
 - [x] Implement, run, commit.
 
-### Task 10: Guided tour
+### Task 10: Guided tour — DONE
 
 **Files:** create `saas/web/features/shell/tour.tsx`; modify `workspace-shell.tsx`; test `saas/web/e2e/local-tour.spec.ts`
 
-- [ ] Tests — first run offers the tour when `status.tour` is true, steps move and finish, replay from the account menu, dismiss persists.
-- [ ] Implement, run, commit.
+- [x] Tests — first run offers the tour when `status.tour` is true, steps move and finish, replay from the account menu, dismiss persists.
+- [x] Implement, run, commit.
 
 ---
 

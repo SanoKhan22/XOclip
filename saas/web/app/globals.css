@@ -676,3 +676,21 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
   .rail-scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(39, 26, 19, .35); border: 0; }
   .rail.mini { width: auto; }
 }
+
+/* The guided tour: a dimmed page with the step card over it. */
+.tour { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; }
+.tour-dim { position: absolute; inset: 0; background: rgba(39, 26, 19, .45); }
+.tour-card { position: relative; width: min(480px, 100%); padding: 22px; border-radius: 16px; background: #fff; border: 1px solid var(--line-strong); }
+.tour-x { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--secondary); }
+.tour-x:hover { background: var(--surface); }
+.tour-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.tour-chips span { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 12px; color: var(--secondary); }
+.tour-card h2 { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+.tour-card p { font-size: 14px; line-height: 1.5; color: var(--secondary); }
+.tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.tour-progress { flex: 1; height: 4px; border-radius: 999px; background: var(--surface); overflow: hidden; }
+.tour-progress i { display: block; height: 100%; background: var(--orange); transition: width .2s ease; }
+.tour-n { font-size: 12px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.tour-back { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line-strong); }
+.tour-back:disabled { opacity: .4; }
+.tour-next { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 16px; border-radius: 10px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 600; }
