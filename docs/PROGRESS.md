@@ -10,15 +10,16 @@ steps, verification, debugging, and agent handoffs.
 ## Up next
 
 - [ ] Continue the [library loading and editor design](EXECUTION.md#library-loading-and-editor-design) on 8769. Warm signed-in timings and in-page library return are verified. Hard refresh, first request after API idle and broader caching remain open.
-- [ ] Verify the [remake allowance](EXECUTION.md#recorded-clip-trim-and-remake) with a regular invited account.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
-- [ ] Connect creator storage and Setup, recorded links, Live and the remaining Settings and operator controls.
+- [ ] Start the [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout) with workspace-owned profiles and recorded clip defaults.
 - [ ] Build and verify the one-time import before retiring Studio and its proxy.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — The owner confirmed remake accounting works for regular invited accounts. Reviewed the existing creator provider, Setup and Live calls and recorded the hosted rollout. The first implementation slice is workspace-owned creator profiles and recorded clip defaults. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Deployed Delete video with an eight-second Undo toast on 8769 after migration 0013 and the Modal video-deletion rollout. Verified 38 hosted checks and desktop/mobile fixtures. The live Videos page returned 200, anonymous DELETE returned 401, and off-origin DELETE returned 403. The owner confirmed Delete video with a regular invited account. [Video deletion checklist](EXECUTION.md#delete-a-hosted-video)
 

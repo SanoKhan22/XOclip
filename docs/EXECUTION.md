@@ -256,6 +256,14 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [ ] Build the one-time snapshot import. Provide a dry-run command with an explicit source snapshot, destination workspace and manifest. Require an explicit apply option before cloud writes. Import selected creators, settings, test videos and available clips through authorized cloud paths. Verify repeated imports, conflict reports, workspace isolation, counts and playback. Retain the source backup.
 - [ ] Remove the mode flags, Studio proxy and legacy links after replacements pass. Test Google and email accounts, upload, replay, clip actions, creator settings and monitoring on desktop and phone with port 8768 stopped in a controlled check. Keep rollback on a known-good cloud release. Retire the Studio service after owner approval and verified import.
 
+### Hosted Creators rollout
+
+- [x] Trace the existing screens. The creator provider lists and creates through Studio `/api/creators`. Setup saves and deletes through the per-creator Studio route. Live and avatar reads also depend on Studio. Use the existing Next.js picker, workspace tabs and Setup screen.
+- [ ] **Profiles and recorded defaults.** Add a workspace-owned creator table in the next migration. Add bearer-authenticated FastAPI list, create, read and patch endpoints under `/v1/workspaces/{workspace_id}/creators`. Validate names and recorded clip options, preserve omitted fields on updates, and keep defaults explicit. Allow members to read and restrict writes to workspace owners. Verify multiple creators with the same display name, round-trips, invalid inputs, and foreign workspace denial on disposable PostgreSQL.
+- [ ] **Picker and Setup.** On hosted builds, use the authorized personal workspace and load creators through FastAPI. Reuse the sidebar, picker and Setup fields. Show unavailable controls for settings that still need a cloud contract. Verify create, edit, refresh, sign-out and clean network logs on 8769 before exposing the new path to the pilot.
+- [ ] **Recorded job attribution.** Add an optional workspace-bound creator reference to hosted uploads and jobs where needed. Verify the selected creator and effective defaults reach the worker, the completed project appears under that creator, and unassigned jobs still work.
+- [ ] **Channels and imports.** Verify supported platform identities and channel ownership, then connect recorded source preview and import one platform at a time. Test usage accounting and replay before enabling each platform. Keep Live on its separate worker and allowance checklist.
+
 ### Library loading and editor design
 
 Use the existing design on 8769 as the baseline. Keep the left sidebar, Grid/List preference, video cards, vertical clip cards, clip dialog and current control positions. New states should fit inside those surfaces. At narrow widths, keep the clip preview and playback controls above the editor fields. Preserve keyboard focus when a background refresh or remake replaces data.
@@ -350,7 +358,7 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 - [x] Show the estimated charge and available time beside the existing Save and re-make button. Verify the estimate follows timing edits and refreshes the balance after admission.
 - [x] Apply migration 0011 in the pilot Supabase project before deploying backend code. Grant SELECT and INSERT on `xoclip.remake_usage` to `xoclip_stage_api`. Verified that the worker and direct authenticated role cannot read it, the API role cannot update it, and there are no historical reservations.
 - [x] Deploy Modal API v3 tagged `remake-allowance` and rebuild 8769. The health check passed, the Videos and Usage pages returned 200, and anonymous processing-usage requests through both origins returned 401. On disposable PostgreSQL, 36 hosted checks passed and a rolled-back deletion probe preserved the reservation. Both Next.js builds and all 24 desktop and mobile fixtures passed.
-- [ ] Verify a regular invited account's balance through one live remake. Compare the estimate, the new reservation, and the balance after submission. Keep the synthetic and historical evidence separate.
+- [x] The owner confirmed on regular invited accounts that an accepted remake deducts the estimated time once. The hosted regression separately verifies replay and cross-workspace accounting.
 
 For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
