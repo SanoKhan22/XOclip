@@ -250,6 +250,15 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [ ] Build the one-time snapshot import. Provide a dry-run command with an explicit source snapshot, destination workspace and manifest. Require an explicit apply option before cloud writes. Import selected creators, settings, test videos and available clips through authorized cloud paths. Verify repeated imports, conflict reports, workspace isolation, counts and playback. Retain the source backup.
 - [ ] Remove the mode flags, Studio proxy and legacy links after replacements pass. Test Google and email accounts, upload, replay, clip actions, creator settings and monitoring on desktop and phone with port 8768 stopped in a controlled check. Keep rollback on a known-good cloud release. Retire the Studio service after owner approval and verified import.
 
+### Home and All Videos parity repair
+
+- [x] Trace the six owner screenshots against the migrated Next.js routes. On the combined build, Home chooses the Studio composer first. Its unassigned submission opens the bare Videos URL. Videos chooses the hosted adapter first and reads a different job store. The cloud upload box is a fresh composer.
+- [x] Trace the cloud upload error through the preview access log. Upload creation returned 201. Two first-part signing requests returned 200 without a subsequent finalize request. An earlier signing request returned 502. The next operation after successful signing is a browser PUT directly to private R2.
+- [ ] Verify a signed part preflight and PUT from the numeric loopback origin. Inspect the bucket CORS rule and the separate nginx upstream connection errors. Verify finalize and one job admission with a short approved sample.
+- [ ] Keep the existing Home and library presentation. Connect the shared composer submission to one hosted job and navigate using its returned ID. Verify a single upload from Home opens that same job after reload. Cover upload retry without a duplicate job.
+- [ ] Map every creator and Options field to a persisted workspace setting or job input and verify the worker actually uses the submitted values. Verify recorded links and creator attribution. Compare against the migrated composer and the reference HTML.
+- [ ] Supply source thumbnails, duration, clip counts, scores and clip media to the existing cards and project results. Wire Favourites, Collections, selection, editing and posting to authorized operations. Verify the buttons, icons, layouts and persistence against the screenshot references before owner review.
+
 ### 8769 Google and All Videos preview
 
 The 8769 preview enables both temporary build switches. The hosted switch selects the shared auth and All Videos. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.

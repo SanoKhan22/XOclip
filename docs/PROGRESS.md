@@ -17,6 +17,9 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Reviewed all six owner screenshots and traced the Home-to-library mismatch. Home submits to Studio while All Videos on the same origin lists hosted jobs. The hosted rendering branches omit composer options, library controls and card metadata. The signed-in screenshot shows two cloud videos. Preview logs located the interrupted cloud upload before finalization. [Repair checklist](EXECUTION.md#home-and-all-videos-parity-repair)
+
+
 - 2026-12-02 — Investigated a signed-in 8769 library with no videos. The browser showed FastAPI's pilot invite error before workspace lookup. A read-only Supabase check confirmed that the intended verified account still owns two completed hosted jobs and seven published clips. All Videos now identifies the active Supabase session by email. The 8769 export built and desktop and mobile cloud-library fixtures passed, including display of the active account before and after switching. The invite rules, ownership and stored media were left in place. The invited Google session and live playback check are still open.
 
 - 2026-12-02 — The 8769 shell now shares the Supabase Google session and callback with the HTTPS build. All Videos uses workspace-scoped hosted jobs, clips and R2 links in the existing layout and dialog. The 8769 combined export and the isolated hosted-only export built successfully. `npm run typecheck` and `nginx -t` passed. The 8769 fixture run passed 34 Chromium checks, including the cloud library, local Settings and notifications. The hosted-only export passed 16 Chromium checks. For fixture job `owner-job`, the owner received the clip and a byte-for-byte MP4 download. A second account had an empty library, received 404 for the same job ID, and obtained no media. The cloud library made zero Studio requests.
