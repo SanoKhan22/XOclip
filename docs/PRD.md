@@ -87,6 +87,7 @@ The API admits only ready sources in the authenticated workspace. It commits the
 | `GET /v1/workspaces/{workspace_id}/jobs/{job_id}` | Return the job ID, source ID, timestamp, status, stage, progress from 0 to 1, and cancellation flag. |
 | `POST /v1/workspaces/{workspace_id}/jobs/{job_id}/cancel` | Cancel a queued job and free its active slot. For a running job, record the request and keep it active until the worker stops. |
 | `GET /v1/me/processing-usage` | Return source seconds used and remaining today, the daily limit, and the next reset for the signed-in account. Unlimited accounts receive a null limit and remaining balance. |
+| `GET /v1/me/profile` | Return the signed-in account ID and verified email. Use the same invite gate as hosted jobs and prevent caching. |
 
 Give pilot accounts 20 minutes of recorded source video each UTC day, shared across every workspace they use. Measure the stored MP4 on the server, round partial seconds up, and reserve the verified seconds when admitting the job. Show used and remaining time in the upload form. A single video must fit within the account's remaining time. For the pilot, accepted jobs keep their reservation through failure or cancellation. A submission replay or worker recovery reuses the same reservation. Earlier jobs without a recorded duration remain readable. Verify older ready uploads before admitting new quota-limited jobs from them.
 

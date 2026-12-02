@@ -12,6 +12,8 @@ type AuthConfig = { url: string; publishable_key: string };
 const text = (error: unknown) => error instanceof Error ? error.message : "Something went wrong.";
 
 const HOSTED_HOME_RETURN = "xoclip-hosted-home-return";
+const ACCOUNT_PATHS = { profile: "/settings/profile/", usage: "/usage/" } as const;
+const RETURN_PATHS = new Set<string>(["1", "/videos/", ...Object.values(ACCOUNT_PATHS)]);
 const PAGE_SIZE = 10;
 const jobLabels: Record<Job["status"], string> = {
   queued: "Queued", running: "Processing", done: "Clips ready", failed: "Failed", cancelled: "Cancelled",
@@ -23,13 +25,18 @@ function processingTime(seconds: number) {
   return remainder ? `${minutes} min ${remainder} sec` : `${minutes} min`;
 }
 
-export function StagingUpload({ dashboard = false, library = false }: { dashboard?: boolean; library?: boolean }) {
+export function StagingUpload({ dashboard = false, library = false, account }: {
+  dashboard?: boolean; library?: boolean; account?: keyof typeof ACCOUNT_PATHS;
+}) {
   const [auth, setAuth] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState("");
   const [quotaExempt, setQuotaExempt] = useState(false);
-  const [usage, setUsage] = useState<ProcessingUsage>();
+  const [usageRecord, setUsage] = useState<{ user: string; value: ProcessingUsage }>();
   const [usageRefresh, setUsageRefresh] = useState(0);
+  const [usageError, setUsageError] = useState("");
+  const [profile, setProfile] = useState<{ id: string; email: string | null }>();
+  const [profileRetry, setProfileRetry] = useState(0);
   const [file, setFile] = useState<File>();
   const [job, setJob] = useState<Job>();
   const [recentJobs, setRecentJobs] = useState<RecentJob[]>();
@@ -54,6 +61,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   const previewRequest = useRef<AbortController | null>(null);
   const results = useRef<HTMLElement>(null);
   const user = session?.user.id;
+  const usage = usageRecord?.user === user ? usageRecord?.value : undefined;
   const token = session?.access_token ?? "";
   const endpoint = user && workspace ? `/v1/workspaces/${workspace}` : "";
 
@@ -67,7 +75,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
       });
       const { data } = client.auth.onAuthStateChange((_event, next) => {
         const destination = sessionStorage.getItem(HOSTED_HOME_RETURN);
-        if (next && location.pathname === "/staging/" && (destination === "1" || destination === "/videos/")) {
+        if (next && location.pathname === "/staging/" && destination && RETURN_PATHS.has(destination)) {
           sessionStorage.removeItem(HOSTED_HOME_RETURN);
           location.replace(destination === "1" ? "/" : destination);
           return;
@@ -94,22 +102,40 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   }, []);
 
   useEffect(() => {
-    if (!user || !token) return;
+    if (!user || !token || account === "profile") return;
     const controller = new AbortController();
     let resetTimer: ReturnType<typeof setTimeout>;
     request<ProcessingUsage>("/v1/me/processing-usage", token, { signal: controller.signal }).then((next) => {
       if (controller.signal.aborted) return;
-      setUsage(next);
+      setUsage({ user, value: next });
+      setUsageError("");
       resetTimer = setTimeout(() => setUsageRefresh((value) => value + 1),
         Math.max(1000, Date.parse(next.resets_at) - Date.now() + 1000));
-    }).catch(() => {
-      if (!controller.signal.aborted) setUsage(undefined);
+    }).catch((failure) => {
+      if (!controller.signal.aborted) {
+        setUsage(undefined);
+        setUsageError(text(failure));
+      }
     });
     return () => { controller.abort(); clearTimeout(resetTimer); };
-  }, [user, token, usageRefresh]);
+  }, [user, token, usageRefresh, account]);
 
   useEffect(() => {
-    if (!user || !token) return;
+    if (!user || !token || account !== "profile") return;
+    const controller = new AbortController();
+    request<{ id: string; email: string | null }>("/v1/me/profile", token, { signal: controller.signal })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        if (next.id !== user) throw new Error("Couldn’t verify this profile.");
+        setProfile(next);
+        setError("");
+      })
+      .catch((failure) => { if (!controller.signal.aborted) setError(text(failure)); });
+    return () => controller.abort();
+  }, [user, token, account, profileRetry]);
+
+  useEffect(() => {
+    if (!user || !token || account) return;
     const controller = new AbortController();
     request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token, {
       method: "POST", signal: controller.signal,
@@ -123,7 +149,7 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
       setError(text(failure));
     });
     return () => controller.abort();
-  }, [user, token]);
+  }, [user, token, account]);
 
   useEffect(() => {
     if (!endpoint || !token) return;
@@ -182,7 +208,8 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   async function signIn() {
     if (!auth) return;
     setError("");
-    if (dashboard || library) sessionStorage.setItem(HOSTED_HOME_RETURN, library ? "/videos/" : "1");
+    if (account) sessionStorage.setItem(HOSTED_HOME_RETURN, ACCOUNT_PATHS[account]);
+    else if (dashboard || library) sessionStorage.setItem(HOSTED_HOME_RETURN, library ? "/videos/" : "1");
     else sessionStorage.removeItem(HOSTED_HOME_RETURN);
     const { error: failure } = await auth.auth.signInWithOAuth({
       provider: "google",
@@ -204,6 +231,8 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
     setWorkspace("");
     setQuotaExempt(false);
     setUsage(undefined);
+    setUsageError("");
+    setProfile(undefined);
     setJob(undefined);
     setRecentJobs(undefined);
     setHistoryError("");
@@ -330,6 +359,44 @@ export function StagingUpload({ dashboard = false, library = false }: { dashboar
   const Content = dashboard || library ? "section" : "main";
   const selectedMedia = selectedClip && links[`${jobId}/${selectedClip.id}`];
   const signInButton = <Button onClick={() => void signIn()} disabled={!auth}>Sign in with Google</Button>;
+  if (account) {
+    const profilePage = account === "profile";
+    return (
+      <section className="video-library space-y-5">
+        <header className="video-library-header"><h1>{profilePage ? "Profile" : "Processing usage"}</h1></header>
+        {!session && signInButton}
+        {session && (
+          <div className="home-card space-y-4">
+            {profilePage && profile && profile.id === user && (
+              <dl className="space-y-3">
+                <div><dt className="text-sm font-semibold">Verified email</dt><dd className="break-all">{profile.email ?? "Unavailable"}</dd></div>
+                <div><dt className="text-sm font-semibold">Sign-in method</dt><dd>Google</dd></div>
+              </dl>
+            )}
+            {!profilePage && usage && (
+              <>
+                <dl className="grid gap-4 sm:grid-cols-3">
+                  <div><dt>Used today</dt><dd className="text-xl font-semibold">{processingTime(usage.used_seconds)}</dd></div>
+                  <div><dt>Remaining today</dt><dd className="text-xl font-semibold">{usage.remaining_seconds === null ? "Unlimited" : processingTime(usage.remaining_seconds)}</dd></div>
+                  <div><dt>Daily allowance</dt><dd className="text-xl font-semibold">{usage.limit_seconds === null ? "Unlimited" : processingTime(usage.limit_seconds)}</dd></div>
+                </dl>
+                <p className="text-sm">Based on the length of your recorded videos. Resets at midnight UTC.</p>
+              </>
+            )}
+            {profilePage && !profile && !error && <p role="status">Loading your profile…</p>}
+            {!profilePage && !usage && !usageError && <p role="status">Loading your processing usage…</p>}
+            {!profilePage && usageError && <p role="alert">{usageError}</p>}
+            <div className="flex flex-wrap gap-2">
+              {profilePage && error && <Button variant="secondary" onClick={() => { setError(""); setProfileRetry((value) => value + 1); }}>Retry profile</Button>}
+              {!profilePage && <Button variant="secondary" onClick={() => setUsageRefresh((value) => value + 1)}>Refresh usage</Button>}
+              <Button variant="secondary" onClick={() => void signOut()}>Sign out</Button>
+            </div>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    );
+  }
   const accountBar = session && (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm break-all">{session.user.email}</p>

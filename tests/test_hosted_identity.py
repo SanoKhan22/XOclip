@@ -56,6 +56,11 @@ def main():
         for token in ("second", "unconfirmed", "email-only"):
             assert staging.post(endpoint, headers=bearer(token)).status_code == 403
         assert staging.get("/v1/me", headers=bearer("first")).json()["id"] == str(first)
+        profile = staging.get("/v1/me/profile", headers=bearer("first"))
+        assert profile.status_code == 200 and profile.headers["Cache-Control"] == "no-store"
+        assert profile.json() == {"id": str(first), "email": "owner@example.test"}
+        assert staging.get("/v1/me/profile", headers=bearer("second")).status_code == 403
+        assert staging.get("/v1/me/profile").status_code == 401
         print("PASS staging only allows the verified email of an invited Google user")
 
     with TestClient(create_app(settings, auth_transport=httpx.MockTransport(supabase))) as client:
@@ -90,6 +95,9 @@ def main():
         workspace_url = f"/v1/workspaces/{workspace['id']}"
         assert client.get("/v1/me", headers=bearer("first")).json() == {"id": str(first), "workspaces": [workspace]}
         assert client.get("/v1/me", headers=bearer("second")).json() == {"id": str(second), "workspaces": []}
+        second_profile = client.get("/v1/me/profile", headers=bearer("second"),
+                                    params={"user_id": str(first)})
+        assert second_profile.json() == {"id": str(second), "email": "other@example.test"}
         with psycopg.connect(settings.database_url) as conn:
             assert conn.execute("SELECT COUNT(*) FROM xoclip.workspaces WHERE personal_owner_id = %s",
                                 (first,)).fetchone() == (1,)

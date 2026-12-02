@@ -427,12 +427,12 @@ Source: `bell`, `bellread`, `ntgo`, `acctmenu`, `collapse`, `menu`.
 - [x] **Step 2–5:** implement against `GET /api/notifications` and `POST /api/notifications/read`; do not follow an arbitrary `link` — only allow a path that starts with `/` and not `//`.
 - [x] **Step 6: Commit.**
 
-### Task 9: Account menu, collapse and mobile drawer
+### Task 9: Account menu, collapse and mobile drawer — DONE
 
 **Files:** create `saas/web/features/shell/account-menu.tsx`; modify `workspace-shell.tsx`; test `saas/web/e2e/local-shell.spec.ts`
 
-- [ ] Tests — identity block only when accounts are on, `Settings`, `AI usage`, `Take the tour`, `Send feedback` (only when `links.follow`), `Sign out` (only when accounts are on); collapse persists; the mobile drawer has a scrim and takes Escape.
-- [ ] Implement, run, commit.
+- [x] Tests — identity block only when accounts are on, `Settings`, `AI usage`, `Take the tour`, `Send feedback` (only when `links.follow`), `Sign out` (only when accounts are on); collapse persists; the mobile drawer has a scrim and takes Escape.
+- [x] Implement, run, commit.
 
 ### Task 10: Guided tour
 

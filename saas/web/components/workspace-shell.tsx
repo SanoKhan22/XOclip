@@ -1,19 +1,21 @@
 "use client";
 
-import { Film, FolderOpen, House, Settings, Upload } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Film, FolderOpen, House, Menu, Settings, Upload } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { CreatorNavigation, LocalCreatorsProvider } from "@/features/creators/local-creators";
 import { buttonClass } from "@/components/ui/button";
 import { NotificationBell } from "@/features/shell/notifications";
+import { AccountMenu, type Account } from "@/features/shell/account-menu";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   if (pathname === "/staging" || pathname.startsWith("/staging/")) return children;
   const local = process.env.NEXT_PUBLIC_XOCLIP_LOCAL_RESULTS === "1";
+  const route = pathname.replace(/\/$/, "");
   const hosted = !local && process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1"
-    && (pathname === "/" || pathname.replace(/\/$/, "") === "/videos");
+    && ["", "/videos", "/settings/profile", "/usage"].includes(route);
   const shell = <Shell local={local} hosted={hosted}>{children}</Shell>;
   return local ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
 }
@@ -25,12 +27,31 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
   const BrandLink = hosted ? "a" : Link;
   // The unread count comes from /api/status, which the whole page already loads.
   const [unread, setUnread] = useState(0);
+  const [user, setUser] = useState<Account>();
+  const [accounts, setAccounts] = useState(false);
+  // `localStorage.setItem("mini", ...)` in the built-in shell: the collapsed rail is remembered.
+  const [mini, setMini] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+
+  useEffect(() => {
+    try { setMini(localStorage.getItem("mini") === "1"); } catch { /* A private window cannot remember. */ }
+  }, []);
+
+  function collapse(next: boolean) {
+    setMini(next);
+    try { localStorage.setItem("mini", next ? "1" : ""); } catch { /* Keep going without the memory. */ }
+  }
   useEffect(() => {
     if (!local) return;
     const controller = new AbortController();
     fetch("/api/status", { cache: "no-store", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((status) => { if (!controller.signal.aborted) setUnread(Number(status?.unread ?? 0)); })
+      .then((status) => {
+        if (controller.signal.aborted) return;
+        setUnread(Number(status?.unread ?? 0));
+        setUser(status?.user ?? undefined);
+        setAccounts(status?.accounts !== false);
+      })
       .catch(() => { /* No badge beats a broken header. */ });
     return () => controller.abort();
   }, [local, pathname]);
@@ -38,16 +59,19 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
   return (
     <div className={local || hosted ? "workspace workspace-local" : "workspace"}>
       <a className="skip-link" href="#main">Skip to content</a>
-      <aside className="rail">
+      {drawer && <button type="button" className="rail-scrim" aria-label="Close the menu" onClick={() => setDrawer(false)} />}
+      <aside className={hosted ? "rail max-[860px]:static! max-[860px]:transform-none!" : mini ? "rail mini" : drawer ? "rail open" : "rail"}>
         <BrandLink className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip
         </BrandLink>
         {hosted ? (
-          <nav className="local-navigation" aria-label="Workspace">
+          <nav className="local-navigation flex-wrap" aria-label="Workspace">
             <a className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}><House size={16} aria-hidden="true" /> Home</a>
             <a className="rail-link" href="/videos/" aria-current={videos ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</a>
-            {!videos && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
+            {pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
+            <a className="rail-link" href="/settings/profile/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Profile</a>
+            <a className="rail-link" href="/usage/" aria-current={pathname.replace(/\/$/, "") === "/usage" ? "page" : undefined}>Usage</a>
           </nav>
         ) : local ? (
           <>
@@ -59,6 +83,11 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
             </nav>
             <Suspense fallback={null}><CreatorNavigation /></Suspense>
             <Link className="rail-link local-settings" href="/settings/" aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
+            <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
+              onClick={() => collapse(!mini)}>
+              {mini ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
+              <span>Collapse</span>
+            </button>
           </>
         ) : (
           <>
@@ -72,8 +101,14 @@ function Shell({ children, local, hosted }: { children: ReactNode; local: boolea
 
       <div className="workspace-body">
         <header className="topbar">
+          {local && (
+            <button type="button" className="rail-open" aria-label="Show the menu" onClick={() => setDrawer(true)}>
+              <Menu size={18} aria-hidden="true" />
+            </button>
+          )}
           <span className="topbar-label">{(local || hosted) && pathname === "/" ? "Home" : (local || hosted) && videos ? "All videos" : local && settings ? "Settings" : "Creator workspace"}</span>
           {local && <NotificationBell unread={unread} onCountChange={setUnread} />}
+          {local && <AccountMenu user={user} accounts={accounts} />}
           {!local && !hosted && <Link className={buttonClass()} href="/upload/">
             <Upload size={16} aria-hidden="true" /> Upload video
           </Link>}

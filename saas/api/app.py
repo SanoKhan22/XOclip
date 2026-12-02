@@ -31,6 +31,10 @@ class Account(BaseModel):
     id: UUID
     workspaces: list[Workspace]
 
+class Profile(BaseModel):
+    id: UUID
+    email: str | None
+
 
 class PersonalWorkspace(Workspace):
     job_quota_exempt: bool = False
@@ -87,6 +91,11 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
         limit = None if has_job_quota_exemption(request) else settings.max_daily_source_seconds
         used = usage["used_seconds"]
         return {**usage, "limit_seconds": limit, "remaining_seconds": max(0, limit - used) if limit is not None else None}
+
+    @app.get("/v1/me/profile", response_model=Profile)
+    def profile(request: Request, response: Response, user_id: UserId):
+        response.headers["Cache-Control"] = "no-store"
+        return {"id": user_id, "email": request.state.verified_email}
 
     @app.post("/v1/workspaces/personal", response_model=PersonalWorkspace, response_model_exclude_defaults=True)
     def personal_workspace(request: Request, response: Response, user_id: UserId, conn: Database):

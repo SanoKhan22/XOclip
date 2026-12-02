@@ -67,6 +67,8 @@ Hosted Home uses the shared workspace layout and the verified cloud upload, rece
 
 The Home composer opens the admitted job in `/videos/?job=<id>`. All Videos uses the same account and workspace. It shows recent files and status with a Load more action, and opens clips in a keyboard-dismissible preview dialog with a download link. The existing `/staging/` upload route remains available. This slice covers the file input and cloud library. Platform link imports, hosted Live and any local library import have their own acceptance checks.
 
+Open Profile at `/settings/profile/` and Processing Usage at `/usage/` from the hosted sidebar. Both use the same invited Google session and return to the requested screen after sign-in. Profile shows the verified email. Usage shows consumed, remaining, and daily source-video time.
+
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
 - [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)
 - [x] Verify access with an invited Google session and replay an existing clip on the deployed Home route. The owner confirmed playback from Recent jobs.

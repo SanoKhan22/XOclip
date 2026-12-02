@@ -6,6 +6,41 @@ const job = { id: "pilot-job", filename: "pilot.mp4", status: "done", stage: "Re
 
 test.skip(process.env.XOCLIP_TEST_HOSTED_HOME !== "1", "Requires the hosted pilot dashboard build.");
 
+test("hosted Profile and Usage keep two accounts separate", async ({ browser, baseURL, viewport }) => {
+  for (const [id, seconds, remaining] of [["tester-one", 480, "12 min"], ["tester-two", 0, "20 min"]] as const) {
+    const context = await browser.newContext({ baseURL, viewport });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript((userId) => {
+        sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+          access_token: userId, refresh_token: "pilot-refresh", expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user: { id: userId, email: "browser-only@example.test" },
+        }));
+      }, id);
+      await page.route("**/staging/config", (route) => route.fulfill({
+        json: { url: project, publishable_key: "sb_publishable_fixture" },
+      }));
+      await page.route("**/v1/me/profile", (route) => {
+        expect(route.request().headers().authorization).toBe(`Bearer ${id}`);
+        return route.fulfill({ json: { id, email: `${id}@example.test` } });
+      });
+      await page.route("**/v1/me/processing-usage", (route) => {
+        expect(route.request().headers().authorization).toBe(`Bearer ${id}`);
+        return route.fulfill({ json: { used_seconds: seconds, limit_seconds: 1200, remaining_seconds: 1200 - seconds,
+          resets_at: new Date(Date.now() + 3600000).toISOString() } });
+      });
+      await page.goto("/settings/profile/");
+      await expect(page.getByText(`${id}@example.test`, { exact: true })).toBeVisible();
+      await expect(page.getByText("browser-only@example.test")).toHaveCount(0);
+      await page.getByRole("link", { name: "Usage", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Processing usage" })).toBeVisible();
+      await expect(page.getByText("Remaining today", { exact: true }).locator("+ dd")).toHaveText(remaining);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("hosted Home reopens a cloud job in the shared dashboard", async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
