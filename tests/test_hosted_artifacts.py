@@ -127,7 +127,18 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     with workspaces.open_database(database_url) as conn:
         attempt = conn.execute("SELECT id FROM xoclip.job_attempts WHERE job_id = %s", (job_id,)).fetchone()["id"]
         next_revision = remakes.create(conn, workspace, attempt, "clip01", user, uuid4(), edit)
-    assert run_remake(database_url, storage, next_revision["id"], renderer=replacement) == "done"
+    missed = set()
+
+    def lose_delivery_response(key, path):
+        result = put_artifact(key, path)
+        if key not in missed:
+            missed.add(key)
+            raise StorageUnavailable
+        return result
+
+    with patch.object(storage, "put_artifact", side_effect=lose_delivery_response) as delivery:
+        assert run_remake(database_url, storage, next_revision["id"], renderer=replacement) == "done"
+        assert delivery.call_count == 4 and len(missed) == 2
     assert run_remake(database_url, storage, next_revision["id"], renderer=replacement) == "skipped"
     assert client.get(path + "/" + str(next_revision["id"])).json()["status"] == "done"
     updated = client.get(base).json()[0]

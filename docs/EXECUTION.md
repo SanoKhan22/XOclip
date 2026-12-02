@@ -354,6 +354,16 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 
 For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
+#### Remake gateway and storage retry
+
+The 2026-12-02 incident affected job `9a0ac023-6c27-4452-9b48-1135b7e22bc3`, attempt `ad6256e3-a938-4ae9-9afb-ea0dc3aef158`. The 7-second trim of `clip02` published as remake `5a0ce8d7-db12-402e-b75b-8efd89889968`. At 18:57 CET nginx logged unreachable upstream hosts for remake status, editor options and media links. The follow-up POST timed out. Modal had no matching admission and Supabase showed no new remake or reservation. A separate `clip01` remake, `13371fbc-a7a6-4316-92ba-d1ef10f01d22`, was accepted and reserved 20 seconds, then failed on an R2 upload timeout. The last published clip stayed available.
+
+- [x] Reproduce the gateway failure in the browser fixture by making editor options return 502 and the first remake POST return 504 after simulated admission. Use one retry with the same request body and idempotency key.
+- [x] Reproduce a lost R2 response for the MP4 and JPEG and retry each with the same object key under the current lease. Publish only after both succeed. A permanent cover failure still preserves the published clip.
+- [x] Verify that the same clip can be remade again after the gateway recovers. Before the worker retry rollout finished, remakes `21768b37-b1a0-440c-ac8c-844f6a484ea0` and `1d5561a4-58c8-4f01-abda-644afb7aa91a` both reached `done` with exactly one 10-second reservation per remake. Modal logged claim, source staging and publication for the latter.
+- [x] Deploy Modal API and workers v4 tagged `remake-retry` and rebuild 8769. The health endpoint and Videos page returned 200, and the protected remake endpoint returned 401 without a session. All 36 hosted checks and 24 desktop and mobile fixtures passed.
+- [ ] Observe a live gateway or object-upload retry after rollout. The regression fixtures forced both failure modes and verified recovery.
+
 ### 8769 Google and All Videos preview
 
 The 8769 preview enables both temporary build switches. The hosted switch selects shared auth, Home, All Videos, Profile and Usage. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.

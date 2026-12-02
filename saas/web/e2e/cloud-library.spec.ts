@@ -10,6 +10,8 @@ test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cl
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
   let account = "owner";
   let requested = false;
+  let firstOptionsRead = true;
+  const remakeKeys: string[] = [];
   let ready = false;
   const revision = () => ({ id: "fixture-remake", status: ready ? "done" : "running" });
   const favourites = ["j:older-job"];
@@ -59,6 +61,10 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     const jobs = "/v1/workspaces/" + account + "-space/jobs";
     const library = "/v1/workspaces/" + account + "-space";
     if (path === library + "/clip-options") {
+      if (firstOptionsRead) {
+        firstOptionsRead = false;
+        return route.fulfill({ status: 502 });
+      }
       return route.fulfill({ json: { available: true, styles: { bounce: "Bounce", clean: "Clean" }, layouts: { blur: "Blur" } } });
     }
     if (path === "/v1/me/processing-usage") {
@@ -71,9 +77,12 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     const remakes = jobs + "/owner-job/clips/clip-one/remakes";
     if (account === "owner" && path === remakes) {
       if (route.request().method() === "GET") return route.fulfill({ json: requested && !ready ? revision() : null });
-      expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+      const key = route.request().headers()["idempotency-key"];
+      expect(key).toBeTruthy();
+      remakeKeys.push(key);
       expect(route.request().postDataJSON().end).toBe(7);
       requested = true;
+      if (remakeKeys.length === 1) return route.fulfill({ status: 504 });
       return route.fulfill({ status: 202, json: revision() });
     }
     if (path === remakes + "/fixture-remake" && account === "owner") return route.fulfill({ json: revision() });
@@ -174,6 +183,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(dialog.getByText("20 min remaining today", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Save and re-make clip" }).click();
   await expect(dialog.getByText("Remaking clip…")).toBeVisible();
+  expect(remakeKeys).toEqual([remakeKeys[0], remakeKeys[0]]);
   await expect(video).toHaveAttribute("src", clipPath);
   await expect(dialog.getByText("19 min 53 sec remaining today", { exact: true })).toBeVisible();
   await page.reload();

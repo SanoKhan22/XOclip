@@ -7,6 +7,17 @@ export type HostedRemake = { endpoint: string; token: string; refresh: () => Pro
 type Revision = { id: string; status: "queued" | "running" | "done" | "failed" };
 type Options = { available: boolean; styles: Record<string, string>; layouts: Record<string, string> };
 
+async function requestRemake<T>(path: string, token: string, init: RequestInit) {
+  try {
+    return await request<T>(path, token, init);
+  } catch (failure) {
+    if (!(failure instanceof StagingError) || ![502, 504].includes(failure.status) || init.signal?.aborted) throw failure;
+    await new Promise(resolve => setTimeout(resolve, 750));
+    if (init.signal?.aborted) throw failure;
+    return request<T>(path, token, init);
+  }
+}
+
 export function useHostedRemake(hosted: HostedRemake | undefined, job: string, clip: string) {
   const { endpoint, token, refresh } = hosted ?? {};
   const path = endpoint && `${endpoint}/jobs/${encodeURIComponent(job)}/clips/${encodeURIComponent(clip)}/remakes`;
@@ -21,8 +32,8 @@ export function useHostedRemake(hosted: HostedRemake | undefined, job: string, c
     if (!endpoint || !token || !path) return;
     const controller = new AbortController();
     const init = { signal: controller.signal };
-    Promise.all([request<Options>(endpoint + "/clip-options", token, init),
-      request<Revision | null>(path, token, init)]).then(([options, current]) => {
+    Promise.all([requestRemake<Options>(endpoint + "/clip-options", token, init),
+      requestRemake<Revision | null>(path, token, init)]).then(([options, current]) => {
       if (!init.signal.aborted) {
         setOptions(options);
         setRevision(current);
@@ -68,7 +79,8 @@ export function useHostedRemake(hosted: HostedRemake | undefined, job: string, c
     const key = requestKey.current?.body === body ? requestKey.current.key : crypto.randomUUID();
     requestKey.current = { body, key };
     try {
-      const queued = await request<Revision>(path, token, { method: "POST", body, headers: { "Idempotency-Key": key } });
+      // A gateway timeout can hide a successful admission. Reuse its key.
+      const queued = await requestRemake<Revision>(path, token, { method: "POST", body, headers: { "Idempotency-Key": key } });
       requestKey.current = undefined;
       setPublished(false);
       if (queued.status === "done" && refresh) {

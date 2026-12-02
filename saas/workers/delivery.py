@@ -7,13 +7,12 @@ from saas.events import emit
 from saas.storage.r2 import StorageUnavailable
 
 
-def _store(store, claim, clip_id, key, path, check_active):
+def put_with_retry(store, key, path, check_active, on_retry):
     check_active()
     try:
         return store.put_artifact(key, path)
     except StorageUnavailable:
-        emit("delivery.retry", job_id=claim.job_id, attempt_id=claim.attempt_id, component="worker",
-             clip_id=clip_id, level=logging.WARNING)
+        on_retry()
         check_active()
         return store.put_artifact(key, path)
 
@@ -26,9 +25,13 @@ def upload_clips(store, claim, directory, clips, check_active):
             raise ValueError("Invalid rendered clip filename.")
         path = directory / "clips" / clip["file"]
         key = f"workspaces/{claim.workspace_id}/jobs/{claim.job_id}/attempts/{claim.attempt_id}/clips/{clip_id}.mp4"
-        etag, size = _store(store, claim, clip_id, key, path, check_active)
+        def retry_delivery():
+            emit("delivery.retry", job_id=claim.job_id, attempt_id=claim.attempt_id, component="worker",
+                 clip_id=clip_id, level=logging.WARNING)
+
+        etag, size = put_with_retry(store, key, path, check_active, retry_delivery)
         thumbnail_key = key[:-4] + ".jpg"
-        _store(store, claim, clip_id, thumbnail_key, path.with_suffix(".jpg"), check_active)
+        put_with_retry(store, thumbnail_key, path.with_suffix(".jpg"), check_active, retry_delivery)
         metadata = {name: clip.get(name) for name in
                     ("score", "reason", "description", "hashtags", "style", "layout", "hook", "captions")}
         published.append({**metadata, "id": clip_id, "key": key, "etag": etag, "size": size,

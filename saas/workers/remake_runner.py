@@ -11,6 +11,7 @@ from saas.data import remakes, workspaces
 from saas.data.attempts import LeaseLost
 from saas.events import configure, emit
 
+from .delivery import put_with_retry
 from .remake import ClipEdit, render_edit
 from .runner import HEARTBEAT_SECONDS, LEASE_SECONDS
 
@@ -72,10 +73,14 @@ def run_remake(database_url, store, remake_id, *, renderer=render_edit):
             prefix = (f"workspaces/{claim['workspace_id']}/jobs/{claim['job_id']}"
                       f"/remakes/{claim['id']}/{claim['lease_token']}")
             key, thumbnail = f"{prefix}.mp4", f"{prefix}.jpg"
-            renew()
-            etag, size = store.put_artifact(key, work / "clips" / clip["file"])
-            renew()
-            store.put_artifact(thumbnail, work / "clips" / clip["cover"])
+            def check_delivery():
+                check_active()
+                renew()
+
+            etag, size = put_with_retry(store, key, work / "clips" / clip["file"], check_delivery,
+                                       lambda: event("remake.delivery_retry", artifact="video", level=logging.WARNING))
+            put_with_retry(store, thumbnail, work / "clips" / clip["cover"], check_delivery,
+                           lambda: event("remake.delivery_retry", artifact="cover", level=logging.WARNING))
             check_active()
             metadata = {field: clip.get(field) for field in ("description", "hook", "style", "layout", "captions")}
             status = transaction(remakes.finish, claim, {
