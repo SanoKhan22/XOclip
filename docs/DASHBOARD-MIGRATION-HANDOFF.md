@@ -18,7 +18,7 @@
 Reference date 2026-12-01 for the behaviour it describes. Implementation snapshot `4b52865` on
 `clip/saas-foundation`.
 
-The goal is to port the built-in XOclip interface to Next.js while preserving the original design, every user-facing control, existing data, and the behavior behind each control. The built-in interface at `http://127.0.0.1:8768/app` is the reference and the fallback. The local Next.js review build is at `http://127.0.0.1:8769/`. A route can be implemented, tested, and ready for review while the complete workflow still depends on the built-in interface. Cutover requires the owner's approval for that slice.
+The goal **was** to port the built-in XOclip interface to Next.js while preserving the original design, every user-facing control, existing data, and the behavior behind each control. That work is closed; see the banner above. As a historical record: the built-in interface at `http://127.0.0.1:8768/app` was the reference and the fallback, and the local Next.js review build was at `http://127.0.0.1:8769/`. Cutover required the owner's approval for each slice.
 
 Use the [PRD](PRD.md) for product and service decisions, the [progress log](PROGRESS.md#phase-1-verification) for dated evidence, and [execution plan](EXECUTION.md#13a-creator-dashboard) for task status. This handoff gives the work order and acceptance checks. The [dashboard audit](DASHBOARD-PARITY-AUDIT.md#source-level-action-index) tracks the original actions, and the [creator workspace plan](CREATOR-WORKSPACE-MIGRATION.md#implementation-slices) gives field-level requirements. The audit predates C1. Use the status below and the progress log when old entries describe a gap a later commit addressed.
 

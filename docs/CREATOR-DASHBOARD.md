@@ -1,6 +1,17 @@
 # XOclip creator dashboard implementation plan
 
-**Status** The built-in XOclip dashboard is the creator review surface. The Stage A prototype was reviewed, and its layout was declined.
+> **Partly superseded 2026-12-02.** This plan was written while `saas/web/` was being ported to match the
+> built-in dashboard on port 8768. Since [AGENTS.md](../AGENTS.md) and [PRD.md](PRD.md) moved the frontend to
+> the cloud contract (Supabase Auth, FastAPI in `saas/api/`, Modal, R2), the built-in app is no longer the
+> review surface.
+>
+> **Still current:** [Feature parity before cutover](#feature-parity-before-cutover), which describes how to
+> verify any screen before replacing it, and the screen inventory as a record of what the legacy app did.
+> **Superseded:** the Stage A layout decisions and any step that treats Studio as the data source. For the
+> live gap between the current frontend and backend see [FRONTEND-BACKEND-GAP.md](FRONTEND-BACKEND-GAP.md).
+
+**Status** The cloud build is the creator surface. The built-in dashboard is a behaviour reference only.
+The Stage A prototype was reviewed and its layout declined.
 
 Agents should start with [AGENTS.md](../AGENTS.md), confirm scope in the [PRD](PRD.md), and use the [execution checklist](EXECUTION.md#13a-creator-dashboard) and [progress log](PROGRESS.md) for phase status. Use the executing-plans skill when implementing this plan. Keep the boxes open until the stated checks pass. Record the command, result, revision, and job ID when applicable in [PROGRESS.md](PROGRESS.md).
 
