@@ -14,7 +14,7 @@ from saas.events import emit
 
 from .auth import has_job_quota_exemption
 from .dependencies import Database, UserId
-from .uploads import Storage
+from .uploads import Storage, upload_store
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs", tags=["Jobs"])
 MEDIA_LINK_SECONDS = 300
@@ -28,6 +28,7 @@ class NewJob(BaseModel):
 class Job(BaseModel):
     id: UUID
     source_id: UUID
+    filename: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"]
     stage: str
     progress: float
@@ -37,6 +38,9 @@ class Job(BaseModel):
 
 class RecentJob(Job):
     filename: str
+    clip_count: int
+    thumbnail_url: str | None = None
+    source_seconds: int | None = None
 
 
 class Clip(BaseModel):
@@ -45,6 +49,15 @@ class Clip(BaseModel):
     start: float
     end: float
     size: int
+    thumbnail_url: str | None = None
+    score: int | None = None
+    reason: str | None = None
+    description: str | None = None
+    hashtags: list[str] | None = None
+    style: str | None = None
+    layout: str | None = None
+    hook: str | None = None
+    captions: bool | None = None
 
 
 class ClipLinks(BaseModel):
@@ -122,12 +135,16 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
 
 
 @router.get("", response_model=list[RecentJob])
-def recent(workspace_id: UUID, response: Response, user_id: UserId, conn: Database, before: UUID | None = None):
+def recent(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database, before: UUID | None = None):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     response.headers["Cache-Control"] = "no-store"
-    return [_view(row) for row in jobs.recent_for_member(conn, workspace_id, user_id,
-                                                        limit=RECENT_JOBS_LIMIT, before=before)]
+    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT, before=before)
+    for row in rows:
+        key = row.pop("thumbnail_key")
+        if key:
+            row["thumbnail_url"] = upload_store(request).sign_thumbnail(key, MEDIA_LINK_SECONDS)
+    return [_view(row) for row in rows]
 
 
 @router.get("/{job_id}", response_model=Job)
@@ -141,15 +158,19 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     if job["status"] in ("done", "failed"):
         raise HTTPException(409, "This job has already finished.")
     if job["cancel_requested_at"] is None and job["status"] != "cancelled":
-        job = jobs.request_cancel(conn, job_id, queued=job["status"] == "queued")
+        job = {**job, **jobs.request_cancel(conn, job_id, queued=job["status"] == "queued")}
     return _view(job)
 
 
 @router.get("/{job_id}/clips", response_model=list[Clip])
-def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database):
+def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
     _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
-    return artifacts.list_for_member(conn, workspace_id, job_id, user_id)
+    rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
+    for row in rows:
+        key = row.pop("thumbnail_key")
+        row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
+    return rows
 
 
 @router.get("/{job_id}/clips/{clip_id}/links", response_model=ClipLinks)

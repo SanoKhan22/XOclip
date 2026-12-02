@@ -78,7 +78,7 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
   await nav.getByRole("link", { name: "Recent jobs" }).click();
   await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
   await page.getByRole("link", { name: /pilot\.mp4/ }).click();
-  await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "pilot.mp4" })).toBeVisible();
   await page.getByRole("button", { name: /^Open clip:/ }).click();
   await expect(page.getByRole("link", { name: "Download clip" })).toHaveAttribute("href", "/pilot-download");
 });
@@ -211,21 +211,18 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await expect(page).toHaveURL(/\/videos\/\?job=pilot-job$/);
   expect([created, transfers, finalized]).toEqual([1, 2, 1]);
   await expect(page.getByRole("button", { name: "Upload video" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "All videos" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("group", { name: "Video layout" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /pilot\.mp4/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: "All videos", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("group", { name: "Clip layout" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "pilot.mp4" })).toBeVisible();
   await page.getByRole("button", { name: /^Open clip:/ }).click();
   await expect(page.getByRole("dialog", { name: "Pilot clip" }).getByRole("link", { name: "Download clip" }))
     .toHaveAttribute("href", "/pilot-download");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to All videos" }).click();
   await page.getByRole("button", { name: /Other video\.mp4/ }).click();
   await expect(page).toHaveURL(/job=other-job$/);
-  await page.goForward();
-  await expect(page.getByRole("dialog", { name: "Pilot clip" })).toBeVisible();
-  await expect(page).toHaveURL(/job=pilot-job&clip=clip01$/);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
   await page.getByRole("button", { name: /pilot\.mp4/ }).click();
   await page.reload();
   await expect(page.getByRole("button", { name: "Open clip: Pilot clip" })).toBeVisible();

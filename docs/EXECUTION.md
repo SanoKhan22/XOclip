@@ -261,6 +261,33 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [ ] Map every creator and Options field to a persisted workspace setting or job input and verify the worker actually uses the submitted values. Verify recorded links and creator attribution. Compare against the migrated composer and the reference HTML.
 - [ ] Supply source thumbnails, duration, clip counts, scores and clip media to the existing cards and project results. Wire Favourites, Collections, selection, editing and posting to authorized operations. Verify the buttons, icons, layouts and persistence against the screenshot references before owner review.
 
+### Published clip metadata and project view
+
+- [x] Batch 1 stores the rendered MP4 and JPEG under the same attempt prefix. The worker commits their metadata with the completed attempt. Migration 0008 adds nullable fields for pre-existing rows. FastAPI checks workspace membership before signing JPEG or MP4 access. Only the object key is durable. Signed links expire after 300 seconds.
+- [x] Both job stores render the project summary, clip cards and clip dialog from the shared React project view. Check the real score and cover, copy the complete post, download directly from the card, open the editor and inspect the pending actions. Test a retry, old-format clip and foreign workspace as well.
+- [ ] Apply 0008 to the hosted XOclip database, deploy the API and worker together with the hosted Next.js export, then run one new generation. Verify both private files, every metadata field and the rendered result on 8769 and HTTPS. Rollback uses the prior application revision with the additive schema retained.
+
+#### Batch 2 and Batch 3 FastAPI contract
+
+All paths below start with `/v1/workspaces/{workspace_id}`. These are planned routes. Read the user from the verified bearer token and scope every referenced job, clip, collection, account and creator to that workspace.
+
+| Batch | Method and path | UI behavior |
+|---|---|---|
+| 2 | GET /library | Return favourites, collections and saved project/clip references. |
+| 2 | PUT, DELETE /favourites/{kind}/{item_id} | Save or remove a favourite. Clip references must include their job ID. |
+| 2 | POST /collections · PATCH, DELETE /collections/{collection_id} | Create, rename or delete a collection. |
+| 2 | PUT, DELETE /collections/{collection_id}/items/{kind}/{item_id} | Add or remove a job or a job-qualified clip reference. |
+| 2 | GET /clip-options | Return supported styles, layouts, timing and facecam settings. |
+| 2 | POST /jobs/{job_id}/clips/{clip_id}/remakes | Validate timing, text, captions and layout. Reserve a revision using an idempotency key and enqueue rendering. |
+| 2 | GET /jobs/{job_id}/clips/{clip_id}/remakes/{remake_id} | Poll revision status. Keep the prior playable revision until replacement MP4 and cover are both committed. |
+| 3 | GET /social-accounts · DELETE /social-accounts/{account_id} | List connected posting destinations or disconnect one. |
+| 3 | POST /social-accounts/{provider}/connect · GET /social-accounts/{provider}/callback | Start OAuth and bind the provider callback to the initiating user and workspace with verified state. |
+| 3 | POST, GET /jobs/{job_id}/clips/{clip_id}/posts | Post now or enqueue per selected account with an idempotency key. Read delivery status and errors per destination. |
+| 3 | GET /posts · PATCH, DELETE /posts/{post_id} | View the queue, reschedule or cancel pending delivery. |
+| 3 | GET, POST /creators · GET, PATCH, DELETE /creators/{creator_id} | Populate the picker and maintain creator-specific channels and defaults. |
+| 3 | POST /sources/links/preview · POST /sources/links | Validate a supported recorded link, preview it and import a durable source. Enforce duration and workspace limits. |
+| 3 | POST /jobs (extend existing route) | Admit an upload or imported source with optional creator ID and validated per-job options. Persist effective options for the worker. |
+
 ### 8769 Google and All Videos preview
 
 The 8769 preview enables both temporary build switches. The hosted switch selects shared auth, Home, All Videos, Profile and Usage. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.

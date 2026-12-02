@@ -36,6 +36,8 @@ export type LocalJob = {
   title?: string;
   source?: { name?: string };
   thumb?: boolean;
+  coverUrl?: string;
+  clipCount?: number;
   duration?: number;
   created?: number;
   uploader?: string;
@@ -56,6 +58,7 @@ export function localVideoTitle(job: LocalJob) {
 }
 
 export function localVideoCover(job: LocalJob) {
+  if (job.coverUrl) return job.coverUrl;
   const name = job.thumb ? "thumb.jpg" : job.clips.find((clip) => clip.status === "done" && clip.cover)?.cover;
   return name ? `/media/${encodeURIComponent(job.id)}/${encodeURIComponent(name)}` : undefined;
 }

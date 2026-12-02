@@ -55,7 +55,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (path === jobs + "/owner-job/clips" && account === "owner") {
-      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: 5 }] });
+      return route.fulfill({ json: [{ id: "clip-one", title: "Owner clip", start: 0, end: 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }] });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
       return route.fulfill({ json: {
@@ -81,9 +81,23 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await layout.getByRole("button", { name: "Grid view" }).click();
   await expect(page.locator(".saved-videos-grid")).toBeVisible();
   await page.getByRole("button", { name: /Owner video/ }).click();
+  await expect(page.getByLabel("AI score 88")).toBeVisible();
+  await expect(page.locator(".clip-cover img")).toHaveAttribute("src", "/sample/xoclip-demo-clean.jpg");
+  const quickDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download clip" }).click();
+  await quickDownload;
   await page.getByRole("button", { name: "Open clip: Owner clip" }).click();
   const dialog = page.getByRole("dialog", { name: "Owner clip" });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("A complete thought")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Add to a collection" })).toBeDisabled();
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: {
+    writeText: async (value: string) => { document.documentElement.dataset.copied = value; }
+  }}));
+  await dialog.getByRole("button", {name: "Copy post text"}).click();
+  await expect(page.locator("html")).toHaveAttribute("data-copied", "Owner clip\n\nThe post\n\n#sample");
   const video = dialog.locator("video");
   await video.evaluate(async (element) => {
     const player = element as HTMLVideoElement;

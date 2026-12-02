@@ -5,9 +5,11 @@ export type ProcessingUsage = {
   remaining_seconds: number | null;
   resets_at: string;
 };
-export type Job = { id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
+export type Job = { filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
 export type RecentJob = Job & { filename: string };
-export type Clip = { id: string; title: string; start: number; end: number };
+export type Clip = { id: string; title: string; start: number; end: number;
+  thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
+  hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null };
 export type Links = { preview_url: string; download_url: string };
 
 // An error from the hosted API that remembers the HTTP status, so callers can tell "this build has no

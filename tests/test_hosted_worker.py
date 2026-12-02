@@ -125,6 +125,7 @@ def main():
         update(state, status="running", stage="Writing the transcript", progress=0.4, done_blocks=1)
         path = Path(state["dir"]) / "clips" / "sample.mp4"
         path.write_bytes(b"fixture")
+        path.with_suffix(".jpg").write_bytes(b"cover")
         clip = {"id": "sample", "file": path.name, "status": "done", "title": "Sample", "start": 0.0, "end": 1.0}
         state["clips"] = [clip]
         checkpoint(state)

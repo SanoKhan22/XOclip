@@ -39,6 +39,10 @@ class StorageFixture:
         assert self.objects[key] == data
         return '"verified-etag"', len(data)
 
+    def sign_thumbnail(self, key, expires):
+        assert key in self.objects and key.endswith(".jpg")
+        return "https://example.test/cover.jpg"
+
     def sign_artifact(self, key, clip_id, *, download, expires):
         assert key in self.objects and expires == 300
         self.signatures.append((key, download))
@@ -54,8 +58,10 @@ def engine(state, *, update, checkpoint, log, clip_ready):
         clip_id = f"clip{i:02d}"
         path = Path(state["dir"]) / "clips" / f"{clip_id}.mp4"
         path.write_bytes(f"clip data {i}".encode())
+        path.with_suffix(".jpg").write_bytes(b"cover")
         clips.append({"id": clip_id, "file": path.name, "status": "done",
-                      "title": "private creator title", "start": float(i), "end": float(i + 8)})
+                      "title": "private creator title", "score": 84, "reason": "Complete idea",
+                      "description": "Post body", "hashtags": ["sample"], "style": "bounce", "layout": "blur", "start": float(i), "end": float(i + 8)})
     update(state, status="done", stage="Done", progress=1.0, clips=clips)
 
 
@@ -113,9 +119,12 @@ def main():
         result = run_attempt(settings.database_url, storage, job["id"], job["attempt_id"], engine=engine)
         assert result["status"] == "done" and result["clips_rendered"] == 2, result
         assert run_attempt(settings.database_url, storage, job["id"], job["attempt_id"], engine=engine)["status"] == "skipped"
-        assert storage.puts == 2 and len(storage.objects) == 2
+        assert storage.puts == 4 and len(storage.objects) == 4
         clips = client.get(prefix).json()
         assert [c["id"] for c in clips] == ["clip01", "clip02"]
+        assert clips[0]["score"] == 84 and clips[0]["reason"] == "Complete idea"
+        assert clips[0]["thumbnail_url"].endswith("cover.jpg") and clips[0]["hashtags"] == ["sample"]
+        assert clips[0]["description"] == "Post body" and (clips[0]["style"], clips[0]["layout"]) == ("bounce", "blur")
         assert all("object_key" not in c and "etag" not in c for c in clips)
         assert all(f"/{job['attempt_id']}/" in key for key in storage.objects)
 
@@ -127,7 +136,7 @@ def main():
         for path in (prefix, prefix + "/clip01/links", foreign_prefix + "/clip01/links"):
             assert client.get(path, headers=other_headers).status_code == 404
         assert len(storage.signatures) == 2
-        print("PASS a lost delivery response leaves one artifact per clip and only the owner workspace can get links")
+        print("PASS a lost delivery response leaves one MP4 and one JPEG per clip and only the owner workspace can get links")
 
         assert {e["event"] for e in events if e["job_id"] == str(job["id"])} >= {
             "job.admitted", "job.claimed", "source.staging", "source.staged", "job.stage",
@@ -137,6 +146,18 @@ def main():
         assert "private creator title" not in json.dumps(events) and "private-signature" not in json.dumps(events)
         assert all(e.get("attempt_id") == str(job["attempt_id"]) for e in events if e["job_id"] == str(job["id"]))
         print("PASS correlated logs show every delivery boundary without media titles or signed URLs")
+
+        recent = client.get(f"/v1/workspaces/{workspace}/jobs").json()[0]
+        assert recent["thumbnail_url"] == clips[0]["thumbnail_url"] and recent["clip_count"] == 2
+        legacy = transaction(seed, workspace, first)
+        claim = transaction(attempts.claim, legacy["id"], legacy["attempt_id"], lease_seconds=120)
+        transaction(attempts.finish, claim, "done", "Ready", artifacts=[{
+            "id": "legacy", "key": "legacy.mp4", "etag": '"legacy"', "size": 1,
+            "title": "Original title", "start": 1, "end": 8,
+        }])
+        old = client.get(f"/v1/workspaces/{workspace}/jobs/{legacy['id']}/clips").json()[0]
+        assert old["title"] == "Original title" and old["thumbnail_url"] is None and old["score"] is None
+        print("PASS library covers and clip counts round-trip, and legacy metadata remains unknown")
 
         failed = transaction(seed, workspace, first)
         storage.fail_stage = True

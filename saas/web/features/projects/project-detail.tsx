@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
-import { loadLocalProject, localProject, type LocalJob } from "./local-project";
+import { useHostedJob } from "@/features/staging/hosted-library";
+import { request, type Links } from "@/features/staging/staging-client";
+import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
@@ -172,7 +174,17 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
   }
 
   function downloadClip(clip: Clip, inDialog = false) {
-    if (hostedMedia && !inDialog) return null;
+    if (hostedMedia && !inDialog) return (
+      <button type="button" className="clip-action" aria-label="Download clip" title="Download" onClick={async () => {
+        try {
+          const links = await hostedMedia(clip.id, new AbortController().signal);
+          const anchor = document.createElement("a");
+          anchor.href = links.download;
+          anchor.download = `xoclip-${clip.id}.mp4`;
+          anchor.click();
+        } catch { setMessage("Couldn’t download the clip. Try again."); }
+      }}><Download size={15} aria-hidden="true" /></button>
+    );
     if (hostedMedia && !selectedMedia) return null;
     return (
       <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label={hostedMedia ? "Download clip" : "Download"}
@@ -206,7 +218,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
       <section className="clip-library" aria-label="Project clips">
         <div className="clip-heading">
           <h2>Clips of this video</h2>
-          {!hostedMedia && <SelectionBar mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
+          <SelectionBar selectable={!hostedMedia} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
             canDownload={selection.size > 0}
             canDelete={selection.size > 0}
             onSelect={() => setSelecting(true)}
@@ -222,7 +234,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
             onCancel={() => { setSelecting(false); setSelection(new Set()); }}
             onFilter={() => setPanel(panel === "filter" ? null : "filter")}
             onSort={() => setPanel(panel === "sort" ? null : "sort")}
-            filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />}
+            filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
           <div className="clip-switch" role="group" aria-label="Clip layout">
             <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
               <LayoutGrid size={18} aria-hidden="true" />
@@ -232,6 +244,19 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
             </button>
           </div>
         </div>
+        {panel === "filter" && <div id="video-filters" className="library-panel">
+          {clipFilterFields.filter(field => !hostedMedia || field.key !== "posted").map(field => (
+            <label key={field.key}>{field.label}
+              <select value={clipFilters[field.key]} onChange={event => setClipFilters({ ...clipFilters, [field.key]: event.target.value })}>
+                {field.options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>}
+        {panel === "sort" && <div id="video-sort" className="library-panel">
+          {clipSorts.map(([value, name]) => <Button key={value} variant="quiet" aria-pressed={clipSort === value}
+            onClick={() => { setClipSort(value); setPanel(null); }}>{name}</Button>)}
+        </div>}
         {clips.length === 0 && <p>No finished clips in this video.</p>}
         <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
           {shownClips.filter((clip) => marked(clip.id)).map((clip) => (
@@ -243,11 +268,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                 )}
                 <button type="button" className="clip-cover" aria-label={`Open clip: ${clip.title}`}
                   onClick={(event) => openClip(clip, event.currentTarget)}>
-                  {hostedMedia ? <span className="clip-card-state"><Film size={26} aria-hidden="true" /></span>
+                  {clip.thumbnail ? <img alt="" src={clip.thumbnail} loading="lazy" /> : hostedMedia ? <span className="clip-card-state"><Film size={26} aria-hidden="true" /></span>
                     : playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :
                     <span className="clip-card-state">{clip.local?.status === "error" ? "Could not make this clip" : "Making this clip…"}</span>}
                   <span className="clip-duration">{clip.duration}</span>
-                  {!hostedMedia && <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
+                  {(!hostedMedia || clip.score !== undefined) && <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
                     {clip.score ?? "Hand"}
                   </span>}
                   {playable(clip) && <span className="clip-play"><Play size={15} aria-hidden="true" /></span>}
@@ -255,8 +280,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                 <div className="clip-description">
                   <strong>{clip.hook || clip.title}</strong>
                   {clip.hook && <span className="clip-title">{clip.title}</span>}
-                  {localId && clip.local && marked(clip.id) ? (
-                    <ClipCardActions clipKey={clipKey(localId, clip.id)} favourites={library.favourites} collections={library.collections}
+                  {(localId || hostedMedia) && clip.local && marked(clip.id) ? (
+                    <ClipCardActions cloudPending={Boolean(hostedMedia)} clipKey={clipKey(localId ?? "", clip.id)} favourites={library.favourites} collections={library.collections}
                       leading={<>
                         {playable(clip) && downloadClip(clip)}
                         <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
@@ -264,6 +289,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                       </>}
                       onPost={() => openClip(clip)}
                       onDelete={() => {
+                        if (!localId) return;
                         const jobId = localId;
                         const clipId = clip.id;
                         setHiddenKeys((current) => new Set([...current, clipId]));
@@ -277,9 +303,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                           return next;
                         }));
                       }}
-                      onFavourite={(add) => void saveMark("/api/library/favourite", add ? { add: [clipKey(localId, clip.id)] } : { remove: [clipKey(localId, clip.id)] })}
+                      onFavourite={(add) => void saveMark("/api/library/favourite", add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })}
                       onCollect={(collectionId, add) => void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
-                        add ? { add: [clipKey(localId, clip.id)] } : { remove: [clipKey(localId, clip.id)] })} />
+                        add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })} />
                   ) : (
                     <div className="clip-actions">
                       {playable(clip) && downloadClip(clip)}
@@ -311,7 +337,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
                   : <p className="clip-stage-state" role="status">Loading clip…</p>
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={selectedMedia?.video ?? clipAsset(selected, "mp4")} playsInline
-                poster={hostedMedia ? undefined : clipAsset(selected, "jpg")} preload="metadata" src={selectedMedia?.video ?? clipAsset(selected, "mp4")}
+                poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={selectedMedia?.video ?? clipAsset(selected, "mp4")}
                 onError={hostedMedia ? () => setMediaError("Couldn’t play the clip.") : undefined} /> : (
                 <p className="clip-stage-state" role="status">{selected.local?.status === "error"
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
@@ -322,15 +348,15 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                 <div>
                   {selected.local?.judges ? <span className="clip-editor-score">Words {selected.local.judges.words}{selected.local.judges.reaction ? ` · Reaction ${selected.local.judges.reaction}` : ""}</span>
                     : selected.score !== undefined ? <span className="clip-editor-score">Score {selected.score}</span>
-                    : selected.local && <span className="clip-editor-score">Clipped by hand</span>}
+                    : selected.local && !hostedMedia && <span className="clip-editor-score">Clipped by hand</span>}
                   <h2 id={titleId}>{selected.title}</h2>
                 </div>
                 <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
                   <X size={18} aria-hidden="true" />
                 </Button>
               </div>
-              {localId && selected.local && updateJob ? (
-                <LocalClipControls key={selected.id} jobId={localId} clip={selected.local} updateJob={updateJob} />
+              {(localId || hostedMedia) && selected.local ? (
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={localId ?? ""} clip={selected.local} updateJob={updateJob} />
               ) : (
                 <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
               )}
@@ -389,9 +415,54 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
   }
   if (validLocalId && localResult?.id !== validLocalId) return <p role="status">Loading video…</p>;
 
+  return <ProjectView project={project} localId={validLocalId} localLink={localLink} updateJob={updateJob}
+    jobError={jobError} report={report} />;
+}
+
+export function CloudProject({ id, endpoint, token, filename }: {
+  id: string; endpoint: string; token: string; filename?: string;
+}) {
+  const { current, error, path, retry } = useHostedJob(endpoint, token, id);
+  const media = useCallback(async (clip: string, signal: AbortSignal) => {
+    const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
+    return { video: links.preview_url, download: links.download_url };
+  }, [path, token]);
+  const region = useRef<HTMLElement>(null);
+  useEffect(() => { region.current?.focus(); }, [id]);
+  const job = current?.job;
+  const title = filename || job?.filename || "Video results";
+  const summary = { id, title, filename: title, date: "", dateTime: job?.created_at ?? "" };
+  let project: Project | undefined;
+  if (current?.clips) {
+    const clips = current.clips.map(c => ({
+      id: c.id, title: c.title, duration: formatTime(c.end - c.start), score: c.score ?? undefined,
+      thumbnail: c.thumbnail_url ?? undefined, description: c.description ?? undefined, hashtags: c.hashtags ?? undefined,
+      hook: c.hook ?? undefined,
+      local: { id: c.id, title: c.title, start: c.start, end: c.end, description: c.description ?? undefined,
+        hashtags: c.hashtags ?? undefined, reason: c.reason ?? undefined, style: c.style ?? undefined,
+        layout: c.layout ?? undefined, hook: c.hook ?? undefined, captions: c.captions ?? undefined,
+        status: "done", file: "", cover: "", version: 1 },
+    }));
+    project = { ...summary, status: "ready", clips, sourceCover: clips[0]?.thumbnail, sourceDetails: `${clips.length} clips` };
+  } else if (job?.status === "failed" || job?.status === "cancelled") {
+    project = { ...summary, status: "failed", reason: job.stage || job.status, advice: "" };
+  } else if (job && job.status !== "done") {
+    project = { ...summary, status: "processing", stage: job.stage, progress: Math.round(job.progress * 100) };
+  }
+  return <section ref={region} tabIndex={-1} aria-label="Clip job">
+    {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
+      project ? <ProjectView project={project} hostedMedia={media} /> : <p role="status">Loading video…</p>}
+  </section>;
+}
+
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia }: {
+  project?: Project | null; localId?: string | null; localLink?: string | null; updateJob?: (job: LocalJob) => void;
+  jobError?: string; report?: (message: string) => void;
+  hostedMedia?: (id: string, signal: AbortSignal) => Promise<{video: string; download: string}>;
+}) {
   return (
     <>
-      {localLink ? (
+      {hostedMedia ? <a className="back-link" href="/videos/"><ArrowLeft size={16} /> Back to All videos</a> : localLink ? (
         <div className="flex flex-wrap justify-between gap-2">
           <Link className="back-link" href="/videos/"><ArrowLeft size={16} aria-hidden="true" /> Back to All videos</Link>
           <a className="back-link" href={localLink}>Open full dashboard</a>
@@ -417,12 +488,12 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
               {jobError && (
                 <div className="err">
                   {jobError}
-                  <button type="button" className="rep" onClick={() => report(jobError)}>Report this</button>
+                  <button type="button" className="rep" onClick={() => report?.(jobError)}>Report this</button>
                 </div>
               )}
             </div>
           </div>
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>
@@ -439,7 +510,7 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
               <div className="state-icon state-icon--failed"><CircleAlert size={22} aria-hidden="true" /></div>
               <h2>{project.reason}</h2>
               <p>{project.advice}</p>
-              <Link className={buttonClass()} href="/upload/">Choose another video</Link>
+              <Link className={buttonClass()} href={hostedMedia ? "/" : "/upload/"}>Choose another video</Link>
             </section>
           )}
         </>

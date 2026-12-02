@@ -10,6 +10,7 @@ const pageSize = 10;
 export function dashboardJob(job: Job, filename?: string): LocalJob {
   return {
     id: job.id, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
+    coverUrl: job.thumbnail_url ?? undefined, clipCount: job.clip_count, duration: job.source_seconds ?? undefined,
     stage: job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
   };
 }
@@ -59,7 +60,7 @@ export function useHostedLibrary(token: string, user?: string) {
             request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal: controller.signal })));
           const updates = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
           if (!controller.signal.aborted && updates.length) setData((current) => current && {
-            ...current, rows: current.rows.map((row) => ({ ...row, ...updates.find(({ id }) => id === row.id) })),
+            ...current, rows: current.rows.map((row) => ({ ...row, ...updates.find(({ id }) => id === row.id), filename: row.filename })),
           });
         }
       } catch { /* Keep the last known statuses and retry. */ }

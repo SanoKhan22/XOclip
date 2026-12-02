@@ -13,7 +13,7 @@ import { VideoCardMarks } from "@/features/library/card-actions";
 import { finishedPairs, startZip } from "@/features/library/zip";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { dashboardJob } from "@/features/staging/hosted-library";
-import { HostedJobReview } from "@/features/staging/hosted-job-review";
+import { CloudProject } from "./project-detail";
 import type { UploadLimits } from "./local-upload";
 import { formatTime, localVideoCover, localVideoTitle, type LocalJob } from "./local-project";
 
@@ -39,15 +39,15 @@ function visibleVideos(jobs: LocalJob[], { filters, sort }: Preferences, now: nu
   const compare: Record<Sort, (a: LocalJob, b: LocalJob) => number> = {
     new: (a, b) => (b.created ?? 0) - (a.created ?? 0),
     old: (a, b) => (a.created ?? 0) - (b.created ?? 0),
-    clips: (a, b) => b.clips.length - a.clips.length,
+    clips: (a, b) => (b.clipCount ?? b.clips.length) - (a.clipCount ?? a.clips.length),
     longest: (a, b) => (b.duration ?? 0) - (a.duration ?? 0),
     title: (a, b) => localVideoTitle(a).localeCompare(localVideoTitle(b), undefined, { numeric: true }),
   };
   return jobs.filter((job) => {
     if (filters.creator && job.creator !== filters.creator) return false;
     if (filters.age && now - (job.created ?? 0) > Number(filters.age) * 86400) return false;
-    if (filters.clips === "has" && !job.clips.length) return false;
-    if (filters.clips === "none" && job.clips.length) return false;
+    if (filters.clips === "has" && !(job.clipCount ?? job.clips.length)) return false;
+    if (filters.clips === "none" && (job.clipCount ?? job.clips.length)) return false;
     if (filters.state === "made" && job.status !== "done") return false;
     if (filters.state === "making" && !isMaking(job)) return false;
     if (filters.state === "stopped" && job.status !== "error") return false;
@@ -74,7 +74,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     const url = new URL(location.href);
     url.searchParams.set("job", id);
     url.searchParams.delete("clip");
-    history.replaceState(null, "", url);
+    history.pushState(null, "", url);
     setSelectedJob(id);
   }
   const { creators } = useLocalCreators();
@@ -201,7 +201,11 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   }
 
   function renderVideo(job: LocalJob, inCollection?: string) {
-    if (hosted) return <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />;
+    if (hosted) return <div>
+      <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />
+      <div className="library-save-row"><VideoCardMarks videoKey={job.id} favourites={[]} collections={[]}
+        cloudPending onOpen={() => openHostedJob(job.id)} /></div>
+    </div>;
     return (
       <div>
         <VideoCard job={job} creator={creators?.find((item) => item.id === job.creator)?.name} />
@@ -246,8 +250,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const rows = cloud.library?.rows;
   const jobs = hosted ? rows?.map((row) => dashboardJob(row, row.filename)) : data?.jobs;
   const effective = hosted ? {
-    ...preferences, filters: { ...preferences.filters, creator: "", clips: "" },
-    sort: preferences.sort === "clips" || preferences.sort === "longest" ? "new" as const : preferences.sort,
+    ...preferences, filters: { ...preferences.filters, creator: "" },
   } : preferences;
   const videos = jobs ? visibleVideos(jobs, effective, data?.now ?? Date.now() / 1000).filter((job) => !hidden.has(job.id)) : [];
   const activeFilters = Object.values(effective.filters).filter(Boolean).length;
@@ -257,8 +260,10 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     { key: "clips", label: "Clips", options: [["", "Any"], ["has", "Has clips"], ["none", "No clips yet"]] },
     { key: "state", label: "State", options: [["", "Any"], ["made", "Made"], ["making", "Being made"], ["stopped", "Stopped"]] },
   ] as const;
-  const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator" && key !== "clips") : filterFields;
-  const visibleSorts = hosted ? sorts.filter(([value]) => value !== "clips" && value !== "longest") : sorts;
+  const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator") : filterFields;
+
+  if (hosted && selectedJob && cloud.endpoint) return <CloudProject key={selectedJob} id={selectedJob}
+    endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
 
   return (
     <section className="video-library">
@@ -269,25 +274,18 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
         </div>
         {!hosted && <a className="back-link" href={studio + "/videos"}>Open full library</a>}
       </div>
-      {hosted && cloud.endpoint && selectedJob && (
-        <>
-          <a className="back-link" href="/videos/">Back to all videos</a>
-          <HostedJobReview key={selectedJob} id={selectedJob} endpoint={cloud.endpoint} token={cloud.token}
-            filename={rows?.find((row) => row.id === selectedJob)?.filename} />
-        </>
-      )}
       {hosted && !selectedJob && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}
       {data && <LinkComposer scope="videos" limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
       }} />}
-      {!hosted && <nav className="library-sections" aria-label="Library views">
+      <nav className="library-sections" aria-label="Library views">
         {([["videos", "Videos"], ["favourites", "Favourites"], ["collections", "Collections"]] as const)
           .map(([value, name]) => (
-            <Button key={value} type="button" variant="quiet" aria-pressed={section === value}
+            <Button key={value} type="button" variant="quiet" disabled={hosted && value !== "videos"} title={hosted && value !== "videos" ? "Connecting to cloud" : undefined} aria-pressed={section === value}
               onClick={() => { setSection(value); setSelectedCollection(undefined); setSaveError(""); }}>{name}</Button>
           ))}
-      </nav>}
+      </nav>
       {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
       {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
       {undo.shown && (
@@ -367,7 +365,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
       )}
       {panel === "sort" && section === "videos" && (
         <div id="video-sort" className="video-library-panel vmenu-panel" role="menu" aria-label="Order">
-          {visibleSorts.map(([value, label]) => (
+          {sorts.map(([value, label]) => (
             <button type="button" key={value} role="menuitem" className="vmenu-item" aria-checked={effective.sort === value}
               onClick={() => { update({ ...preferences, sort: value }); setPanel(null); }}>
               <span className="tick">{effective.sort === value ? "✓" : ""}</span>{label}
@@ -447,7 +445,8 @@ export function VideoCard({ job, creator, hosted, onOpen, selected }: {
 }) {
   const id = encodeURIComponent(job.id);
   const cover = localVideoCover(job);
-  const meta = [creator, hosted ? undefined : `${job.clips.length} ${job.clips.length === 1 ? "clip" : "clips"}`];
+  const count = hosted ? job.clipCount : job.clips.length;
+  const meta = [creator, count === undefined ? undefined : `${count} ${count === 1 ? "clip" : "clips"}`];
   if (job.created) meta.push(new Date(job.created * 1000).toLocaleDateString("sv-SE").replaceAll("-", "."));
   const body = (
     <>
@@ -458,7 +457,7 @@ export function VideoCard({ job, creator, hosted, onOpen, selected }: {
       <span className="saved-video-text">
         <strong>{localVideoTitle(job)}</strong>
         {meta.some(Boolean) && <small>{meta.filter(Boolean).join(" · ")}</small>}
-        {hosted && job.status === "done" && <small>Clips ready</small>}
+        {hosted && count === undefined && job.status === "done" && <small>Clips ready</small>}
         {job.status !== "done" && <small>{job.stage || (isMaking(job) ? "Being made" : "Stopped")}</small>}
       </span>
     </>

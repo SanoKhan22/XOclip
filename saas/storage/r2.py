@@ -120,12 +120,16 @@ class R2Store:
             digest = file_digest(body, "sha256").hexdigest()
             body.seek(0)
             self._call("put_object", key, missing=("PreconditionFailed", "412"), Body=body,
-                       ContentLength=size, ContentType="video/mp4", CacheControl="private, no-store",
+                       ContentLength=size, ContentType="image/jpeg" if key.endswith(".jpg") else "video/mp4", CacheControl="private, no-store",
                        IfNoneMatch="*", Metadata={"sha256": digest})
         saved = self._call("head_object", key, missing=("404", "NotFound", "NoSuchKey"))
         if not saved or saved["ContentLength"] != size or saved.get("Metadata", {}).get("sha256") != digest:
             raise StorageUnavailable
         return saved["ETag"], size
+
+    def sign_thumbnail(self, key, expires):
+        return self._sign("get_object", key, expires, ResponseContentType="image/jpeg",
+                          ResponseCacheControl="private, no-store")
 
     def sign_artifact(self, key, clip_id, *, download, expires):
         disposition = "attachment" if download else "inline"

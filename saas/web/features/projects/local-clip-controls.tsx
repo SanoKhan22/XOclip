@@ -17,10 +17,13 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; clip: LocalClip; updateJob: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false }: { cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
   const clipKey = `c:${jobId}.${clip.id}`;
-  const [data, setData] = useState<Data>();
+  const [data, setData] = useState<Data | undefined>(() => cloudPending ? {
+    options: { styles: clip.style ? { [clip.style]: clip.style } : {}, layouts: clip.layout ? { [clip.layout]: clip.layout } : {} },
+    accounts: [], library: { favourites: [], collections: [] },
+  } : undefined);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
@@ -33,6 +36,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
   const [name, setName] = useState("");
 
   useEffect(() => {
+    if (cloudPending) return;
     const controller = new AbortController();
     const signal = controller.signal;
     Promise.all([
@@ -45,7 +49,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
       if (!signal.aborted) setLoadError(true);
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, cloudPending]);
 
   const rendering = clip.status === "queued" || clip.status === "rendering";
 
@@ -76,7 +80,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
       const job = await postLocal<LocalJob>(`${jobPath}/clips/${encodeURIComponent(clip.id)}/render`, {
         ...changes, captions: fields.has("captions"), start: Number(fields.get("start")), end: Number(fields.get("end")),
       });
-      updateJob(job);
+      updateJob?.(job);
       return "Clip changes saved. Re-making the clip…";
     });
   }
@@ -90,7 +94,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
       await postLocal("/api/posts", { job: jobId, clip: clip.id, accounts, now });
       setConfirmPost(false);
       // The write has already succeeded. A status read failure must not look like a failed post.
-      try { updateJob(await read<LocalJob>(jobPath)); } catch { /* Leave the prior status visible until reload. */ }
+      try { updateJob?.(await read<LocalJob>(jobPath)); } catch { /* Leave the prior status visible until reload. */ }
       return now ? "Posting now." : "Added to the queue.";
     });
   }
@@ -127,7 +131,8 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
 
   const isFavourite = data.library.favourites.includes(clipKey);
   return (
-    <div className="local-clip-controls">
+    <fieldset disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined} className="local-clip-controls">
+      {cloudPending && <small>Connecting to cloud</small>}
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
         <ClipFields clip={clip} options={data.options} disabled={busy || rendering} />
@@ -138,7 +143,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
       <section className="clip-control-section">
         <h3>Post it</h3>
         <PostStatuses posts={Object.values(clip.posts ?? {})} />
-        {data.accounts.length ? (
+        {cloudPending || data.accounts.length ? (
           <>
             <fieldset disabled={busy || rendering || confirmPost} className="clip-account-picker">
               <legend className="sr-only">Posting accounts</legend>
@@ -203,7 +208,7 @@ export function LocalClipControls({ jobId, clip, updateJob }: { jobId: string; c
         </div>}
       </section>
       {message && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
-    </div>
+    </fieldset>
   );
 }
 

@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 // web/dashboard.js: strip and marks are separate because a clip card shows both, a video card only the marks.
 export type Collection = { id: string; name: string; clips: string[] };
 
-export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading }: {
+export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false }: {
   clipKey: string;
   // The download link and copy button belong in the same row as the marks, as they do in the built-in clip-foot.
   leading?: ReactNode;
+  cloudPending?: boolean;
   favourites: string[];
   collections: Collection[];
   onDelete: () => void;
@@ -26,13 +27,14 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
   return (
     <div className="clip-actions">
       {leading}
+      <fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
       <Button type="button" variant="quiet" className="px-2" aria-pressed={kept}
-        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={kept ? "Remove from favourites" : "Add to favourites"}
+        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={cloudPending ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
         onClick={() => onFavourite(!kept)}>
         <Heart size={15} fill={kept ? "currentColor" : "none"} aria-hidden="true" />
       </Button>
       <div className="card-collect">
-        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title="Add to a collection"
+        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title={cloudPending ? "Connecting to cloud" : "Add to a collection"}
           aria-expanded={picking} onClick={() => setPicking(!picking)}>
           <Folder size={15} aria-hidden="true" />
         </Button>
@@ -49,7 +51,7 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
           </div>
         )}
       </div>
-      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this clip" title="Delete this clip" onClick={onDelete}>
+      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this clip" title={cloudPending ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
         <Trash2 size={15} aria-hidden="true" />
       </Button>
       {inCollection && onUncollect && (
@@ -60,26 +62,28 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
       <Button type="button" variant="secondary" className="px-2" onClick={onPost}>
         <Send size={14} aria-hidden="true" /> Post
       </Button>
+      </fieldset>
     </div>
   );
 }
 
 // A video card carries the two marks and its own delete, which is what `markBtns` plus `vmenu` give it.
-export function VideoCardMarks({ videoKey, favourites, collections, busy, canDownload, inCollection, onFavourite, onCollect, onDownloadAll, onOpen, onUncollect, onDelete }: {
+export function VideoCardMarks({ videoKey, favourites, collections, busy, cloudPending, canDownload, inCollection, onFavourite, onCollect, onDownloadAll, onOpen, onUncollect, onDelete }: {
   videoKey: string;
   favourites: string[];
   collections: Collection[];
   busy?: boolean;
+  cloudPending?: boolean;
   // The built-in card only offers this when the video has at least one finished clip.
   canDownload?: boolean;
   // Inside a collection the menu gains "Take out of this collection", as in `vmenu` in the built-in page.
   inCollection?: boolean;
-  onFavourite: (add: boolean) => void;
-  onCollect: (collectionId: string, add: boolean) => void;
+  onFavourite?: (add: boolean) => void;
+  onCollect?: (collectionId: string, add: boolean) => void;
   onDownloadAll?: () => void;
   onOpen: () => void;
   onUncollect?: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const kept = favourites.includes(videoKey);
   const [picking, setPicking] = useState(false);
@@ -104,13 +108,13 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
   }, [menu]);
   return (
     <div className="library-save-actions">
-      <Button type="button" variant="quiet" className="px-2" aria-pressed={kept} disabled={busy}
-        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={kept ? "Remove from favourites" : "Add to favourites"}
-        onClick={() => onFavourite(!kept)}>
+      <Button type="button" variant="quiet" className="px-2" aria-pressed={kept} disabled={busy || cloudPending}
+        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={cloudPending ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
+        onClick={() => onFavourite?.(!kept)}>
         <Heart size={16} fill={kept ? "currentColor" : "none"} aria-hidden="true" />
       </Button>
       <div className="card-collect">
-        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title="Add to a collection" disabled={busy}
+        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title={cloudPending ? "Connecting to cloud" : "Add to a collection"} disabled={busy || cloudPending}
           aria-expanded={picking} onClick={() => setPicking(!picking)}>
           <Folder size={16} aria-hidden="true" />
         </Button>
@@ -119,7 +123,7 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
             {collections.length ? collections.map((collection) => {
               const inside = collection.clips.includes(videoKey);
               return (
-                <button key={collection.id} type="button" role="menuitem" onClick={() => { onCollect(collection.id, !inside); setPicking(false); }}>
+                <button key={collection.id} type="button" role="menuitem" onClick={() => { onCollect?.(collection.id, !inside); setPicking(false); }}>
                   {inside ? "Remove from" : "Add to"} {collection.name}
                 </button>
               );
@@ -128,11 +132,11 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
         )}
       </div>
       {canDownload && onDownloadAll && (
-        <Button type="button" variant="quiet" className="px-2" aria-label="Download clips" title="Download clips" disabled={busy} onClick={onDownloadAll}>
+        <Button type="button" variant="quiet" className="px-2" aria-label="Download clips" title="Download clips" disabled={busy || cloudPending} onClick={onDownloadAll}>
           <Download size={16} aria-hidden="true" />
         </Button>
       )}
-      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title="Delete this video" disabled={busy} onClick={onDelete}>
+      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title={cloudPending ? "Connecting to cloud" : "Delete this video"} disabled={busy || cloudPending} onClick={onDelete}>
         <Trash2 size={16} aria-hidden="true" />
       </Button>
       <div className="colcard-menu" ref={menuBox}>
@@ -155,7 +159,7 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, canDow
                 <X size={14} aria-hidden="true" /> Take out of this collection
               </button>
             )}
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); onDelete(); }}>
+            <button type="button" role="menuitem" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined} onClick={() => { setMenu(false); onDelete?.(); }}>
               <Trash2 size={14} aria-hidden="true" /> Delete
             </button>
           </div>
