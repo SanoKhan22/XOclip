@@ -40,6 +40,17 @@ Provide a one-time import utility for selected local creators, channels, support
 
 Add separate build and staging checks as each hosted component becomes runnable. Promote verified revisions explicitly and keep a rollback path. Keep feature rollout controlled by API permissions and workspace entitlements. Build versioned OpenAPI contracts and resumable uploads for later Flutter, public REST API, and authenticated MCP clients.
 
+## Private pilot priorities
+
+The first product milestone is reliable recorded clipping for a small invited cohort. A creator can submit an MP4, see whether it is waiting or processing, and open a useful playable clip. The operator can find a stalled job, identify its stage, and confirm whether it recovered.
+
+1. **Recorded reliability and operations.** Make recovery automatic and expose queue age, active jobs and recent failures in the existing operator view. Prove load and recovery locally, then calibrate with a small hosted run inside the verified usage budget. A burst can wait in a durable queue. Size the worker pool against measured arrivals, queue wait and cost.
+2. **Creator outcomes and recorded links.** Run the MP4 cohort and measure clip usefulness, misses, repeat use, latency and cost. Add Twitch VOD discovery as its own slice. Connect one recorded-link import once an authorized media acquisition path has been verified.
+3. **Hosted Live.** Start with one platform and the existing Creator Live tab. Ship start, stop, reconnect and manual clips under the separate 600-second daily allowance. Add automatic clipping after verifying session recovery and allowance enforcement.
+4. **Account lifecycle and expansion.** Finish verified email, recovery, account deletion, and selected Studio import as required for wider rollout and cutover. Add paid credits after measuring cost per usable output. Sequence brand kits and asset libraries, publishing and analytics, team access, mobile, public API and MCP by user demand and the readiness of their backend contracts.
+
+The current rollout order and acceptance checks live in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). The [capacity runbook](CAPACITY.md) separates estimated scenarios from measured cloud performance.
+
 ## Engineering sequence
 
 Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the initial release runnable as a reference. Separate code by responsibility in small changes and verify each change on the branch before starting the next one. Use a short-lived branch when a change spans several independent components or needs separate review. Keep the engine MIT-licensed and record the licensing scope of new hosted modules.

@@ -239,6 +239,48 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 
   - [x] Add and verify a local scenario simulator for arrivals, repeat submissions, worker capacity, retries, and budget. Follow the [capacity verification sequence](CAPACITY.md#verification-sequence) for synthetic service load and capped cloud calibration.
 
+## Pilot delivery plan
+
+Start with **A1**. A2 can follow once the job state and log evidence in A1 are stable. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
+
+### A1. Automatic recorded-job recovery
+
+- [ ] Trace admission, immediate dispatch, recovery selection and worker claim in `saas/api/jobs.py`, `saas/data/jobs.py`, `saas/data/attempts.py` and `saas/workers/modal_app.py`. Record how queued, cancelled and expired attempts are selected and which locks guard transitions.
+- [ ] Extend `tests/test_hosted_jobs.py` and `tests/test_hosted_worker.py` where applicable. Use disposable Postgres and a fake dispatcher. Reproduce a committed job whose first dispatch fails and whose next recovery pass dispatches the same attempt. Cover overlapping passes, an expired lease, cancellation, and a delayed worker that starts after a newer claim.
+- [ ] Implement bounded periodic recovery using the existing recovery entry point. Choose and document cadence, batch size, how an in-flight dispatch avoids duplicate work, and the rollback switch before deploying. Keep database transactions short and keep worker claims and publication idempotent.
+- [ ] Verify a failed dispatch recovers without a manual call, duplicate delivery attempts cannot publish a second result or charge the account twice, and cancelled jobs stay out of dispatch. Keep the tests offline with fake storage and rendering where possible.
+- [ ] Record `job_id`, `attempt_id`, revision and stage for admission, dispatch failure, recovered dispatch, claim and publication. Correlate a fixture from admission to completion and document which log entry identifies the first failing stage. Keep provider credentials, signed URLs and private media out of logs.
+
+### A2. Minimum operator view
+
+- [ ] Extend the existing operator-only API in `saas/api/ops.py` and its data queries in `saas/data/ops.py`. Return queued and running counts, oldest queue age in seconds, and a bounded recent failure list with job and attempt IDs, last stage and safe failure category when known. Define the time window and validate empty queues and historical rows. Preserve the existing admission control and job lookup.
+- [ ] Render the summary inside the existing Next.js operator view in `saas/web/features/staging/hosted-ops.tsx`. Add loading, empty and read-failure states. Route the endpoint through the preview proxy where required. Keep one frontend on 8769.
+- [ ] Verify an operator can find a stalled job and open attempt history. Verify anonymous and regular invited accounts cannot read operational data, and pause still blocks only new admissions. Run API checks and the desktop and mobile cases in `saas/web/e2e/hosted-ops.spec.ts`.
+
+### A3. Capacity and budget release gate
+
+- [ ] Run synthetic admission and polling with disposable Postgres and no cloud worker. Test a large queued backlog and vary arrival rate independently. Check replay, repeat submissions, connection pressure, p95 API latency, and oldest queued age. Record workload, results and errors in the progress log.
+- [ ] Before live calibration, verify the workspace usage and spend limits and agree a batch ceiling. Confirm the operator can stop new admissions. Use the existing pilot worker cap for the first short representative runs.
+- [ ] Measure admission to claim, claim to publication, time to playable clip, failure and retry count, and billable usage. Feed measured duration and cost into the local simulator. Propose a queue-wait target and worker cap within the verified budget. A higher cap requires observed demand and a reviewed measurement record.
+
+### B. Recorded pilot and links
+
+- [ ] Run consenting creator sessions on the existing MP4 path. Record which clips creators keep, which moments they say were missed, time to playback, repeat usage, and cost per usable export. Use the [recorded pilot runbook](RECORDED-PILOT.md#weekly-measurement).
+- [ ] Implement and fixture-test [Twitch VOD preview](RECORDED-PILOT.md#first-hosted-recorded-link-slice) in the shared composer. Verify provider identity, creator linkage and metadata errors.
+- [ ] After confirming an authorized media path, admit one supported link format into the existing R2 and FastAPI flow. Verify workspace access, source duration, request replay and finished playback. Keep platform enablement independent so an import failure can be rolled back separately.
+
+### C. Hosted Live
+
+- [ ] Define a persisted session, ownership, allowance reservation and deadline in the PRD before enabling capture. Verify 600-second accounting across simultaneous starts, reconnects and worker restarts with simulated input first.
+- [ ] Connect one provider to the existing Live tab. Verify start, reconnect after a refresh, manual clips, stop and automatic deadline enforcement. Keep live capacity and usage visible in ops.
+- [ ] Add automatic clip selection once session lifecycle, manual clips and quota verification pass. Review with the owner before expanding to more platforms.
+
+### D. Account lifecycle and expansion
+
+- [ ] Complete verified email, recovery and account lifecycle checks before expanding invites. Follow the cutover checklist for selective Studio import and retirement.
+- [ ] Draft pricing from measured costs. Test the append-only credit ledger, payment replay, refunds and reconciliation before enabling paid purchases.
+- [ ] Use cohort evidence to order brand kits, asset libraries, publishing, analytics, teams and advanced editing. Use the same versioned API contracts for future mobile, public REST and MCP. Review and verify each workflow as a separate release.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.
