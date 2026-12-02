@@ -266,7 +266,7 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [x] Verify an operator can find a stalled job and open attempt history. Verify anonymous and regular invited accounts cannot read operational data, and pause still blocks only new admissions. Run API checks and the desktop and mobile cases in `saas/web/e2e/hosted-ops.spec.ts`.
 
 - [x] Deploy the operator view and API route. Verified deployed HTML, OpenAPI, anonymous HTTP 401 and both Playwright Ops fixtures on 8769. The preview container needed a restart to see the static export mount.
-- [ ] Verify the signed-in operator can refresh and inspect a real job on 8769.
+- [x] Verify the signed-in operator can refresh and inspect a real job on 8769. The live queue showed zero waiting/running jobs, and lookup returned the completed historical job and its worker attempt.
 
 ### A3. Capacity and budget release gate
 

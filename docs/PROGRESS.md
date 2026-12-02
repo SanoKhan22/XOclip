@@ -10,13 +10,15 @@ steps, verification, debugging, and agent handoffs.
 ## Up next
 
 - [ ] **Recorded recovery rollout.** Database and backend are deployed with scheduling disabled. Confirm the batch budget and finish the [cloud smoke checks](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] Verify the deployed [operator queue view](EXECUTION.md#a2-minimum-operator-view) with a signed-in operator and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
+- [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
 - [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-03 — Signed into the deployed Ops page on 8769 as the configured operator. Verified queue refresh with zero waiting/running jobs and inspected the completed test job `043b2493-bde7-4c9e-8802-240cd4498640`, attempt `3f0a2aba-c2c9-4278-aa51-b7aede5836b1`. The anonymous route returned 401. Modal billing summary showed $0.36 metered and $0.00 billed. No render was started. [Operator checklist](EXECUTION.md#a2-minimum-operator-view)
 
 - 2026-12-03 — Restored 8769 after a Next.js rebuild replaced the export directory. The nginx container still had the empty previous directory mounted and returned 403 for Home and 404 for child routes. Restarted the preview container to remount the export. The replacement export had hosted mode disabled, so saved a backup and copied the previously verified cloud export into the remounted directory. Confirmed hosted mode in the served Home page. Home, Videos, Creators and Ops returned 200, and anonymous queue requests returned 401. Build in a scratch directory and copy the export into the existing mounted directory to avoid replacing the mount.
 
