@@ -253,7 +253,9 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 #### A1 rollout and rollback
 
-- [ ] Verify the cloud budget before enabling the scheduled function. Apply migration `0016_recorded_dispatch.sql`, then grant `UPDATE (dispatch_after)` on `xoclip.job_attempts` to the deployed API and worker database roles. Verify both profiles can read and update the dispatch timestamp. Existing API releases can use the database with the additive column present.
+- [x] Apply migration `0016_recorded_dispatch.sql` and grant `UPDATE (dispatch_after)` on `xoclip.job_attempts` to the deployed API and worker database roles. Verified column read and update privileges for both roles.
+- [x] Check the live workspace usage limit. Modal showed a provider-set $1 limit and $0.34 used before rollout. The billing CLI reported $0.36 total metered and $0 billed after rollout. The chosen $25 cap is still pending.
+- [x] Deploy API/worker revision `f29aa86` with the schedule flag unset. Verify health and the operator queue API contract.
 - [ ] Deploy with `XOCLIP_SCHEDULE_RECORDED_RECOVERY=1` to opt in to a two-minute Modal schedule. Confirm scheduled invocations and correlate one approved recovery smoke. A failed submission first becomes due two minutes after reservation. A confirmed but still-unclaimed submission becomes due after 30 minutes. Manual `dispatch_pending` also handles remakes.
 - [ ] To stop scheduled recovery, redeploy with the flag unset. Existing jobs and playback remain available. Retain the additive migration during rollback. Check the backlog and any acknowledged or leased attempts before manual intervention.
 
@@ -263,7 +265,8 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [x] Render the summary inside the existing Next.js operator view in `saas/web/features/staging/hosted-ops.tsx`. Add loading, empty and read-failure states. Route the endpoint through the preview proxy where required. Keep one frontend on 8769.
 - [x] Verify an operator can find a stalled job and open attempt history. Verify anonymous and regular invited accounts cannot read operational data, and pause still blocks only new admissions. Run API checks and the desktop and mobile cases in `saas/web/e2e/hosted-ops.spec.ts`.
 
-- [ ] Deploy the operator view and the API route, then verify the signed-in operator can refresh and inspect a job on 8769.
+- [x] Deploy the operator view and API route. Verified deployed HTML, OpenAPI, anonymous HTTP 401 and both Playwright Ops fixtures on 8769. The preview container needed a restart to see the static export mount.
+- [ ] Verify the signed-in operator can refresh and inspect a real job on 8769.
 
 ### A3. Capacity and budget release gate
 

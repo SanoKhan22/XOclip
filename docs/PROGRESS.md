@@ -9,14 +9,16 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] **Recorded recovery rollout.** The offline implementation and tests passed. Verify the budget and complete the [cloud rollout and smoke checks](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] Release the [operator queue view](EXECUTION.md#a2-minimum-operator-view) and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
+- [ ] **Recorded recovery rollout.** Database and backend are deployed with scheduling disabled. Confirm the batch budget and finish the [cloud smoke checks](EXECUTION.md#a1-rollout-and-rollback).
+- [ ] Verify the deployed [operator queue view](EXECUTION.md#a2-minimum-operator-view) with a signed-in operator and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
 - [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-03 — Verified the live Modal workspace still has a provider-set $1 usage cap with $0.34 used before rollout. Applied migration 0016 and confirmed read/update grants. Deployed `f29aa86` with automatic recovery scheduling disabled and published the Ops export to 8769. Verified health, the queue route in OpenAPI, anonymous HTTP 401, and two browser fixtures after restarting the preview container to refresh its mounted export. Post-rollout CLI summary showed $0.36 metered, $0 billed. No render was started. Real operator and recovery smoke checks remain open. [Rollout checks](EXECUTION.md#a1-rollout-and-rollback)
 
 - 2026-12-02 — Ran the local FastAPI capacity harness against disposable PostgreSQL 17. Tested 200 new jobs and 600 status reads per run with zero and 10,000 preexisting jobs, at 10 and 20 concurrent callers. At the 10,000-job backlog, admission p95 rose from 383.0 to 768.7 ms as sampled database connections rose from 10 to 20. All status checks, replays, quota rejections and simulated dispatch and claim recovery passed. No cloud requests or renders ran. [Method and results](CAPACITY.md#local-api-and-database-load-check)
 
