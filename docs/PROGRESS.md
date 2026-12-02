@@ -20,6 +20,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Deployed Delete video with an eight-second Undo toast on 8769 after migration 0013 and the Modal video-deletion rollout. Verified 38 hosted checks and desktop/mobile fixtures. The live Videos page returned 200, anonymous DELETE returned 401, and off-origin DELETE returned 403. Signed-in disposable-project verification remains open. [Video deletion checklist](EXECUTION.md#delete-a-hosted-video)
+
 - 2026-12-02 — The owner confirmed that All Videos loads and Delete clip and Undo work in the signed-in 8769 dashboard after the connectivity incident. This confirms the pilot workflow. Upstream stability was not measured. [Deletion checklist](EXECUTION.md#delete-an-individual-hosted-clip)
 
 - 2026-12-02 — Reproduced the 8769 connectivity failure at 19:28 CET. Four of five direct Modal IP checks failed at first. Later direct samples alternated between HTTP 200 and TCP failures while the network control returned 204. Tested and reverted an nginx shared upstream with a two-second connect timeout after 35 of 36 local probes failed during the outage. After reverting, seven of nine local probes passed. Signed-in recovery and Delete/Undo checks remain open because the connection was intermittent and the signed-in browser was unavailable.
