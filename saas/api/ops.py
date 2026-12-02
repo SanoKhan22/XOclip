@@ -39,6 +39,26 @@ class OperatorJob(BaseModel):
     attempts: list[Attempt]
 
 
+class QueueFailure(BaseModel):
+    job_id: UUID
+    attempt_id: UUID | None
+    stage: str
+    category: str | None
+
+
+class RecordedQueue(BaseModel):
+    queued: int
+    running: int
+    oldest_queued_seconds: int | None
+    failures: list[QueueFailure]
+
+
+@router.get("/queue", response_model=RecordedQueue)
+def recorded_queue(response: Response, _operator: OperatorId, conn: Database):
+    response.headers["Cache-Control"] = "no-store"
+    return ops.recorded_queue(conn)
+
+
 @router.get("/admission", response_model=Admission)
 def admission(response: Response, _operator: OperatorId, conn: Database):
     response.headers["Cache-Control"] = "no-store"

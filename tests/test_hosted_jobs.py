@@ -84,6 +84,26 @@ def main():
         assert all(result.json() == accepted for result in results)
         assert len(notifications) == 1 and str(notifications[0][0]) == job_id and notifications[0][2] == ("queued",)
         ops = "/v1/ops"
+        queue = f"{ops}/queue"
+        assert client.get(queue, headers=other_headers).status_code == 403
+        assert client.get(queue, headers={"Authorization": ""}).status_code == 401
+        snapshot = client.get(queue)
+        assert snapshot.status_code == 200 and snapshot.headers["Cache-Control"] == "no-store"
+        summary = snapshot.json()
+        assert summary["queued"] == 1 and summary["running"] == 0 and summary["failures"] == []
+        assert summary["oldest_queued_seconds"] >= 0
+        with psycopg.connect(settings.database_url) as conn:
+            conn.execute("UPDATE xoclip.jobs SET status='failed', stage='Render failed' WHERE id=%s", (job_id,))
+            conn.execute("UPDATE xoclip.job_attempts SET status='failed' WHERE job_id=%s", (job_id,))
+        snapshot = client.get(queue).json()
+        assert snapshot["queued"] == 0 and snapshot["oldest_queued_seconds"] is None
+        failure, = snapshot["failures"]
+        assert failure == {"job_id": job_id, "attempt_id": str(notifications[0][1]),
+                           "stage": "Render failed", "category": "render"}
+        with psycopg.connect(settings.database_url) as conn:
+            conn.execute("UPDATE xoclip.jobs SET status='queued', stage=%s WHERE id=%s", (accepted["stage"], job_id))
+            conn.execute("UPDATE xoclip.job_attempts SET status='queued' WHERE job_id=%s", (job_id,))
+        print("PASS operator queue reports safe failure details and rejects other accounts")
         control = f"{ops}/admission"
         assert client.get(control, headers=other_headers).status_code == 403
         assert client.get(control, headers={"Authorization": ""}).status_code == 401

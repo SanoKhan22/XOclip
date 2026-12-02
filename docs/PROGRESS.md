@@ -10,13 +10,15 @@ steps, verification, debugging, and agent handoffs.
 ## Up next
 
 - [ ] **Recorded recovery rollout.** The offline implementation and tests passed. Verify the budget and complete the [cloud rollout and smoke checks](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] Extend the [operator view](EXECUTION.md#a2-minimum-operator-view) and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
+- [ ] Release the [operator queue view](EXECUTION.md#a2-minimum-operator-view) and run the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate).
 - [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Added the operator-only recorded queue summary and failure inspection to the existing Ops view. Verified 11 hosted job checks on disposable PostgreSQL 17 with the restricted role, the Next.js export, desktop and mobile Ops fixtures, and nginx configuration syntax. The tests covered unauthorized access, queue refresh and error recovery, failure lookup, and pause/resume. Live rollout remains open. No Modal jobs ran. [Operator view checklist](EXECUTION.md#a2-minimum-operator-view)
 
 - 2026-12-02 — Implemented recorded dispatch recovery with a two-minute reservation, 30-minute hold after acknowledgement, and opt-in two-minute Modal schedule. Disposable PostgreSQL 17 verified failed dispatch, overlapping recovery, stale claims, one published clip and one 30-second allowance charge. The existing CI fixtures left unrelated queued jobs in the shared test database, so the new case isolates those synthetic rows. Clean and upgrade migrations passed. No cloud job was started. [Recovery delivery and rollout](EXECUTION.md#a1-automatic-recorded-job-recovery)
 

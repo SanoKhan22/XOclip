@@ -259,9 +259,11 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 ### A2. Minimum operator view
 
-- [ ] Extend the existing operator-only API in `saas/api/ops.py` and its data queries in `saas/data/ops.py`. Return queued and running counts, oldest queue age in seconds, and a bounded recent failure list with job and attempt IDs, last stage and safe failure category when known. Define the time window and validate empty queues and historical rows. Preserve the existing admission control and job lookup.
-- [ ] Render the summary inside the existing Next.js operator view in `saas/web/features/staging/hosted-ops.tsx`. Add loading, empty and read-failure states. Route the endpoint through the preview proxy where required. Keep one frontend on 8769.
-- [ ] Verify an operator can find a stalled job and open attempt history. Verify anonymous and regular invited accounts cannot read operational data, and pause still blocks only new admissions. Run API checks and the desktop and mobile cases in `saas/web/e2e/hosted-ops.spec.ts`.
+- [x] Extend the existing operator-only API in `saas/api/ops.py` and its data queries in `saas/data/ops.py`. Return queued and running counts, oldest queue age in seconds, and a bounded recent failure list with job and attempt IDs, last stage and safe failure category when known. Use elapsed seconds since submission and the latest ten failures submitted in the previous 24 hours. An empty queue has no oldest age. Preserve the existing admission control and job lookup.
+- [x] Render the summary inside the existing Next.js operator view in `saas/web/features/staging/hosted-ops.tsx`. Add loading, empty and read-failure states. Route the endpoint through the preview proxy where required. Keep one frontend on 8769.
+- [x] Verify an operator can find a stalled job and open attempt history. Verify anonymous and regular invited accounts cannot read operational data, and pause still blocks only new admissions. Run API checks and the desktop and mobile cases in `saas/web/e2e/hosted-ops.spec.ts`.
+
+- [ ] Deploy the operator view and the API route, then verify the signed-in operator can refresh and inspect a job on 8769.
 
 ### A3. Capacity and budget release gate
 
