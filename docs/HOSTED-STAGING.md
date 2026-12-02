@@ -69,6 +69,8 @@ The Home composer opens the admitted job in `/videos/?job=<id>`. All Videos uses
 
 Open Profile at `/settings/profile/` and Processing Usage at `/usage/` from the hosted sidebar. Both use the same invited Google session and return to the requested screen after sign-in. Profile shows the verified email. Usage shows consumed, remaining, and daily source-video time.
 
+These pages verify the hosted APIs. The dashboard on port 8769 supplies the shared screens that will replace the pilot forms and lists. Test the same screen locally against Studio and over HTTPS against FastAPI before switching a workflow. [Dashboard connection checks](EXECUTION.md#phases-2-and-3--learn-then-expand)
+
 - [x] Verify the hosted Home navigation, previous-job playback controls, and Google callback return with desktop and phone browser fixtures.
 - [x] Deploy hosted Home and verify the root route, preserved staging and ops pages, and the hosted Chromium fixtures against the deployed export. [Run evidence](PROGRESS.md#hosted-staging)
 - [x] Verify access with an invited Google session and replay an existing clip on the deployed Home route. The owner confirmed playback from Recent jobs.

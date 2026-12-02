@@ -256,7 +256,14 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 - [ ] **2.3 Hosted account views.** Add Profile and Processing Usage to the hosted dashboard using the current Google session.
   - [x] Verify that separate accounts see only their own verified email and processing balance in the API and browser.
   - [x] Verify the deployed Profile and Usage pages and anonymous API denial.
-  - [ ] Review both pages with the signed-in owner.
+  - [ ] Review both pages with the signed-in owner as checks of the hosted endpoints.
+- [ ] **2.4 Connect the port 8769 dashboard to hosted services.** Test each shared screen on both local and HTTPS staging builds. Keep staged API checks usable until the shared screen passes review.
+  - [ ] Start with the existing Profile and Usage layouts. Map the hosted API fields to the shared screen, preserve supported local controls, and verify sign-in, account isolation and navigation at desktop and phone widths.
+  - [ ] Connect the existing Home composer and All Videos screens to hosted job, upload and clip adapters. Compare navigation, upload retry, selection, progress, preview and download with the local workflow.
+  - [ ] Add workspace-scoped hosted creator storage and endpoints. Connect the existing creator picker and Setup form. Verify saved fields round-trip and one workspace cannot read or edit another workspace's creators.
+  - [ ] Preview and explicitly import selected local creator profiles and settings into the owner's chosen hosted workspace. Verify repeated imports, name conflicts and preservation of local data.
+  - [ ] Connect the existing paste-link control to a supported hosted recorded-source adapter. Verify authorization, duration accounting, idempotency and job results before enabling each platform.
+  - [ ] Connect the existing Live controls and monitoring to hosted sessions after the 600-second worker deadline and recovery checks pass.
 - [ ] **3.1 Paid credits.** Add an append-only ledger, an auditable quota or reservation, payment event deduplication, and refunds. Test replay, concurrent submissions, failed jobs, and reconciliation in test mode before live billing.
 - [ ] **3.2 Expand creator workflows.** Choose the next editor, live clipping, brand, publishing, or team capability based on observed demand. Give each feature its own task, flag if needed, release check, and rollback.
 - [ ] **3.3 Grow capacity and integrations.** Load-test approved concurrency in staging and measure the actual bottleneck. Use versioned API contracts for future Flutter, API, and MCP clients. Recheck cost and recovery before widening access.

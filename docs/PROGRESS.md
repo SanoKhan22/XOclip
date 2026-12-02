@@ -153,6 +153,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Decision Log
 
+- 2026-12-02 — Use the existing port 8769 Next.js dashboard as the base for hosted connections. The hosted release currently chooses pilot components on Home, All Videos, Profile and Usage. Those components proved the cloud APIs. Reuse the dashboard screens and adapt their data calls to avoid maintaining duplicate layouts and controls. Creator profiles and settings need workspace-scoped storage and an explicit import. Start with shared Profile and Usage, then connect the Home, library and creator workflows. Review each shared screen after checking it against local Studio and HTTPS staging.
+
 - 2026-12-01 — Moved hosted reliability ahead of inviting more creators. A verified owner upload and a worker recovery run showed the cloud path was viable. The review exposed that refreshing staging could lose the open job, recovery required an operator, and the live browser multipart test was incomplete. Keep the port 8769 local migration parallel, then connect one invited cloud upload-to-download workflow to the shared Next.js dashboard.
 
 | Date | Decision | Reason |

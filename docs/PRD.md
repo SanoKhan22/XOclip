@@ -12,7 +12,7 @@ XOclip helps creators turn long videos and live streams into captioned short cli
 | Hosted data | `saas/data/` | PostgreSQL migrations and workspace storage. |
 | Hosted workers | `saas/workers/` | Modal entry points that claim jobs, call the engine, report progress, and publish finished clips. |
 | Shared hosted rules | `saas/` when implemented | Hosted data model and business rules for jobs, entitlements, and billing. |
-| Hosted web | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. Use the built-in XOclip Home and clip results as the visual and behavior baseline when porting to Next.js. The built-in dashboard remains the review surface until a matching port is approved. |
+| Web dashboard | `saas/web/` | The single Next.js, TypeScript, Tailwind and shadcn/ui application for creators and operators. The existing dashboard on port 8769 is the implementation and design baseline for hosted connections. Port 8768 provides the built-in behavior reference for parity checks. |
 | Verification and delivery | `tests/`, `.github/workflows/`, `deploy/` | Tests, CI and deployment configuration. |
 
 Keep the dependency direction from hosted Python services to the shared engine. Clients depend on typed API contracts. Put provider integration at the boundary that uses it. Review moves separately from behavior changes so regressions are easy to attribute and undo.
@@ -24,6 +24,10 @@ Use the owner-supplied XO-face artwork as the source for the XOclip logo and San
 ## Hosted pilot
 
 Use Supabase Auth and PostgreSQL, private Cloudflare R2 for uploads and exports, and a bounded Modal CPU worker for the existing FFmpeg and Parakeet pipeline. Host the Next.js web build as static assets while the screens can use FastAPI for authenticated runtime data. Keep local mode runnable from Docker or the Python entry point.
+
+Use the existing dashboard screens from port 8769 in the hosted build. Reuse their layout, controls and interaction code by giving each verified workflow a shared screen and an explicit data interface. The local adapter calls Studio on port 8768 and the hosted adapter calls FastAPI with the signed-in workspace. HTTPS staging is the environment for testing that hosted connection. The current staging forms and lists are integration checks until their shared replacements pass review.
+
+Creator Setup requires hosted creator records and workspace ownership. Connect the existing form first, then support an explicit import of saved local profiles and settings. Preview the changes, choose a destination workspace, and make retries safe. Import settings and channel references without copying local credentials or enabling background recordings. Recorded link ingestion is a separate workflow through the existing paste-link control. Accepted sources must pass the same verified-duration quota and job admission as uploads.
 
 1. Ship a signed-in upload, durable job, playable preview, and download.
 2. Verify upload limits, workspace isolation, cancellation, duplicate submission, and recovery after a worker stops mid-job. Use PostgreSQL for durable claims and progress and R2 for shared media.
