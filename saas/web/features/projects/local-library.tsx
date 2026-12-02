@@ -333,10 +333,12 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   );
 }
 
-export function SavedLibraryItems({ keys, jobs, renderVideo }: {
+export function SavedLibraryItems({ keys, jobs, renderVideo, openClip, removeClip }: {
   keys: string[];
   jobs: LocalJob[];
   renderVideo: (job: LocalJob) => ReactNode;
+  openClip?: (job: string, clip: string) => void;
+  removeClip?: (key: string) => void;
 }) {
   const items = [...new Set(keys)].flatMap((key) => {
     if (key.startsWith("j:")) {
@@ -353,11 +355,13 @@ export function SavedLibraryItems({ keys, jobs, renderVideo }: {
     const playable = job.status === "done" && clip.status === "done" && clip.file && clip.cover;
     return [
       <li key={key}>
-        {playable ? (
+        {openClip ? <button type="button" className="library-saved-clip" onClick={() => openClip(jobId, clipId)}>{content}</button>
+          : playable ? (
           <Link className="library-saved-clip" href={`/project/?localJob=${id}&clip=${encodeURIComponent(clipId)}`}>{content}</Link>
         ) : (
           <a className="library-saved-clip" href={`http://127.0.0.1:8768/app/videos/${id}`}>{content}</a>
         )}
+        {removeClip && <Button type="button" variant="quiet" onClick={() => removeClip(key)}>Remove saved clip</Button>}
       </li>,
     ];
   });

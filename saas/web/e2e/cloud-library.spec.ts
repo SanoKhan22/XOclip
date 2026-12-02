@@ -9,6 +9,9 @@ test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cl
 
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
   let account = "owner";
+  const favourites = ["j:older-job"];
+  let collection: { id: string; name: string; clips: string[] } | undefined;
+  const older = { ...job, id: "older-job", filename: "Older saved video.mp4" };
   const studioRequests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -52,6 +55,30 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: account + "-space" } });
     if (path === "/v1/me/processing-usage") return route.fulfill({ json: { used_seconds: 0 } });
     const jobs = "/v1/workspaces/" + account + "-space/jobs";
+    const library = "/v1/workspaces/" + account + "-space";
+    if (path === library + "/library") {
+      return route.fulfill({ json: { favourites: account === "owner" ? favourites : [], collections: account === "owner" && collection ? [collection] : [] } });
+    }
+    if (account === "owner" && path === library + "/favourites/job/owner-job") {
+      expect(route.request().method()).toBe("PUT");
+      if (!favourites.includes("j:owner-job")) favourites.push("j:owner-job");
+      return route.fulfill({ json: { favourites, collections: collection ? [collection] : [] } });
+    }
+    const collections = library + "/collections";
+    if (account === "owner" && path.startsWith(collections)) {
+      const method = route.request().method();
+      if (path === collections && method === "POST") {
+        collection = { id: "fixture-collection", name: route.request().postDataJSON().name, clips: [] };
+      } else if (collection && path === collections + "/" + collection.id) {
+        if (method === "PATCH") collection.name = route.request().postDataJSON().name;
+        else if (method === "DELETE") collection = undefined;
+      } else if (collection && path === collections + "/" + collection.id + "/items/clip/owner-job.clip-one") {
+        collection.clips = method === "PUT" ? ["c:owner-job.clip-one"] : [];
+      }
+      return route.fulfill({ json: { favourites, collections: collection ? [collection] : [] } });
+    }
+    if (path === jobs + "/older-job" && account === "owner") return route.fulfill({ json: older });
+    if (path === jobs + "/older-job/clips" && account === "owner") return route.fulfill({ json: [] });
     if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (path === jobs + "/owner-job/clips" && account === "owner") {
@@ -73,6 +100,13 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page).toHaveURL(/\/videos\/$/);
   await expect(page.getByText("Signed in as owner@example.test", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add to favourites", exact: true }).click({ timeout: 5000 });
+  await expect(page.getByRole("button", { name: "Remove from favourites", exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Favourites", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Older saved video/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
+  await page.getByRole("button", { name: "Videos", exact: true }).click();
   const layout = page.getByRole("group", { name: "Video layout" });
   await layout.getByRole("button", { name: "List view" }).click();
   await expect(page.locator(".saved-videos-list")).toBeVisible();
@@ -92,7 +126,10 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(dialog.getByText("A complete thought")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeDisabled();
   await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
-  await expect(dialog.getByRole("button", { name: "Add to a collection" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Add to a collection" }).click();
+  await dialog.getByLabel("New collection name").fill("Highlights");
+  await dialog.getByRole("button", { name: "New collection" }).click();
+  await expect(dialog.getByText("Collection created and clip added.")).toBeVisible();
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: {
     writeText: async (value: string) => { document.documentElement.dataset.copied = value; }
   }}));
@@ -110,10 +147,30 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   const clipDownload = await downloaded;
   expect(await readFile(await clipDownload.path())).toEqual(await readFile("public" + clipPath));
   await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Back to All videos" }).click();
+  await page.getByRole("button", { name: "Collections", exact: true }).click();
+  await page.getByRole("button", { name: "More for this collection" }).click();
+  await page.getByRole("menuitem", { name: /Rename/ }).click();
+  const rename = page.getByRole("dialog", { name: "Rename collection" });
+  await rename.getByLabel("Name", { exact: true }).fill("Best clips");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Open Best clips" }).click();
+  await page.getByRole("button", { name: /Owner clip.*Owner video/ }).click();
+  await expect(page.getByRole("dialog", { name: "Owner clip" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Owner clip" }).getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Back to All videos" }).click();
+  await page.getByRole("button", { name: "Collections", exact: true }).click();
+  await page.getByRole("button", { name: "Open Best clips" }).click();
+  await page.getByRole("button", { name: "Remove saved clip" }).click();
+  await expect(page.getByText("Nothing saved here yet.")).toBeVisible();
+  await page.getByRole("button", { name: "All collections" }).click();
+  await page.getByRole("button", { name: "More for this collection" }).click();
+  await page.getByRole("menuitem", { name: /Delete/ }).click();
+  await page.getByRole("dialog", { name: "Delete this collection?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(/No collections yet. Create one/)).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
   await expect(signIn).toBeEnabled();
   await expect(page.getByText("Owner video.mp4")).toHaveCount(0);
-
   account = "empty";
   await signIn.click();
   await expect(page.getByText("No videos yet")).toBeVisible();

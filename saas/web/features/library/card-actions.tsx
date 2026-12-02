@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 // web/dashboard.js: strip and marks are separate because a clip card shows both, a video card only the marks.
 export type Collection = { id: string; name: string; clips: string[] };
 
-export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false }: {
+export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false, marksDisabled = cloudPending }: {
   clipKey: string;
   // The download link and copy button belong in the same row as the marks, as they do in the built-in clip-foot.
   leading?: ReactNode;
   cloudPending?: boolean;
+  marksDisabled?: boolean;
   favourites: string[];
   collections: Collection[];
   onDelete: () => void;
@@ -27,14 +28,14 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
   return (
     <div className="clip-actions">
       {leading}
-      <fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
+      <fieldset className="contents" disabled={marksDisabled} title={marksDisabled && cloudPending ? "Connecting to cloud" : undefined}>
       <Button type="button" variant="quiet" className="px-2" aria-pressed={kept}
-        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={cloudPending ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
+        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={marksDisabled && cloudPending ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
         onClick={() => onFavourite(!kept)}>
         <Heart size={15} fill={kept ? "currentColor" : "none"} aria-hidden="true" />
       </Button>
       <div className="card-collect">
-        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title={cloudPending ? "Connecting to cloud" : "Add to a collection"}
+        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title={marksDisabled && cloudPending ? "Connecting to cloud" : "Add to a collection"}
           aria-expanded={picking} onClick={() => setPicking(!picking)}>
           <Folder size={15} aria-hidden="true" />
         </Button>
@@ -51,7 +52,8 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
           </div>
         )}
       </div>
-      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this clip" title={cloudPending ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
+      </fieldset>
+      <Button type="button" variant="quiet" className="px-2" disabled={cloudPending} aria-label="Delete this clip" title={cloudPending ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
         <Trash2 size={15} aria-hidden="true" />
       </Button>
       {inCollection && onUncollect && (
@@ -59,10 +61,9 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
           ×
         </Button>
       )}
-      <Button type="button" variant="secondary" className="px-2" onClick={onPost}>
+      <Button type="button" variant="secondary" className="px-2" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined} onClick={onPost}>
         <Send size={14} aria-hidden="true" /> Post
       </Button>
-      </fieldset>
     </div>
   );
 }
@@ -136,7 +137,7 @@ export function VideoCardMarks({ videoKey, favourites, collections, busy, cloudP
           <Download size={16} aria-hidden="true" />
         </Button>
       )}
-      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title={cloudPending ? "Connecting to cloud" : "Delete this video"} disabled={busy || cloudPending} onClick={onDelete}>
+      <Button type="button" variant="quiet" className="px-2" aria-label="Delete this video" title={cloudPending ? "Connecting to cloud" : "Delete this video"} disabled={busy || cloudPending || !onDelete} onClick={onDelete}>
         <Trash2 size={16} aria-hidden="true" />
       </Button>
       <div className="colcard-menu" ref={menuBox}>

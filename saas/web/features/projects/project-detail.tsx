@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
 import { useHostedJob } from "@/features/staging/hosted-library";
 import { request, type Links } from "@/features/staging/staging-client";
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
@@ -16,8 +17,9 @@ import { ClipCardActions } from "@/features/library/card-actions";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId }: {
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
+  hostedMarks?: HostedMarks; hostedId?: string;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
 }) {
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
@@ -162,6 +164,16 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
     }
   }
 
+  async function saveHostedMark(clipId: string, add: boolean, collection?: string) {
+    if (!hostedMarks || !hostedId) return;
+    try {
+      await saveHostedItem(hostedMarks, clipKey(hostedId, clipId), add, collection);
+      setMessage("Saved");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Couldn’t save that.");
+    }
+  }
+
   async function copyPost(clip: Clip) {
     setMessage("");
     try {
@@ -216,6 +228,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
   return (
     <div>
       <section className="clip-library" aria-label="Project clips">
+        {hostedMarks?.error && <p role="alert">{hostedMarks.error} <Button onClick={hostedMarks.retry}>Retry saved library</Button></p>}
         <div className="clip-heading">
           <h2>Clips of this video</h2>
           <SelectionBar selectable={!hostedMedia} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
@@ -281,7 +294,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                   <strong>{clip.hook || clip.title}</strong>
                   {clip.hook && <span className="clip-title">{clip.title}</span>}
                   {(localId || hostedMedia) && clip.local && marked(clip.id) ? (
-                    <ClipCardActions cloudPending={Boolean(hostedMedia)} clipKey={clipKey(localId ?? "", clip.id)} favourites={library.favourites} collections={library.collections}
+                    <ClipCardActions cloudPending={Boolean(hostedMedia)} marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
+                      clipKey={clipKey(hostedId ?? localId ?? "", clip.id)}
+                      favourites={(hostedMarks?.library ?? library).favourites} collections={(hostedMarks?.library ?? library).collections}
                       leading={<>
                         {playable(clip) && downloadClip(clip)}
                         <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
@@ -303,8 +318,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                           return next;
                         }));
                       }}
-                      onFavourite={(add) => void saveMark("/api/library/favourite", add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })}
-                      onCollect={(collectionId, add) => void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
+                      onFavourite={(add) => hostedMedia ? void saveHostedMark(clip.id, add) : void saveMark("/api/library/favourite", add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })}
+                      onCollect={(collectionId, add) => hostedMedia ? void saveHostedMark(clip.id, add, collectionId) : void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
                         add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })} />
                   ) : (
                     <div className="clip-actions">
@@ -356,7 +371,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia }: {
                 </Button>
               </div>
               {(localId || hostedMedia) && selected.local ? (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={localId ?? ""} clip={selected.local} updateJob={updateJob} />
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} clip={selected.local} updateJob={updateJob} />
               ) : (
                 <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
               )}
@@ -419,7 +434,8 @@ export function ProjectDetail({ reviewProject }: { reviewProject?: Project }) {
     jobError={jobError} report={report} />;
 }
 
-export function CloudProject({ id, endpoint, token, filename }: {
+export function CloudProject({ id, endpoint, token, filename, marks }: {
+  marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
   const { current, error, path, retry } = useHostedJob(endpoint, token, id);
@@ -451,11 +467,12 @@ export function CloudProject({ id, endpoint, token, filename }: {
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
-      project ? <ProjectView project={project} hostedMedia={media} /> : <p role="status">Loading video…</p>}
+      project ? <ProjectView project={project} hostedMedia={media} hostedMarks={marks} /> : <p role="status">Loading video…</p>}
   </section>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia }: {
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks }: {
+  hostedMarks?: HostedMarks;
   project?: Project | null; localId?: string | null; localLink?: string | null; updateJob?: (job: LocalJob) => void;
   jobError?: string; report?: (message: string) => void;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{video: string; download: string}>;
@@ -493,7 +510,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
               )}
             </div>
           </div>
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>

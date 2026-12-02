@@ -12,6 +12,7 @@ import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/feature
 import { VideoCardMarks } from "@/features/library/card-actions";
 import { finishedPairs, startZip } from "@/features/library/zip";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
+import { saveHostedItem, useHostedMarks, useSavedHostedJobs } from "@/features/staging/hosted-marks";
 import { dashboardJob } from "@/features/staging/hosted-library";
 import { CloudProject } from "./project-detail";
 import type { UploadLimits } from "./local-upload";
@@ -66,14 +67,15 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     return () => window.removeEventListener("popstate", readSelection);
   }, [hosted]);
 
-  function openHostedJob(id: string) {
-    if (selectedJob === id) {
+  function openHostedJob(id: string, clip?: string) {
+    if (selectedJob === id && !clip) {
       document.querySelector<HTMLElement>('[aria-label="Clip job"]')?.focus();
       return;
     }
     const url = new URL(location.href);
     url.searchParams.set("job", id);
-    url.searchParams.delete("clip");
+    if (clip) url.searchParams.set("clip", clip);
+    else url.searchParams.delete("clip");
     history.pushState(null, "", url);
     setSelectedJob(id);
   }
@@ -92,6 +94,28 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ jobs: LocalJob[]; now: number; library: LocalLibrary; limits: UploadLimits } | null>();
+
+  const marks = useHostedMarks(cloud.endpoint, cloud.token, cloud.session?.user.id);
+  const library = hosted ? marks.library : data?.library;
+  const collection = library?.collections.find(({ id }) => id === selectedCollection);
+  const savedKeys = section === "favourites" ? library?.favourites : section === "collections"
+    ? collection?.clips ?? library?.collections.flatMap(item => item.clips.slice(0, 3)) : undefined;
+  const saved = useSavedHostedJobs(hosted && !selectedJob ? cloud.endpoint : "", cloud.token, savedKeys ?? []);
+  const savedJobs = hosted ? saved.jobs : data?.jobs ?? [];
+  const librarySaving = hosted ? marks.saving : saving;
+
+  async function saveHosted(action: () => Promise<LocalLibrary>, message = "") {
+    setSaveError("");
+    setNotice("");
+    try {
+      await action();
+      setNotice(message);
+      return true;
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn’t save your library.");
+      return false;
+    }
+  }
 
   useEffect(() => {
     try {
@@ -194,7 +218,8 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
       if (!job) continue;
       const clip = clipId ? job.clips.find((item) => item.id === clipId) : undefined;
       const cover = clip ? undefined : localVideoCover(job);
-      if (clip?.cover) pictures.push(`/media/${encodeURIComponent(job.id)}/${encodeURIComponent(clip.cover)}?v=${encodeURIComponent(clip.version)}`);
+      if (clip?.cover && hosted) pictures.push(clip.cover);
+      else if (clip?.cover) pictures.push(`/media/${encodeURIComponent(job.id)}/${encodeURIComponent(clip.cover)}?v=${encodeURIComponent(clip.version)}`);
       else if (cover) pictures.push(cover);
     }
     return pictures;
@@ -203,8 +228,14 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   function renderVideo(job: LocalJob, inCollection?: string) {
     if (hosted) return <div>
       <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />
-      <div className="library-save-row"><VideoCardMarks videoKey={job.id} favourites={[]} collections={[]}
-        cloudPending onOpen={() => openHostedJob(job.id)} /></div>
+      <div className="library-save-row"><VideoCardMarks videoKey={`j:${job.id}`}
+        favourites={library?.favourites ?? []} collections={library?.collections ?? []}
+        busy={librarySaving || !library} onOpen={() => openHostedJob(job.id)}
+        inCollection={Boolean(inCollection)}
+        onFavourite={add => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add))}
+        onCollect={(id, add) => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add, id))}
+        onUncollect={inCollection ? () => void saveHosted(
+          () => saveHostedItem(marks, `j:${job.id}`, false, inCollection), "Taken out of the collection") : undefined} /></div>
     </div>;
     return (
       <div>
@@ -241,7 +272,6 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     );
   }
 
-  const collection = data?.library.collections.find(({ id }) => id === selectedCollection);
   function update(next: Preferences) {
     setPreferences(next);
     try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Keep this choice in memory. */ }
@@ -262,7 +292,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   ] as const;
   const visibleFilters = hosted ? filterFields.filter(({ key }) => key !== "creator") : filterFields;
 
-  if (hosted && selectedJob && cloud.endpoint) return <CloudProject key={selectedJob} id={selectedJob}
+  if (hosted && selectedJob && cloud.endpoint) return <CloudProject key={`${cloud.endpoint}:${selectedJob}`} id={selectedJob} marks={marks}
     endpoint={cloud.endpoint} token={cloud.token} filename={rows?.find(row => row.id === selectedJob)?.filename} />;
 
   return (
@@ -282,10 +312,13 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
       <nav className="library-sections" aria-label="Library views">
         {([["videos", "Videos"], ["favourites", "Favourites"], ["collections", "Collections"]] as const)
           .map(([value, name]) => (
-            <Button key={value} type="button" variant="quiet" disabled={hosted && value !== "videos"} title={hosted && value !== "videos" ? "Connecting to cloud" : undefined} aria-pressed={section === value}
+            <Button key={value} type="button" variant="quiet" disabled={hosted && !cloud.session && value !== "videos"} aria-pressed={section === value}
               onClick={() => { setSection(value); setSelectedCollection(undefined); setSaveError(""); }}>{name}</Button>
           ))}
       </nav>
+      {hosted && marks.error && <p role="alert">{marks.error} <Button onClick={marks.retry}>Retry saved library</Button></p>}
+      {hosted && section !== "videos" && (saved.loading || (!library && !marks.error)) && <p role="status">Loading saved items…</p>}
+      {hosted && section !== "videos" && saved.error && <p role="alert">Some saved items couldn’t load. <Button onClick={saved.retry}>Try again</Button></p>}
       {saveError && <p role="alert" className="mb-3 text-sm">{saveError}</p>}
       {notice && <p role="status" className="mb-3 text-sm">{notice}</p>}
       {undo.shown && (
@@ -410,31 +443,41 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             : <p>{hosted ? "Upload a video above to make clips." : "Paste a video link above to make clips."}</p>}
         </div>
       ))}
-      {hosted && cloud.library?.more && <Button variant="secondary" disabled={cloud.loadingMore} onClick={() => void cloud.loadMore()}>
+      {hosted && section === "videos" && cloud.library?.more && <Button variant="secondary" disabled={cloud.loadingMore} onClick={() => void cloud.loadMore()}>
         {cloud.loadingMore ? "Loading…" : "Load more videos"}
       </Button>}
       {hosted && cloud.library && cloud.libraryError && <p role="alert">{cloud.libraryError}</p>}
-      {data && section === "favourites" && <SavedLibraryItems keys={data.library.favourites} jobs={data.jobs} renderVideo={renderVideo} />}
-      {data && section === "collections" && (collection ? (
+      {library && !saved.loading && section === "favourites" && <SavedLibraryItems keys={library.favourites} jobs={savedJobs}
+        renderVideo={renderVideo} openClip={hosted ? openHostedJob : undefined}
+        removeClip={hosted ? key => void saveHosted(() => saveHostedItem(marks, key, false)) : undefined} />}
+      {library && section === "collections" && (collection ? (
         <>
           <Button type="button" variant="quiet" onClick={() => setSelectedCollection(undefined)}>All collections</Button>
-          <SavedLibraryItems keys={collection.clips} jobs={data.jobs} renderVideo={(job) => (
+          {!saved.loading && <SavedLibraryItems keys={collection.clips} jobs={savedJobs} openClip={hosted ? openHostedJob : undefined}
+            removeClip={hosted ? key => void saveHosted(() => saveHostedItem(marks, key, false, collection.id)) : undefined}
+            renderVideo={(job) => (
             <>
               {renderVideo(job, collection.id)}
-              <Button type="button" variant="quiet" className="px-2" aria-label="Take out of this collection"
+              {!hosted && <Button type="button" variant="quiet" className="px-2" aria-label="Take out of this collection"
                 onClick={() => {
                   void save(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { remove: [`j:${job.id}`] });
                   setNotice("Taken out of the collection");
-                }}>Take out of this collection</Button>
+                }}>Take out of this collection</Button>}
             </>
-          )} />
+          )} />}
         </>
       ) : (
-        <SavedCollectionList library={data.library} select={setSelectedCollection} busy={saving}
-          create={(name) => save("/api/collections", { name })}
-          rename={(id, name) => { void save(`/api/collections/${encodeURIComponent(id)}`, { name }, "PATCH"); setNotice("Collection renamed"); }}
-          remove={(id) => { void save(`/api/collections/${encodeURIComponent(id)}`, {}, "DELETE"); setNotice("Collection deleted"); }}
-          pictures={(keys) => collectionPictures(keys, data.jobs)} />
+        <SavedCollectionList library={library} select={setSelectedCollection} busy={librarySaving}
+          create={(name) => hosted ? saveHosted(() => marks.save("/collections", "POST", { name })) : save("/api/collections", { name })}
+          rename={(id, name) => {
+            if (hosted) void saveHosted(() => marks.save(`/collections/${encodeURIComponent(id)}`, "PATCH", { name }), "Collection renamed");
+            else { void save(`/api/collections/${encodeURIComponent(id)}`, { name }, "PATCH"); setNotice("Collection renamed"); }
+          }}
+          remove={(id) => {
+            if (hosted) void saveHosted(() => marks.save(`/collections/${encodeURIComponent(id)}`, "DELETE"), "Collection deleted");
+            else { void save(`/api/collections/${encodeURIComponent(id)}`, {}, "DELETE"); setNotice("Collection deleted"); }
+          }}
+          pictures={(keys) => collectionPictures(keys, savedJobs)} />
       ))}
     </section>
   );

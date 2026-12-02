@@ -4,6 +4,7 @@ import { Folder, Heart, Scissors, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
 import { postLocal, type LocalLibrary } from "./local-library";
 import type { LocalClip, LocalJob } from "./local-project";
 import type { UploadLimits } from "./local-upload";
@@ -17,7 +18,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false }: { cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks }: { hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
   const clipKey = `c:${jobId}.${clip.id}`;
   const [data, setData] = useState<Data | undefined>(() => cloudPending ? {
@@ -99,13 +100,17 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     });
   }
 
+  const library = hostedMarks?.library ?? data?.library;
+  const marksDisabled = busy || Boolean(cloudPending && (!hostedMarks?.library || hostedMarks.saving));
+
   async function saveCollections() {
-    if (!data) return "";
-    for (const collection of data.library.collections) {
+    if (!library) return "";
+    for (const collection of library.collections) {
       const wasIn = collection.clips.includes(clipKey);
       const shouldBeIn = collections.includes(collection.id);
       if (wasIn === shouldBeIn) continue;
-      storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`,
+      if (hostedMarks) await saveHostedItem(hostedMarks, clipKey, shouldBeIn, collection.id);
+      else storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`,
         shouldBeIn ? { add: [clipKey] } : { remove: [clipKey] }));
     }
     setShowCollections(false);
@@ -113,11 +118,13 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   }
 
   async function createCollection() {
-    const created = await postLocal<LocalLibrary>("/api/collections", { name: name.trim() });
+    const created = hostedMarks ? await hostedMarks.save("/collections", "POST", { name: name.trim() })
+      : await postLocal<LocalLibrary>("/api/collections", { name: name.trim() });
     storeLibrary(created);
     const collection = created.collections.find((item) => item.name === name.trim());
     if (!collection) throw new Error("Collection was created. Open it to add this clip.");
-    storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { add: [clipKey] }));
+    if (hostedMarks) await saveHostedItem(hostedMarks, clipKey, true, collection.id);
+    else storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { add: [clipKey] }));
     setName("");
     setShowCollections(false);
     return "Collection created and clip added.";
@@ -129,9 +136,10 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     </div>
   ) : <p role="status">Loading clip controls…</p>;
 
-  const isFavourite = data.library.favourites.includes(clipKey);
+  const isFavourite = library?.favourites.includes(clipKey) ?? false;
   return (
-    <fieldset disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined} className="local-clip-controls">
+    <div className="local-clip-controls">
+    <fieldset className="contents" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined}>
       {cloudPending && <small>Connecting to cloud</small>}
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
@@ -173,24 +181,26 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
           </>
         ) : <p>No accounts connected yet. <Link className="underline" href="/settings/apps/">Connect one in Settings</Link>.</p>}
       </section>
+      </fieldset>
       <section className="clip-control-section">
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" disabled={busy} aria-pressed={isFavourite}
+          <Button type="button" variant="secondary" disabled={marksDisabled} aria-pressed={isFavourite}
             onClick={() => void act(async () => {
-              storeLibrary(await postLocal<LocalLibrary>("/api/library/favourite", isFavourite ? { remove: [clipKey] } : { add: [clipKey] }));
+              if (hostedMarks) await saveHostedItem(hostedMarks, clipKey, !isFavourite);
+              else storeLibrary(await postLocal<LocalLibrary>("/api/library/favourite", isFavourite ? { remove: [clipKey] } : { add: [clipKey] }));
               return isFavourite ? "Removed from favourites." : "Added to favourites.";
             })}><Heart size={15} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /> {isFavourite ? "Remove from favourites" : "Add to favourites"}</Button>
-          <Button type="button" variant="secondary" disabled={busy} aria-expanded={showCollections} onClick={() => {
-            setCollections(data.library.collections.filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
+          <Button type="button" variant="secondary" disabled={marksDisabled} aria-expanded={showCollections} onClick={() => {
+            setCollections((library?.collections ?? []).filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
             setShowCollections(!showCollections);
           }}><Folder size={15} aria-hidden="true" /> Add to a collection</Button>
         </div>
         {showCollections && <div className="storage-note clip-edit-fields">
           <h3>Add this clip to a collection</h3>
-          {data.library.collections.length ? (
+          {(library?.collections.length ?? 0) ? (
             <fieldset className="clip-account-picker" disabled={busy}>
               <legend className="sr-only">Collections</legend>
-              {data.library.collections.map((item) => (
+              {library?.collections.map((item) => (
                 <label key={item.id}><input type="checkbox" checked={collections.includes(item.id)} onChange={(event) => {
                   setCollections(event.target.checked ? [...collections, item.id] : collections.filter((id) => id !== item.id));
                 }} /> {item.name}</label>
@@ -198,7 +208,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
             </fieldset>
           ) : <p>No collections yet. Make one to start grouping clips.</p>}
           <div className="flex flex-wrap gap-2">
-            {data.library.collections.length > 0 && <Button type="button" disabled={busy} onClick={() => void act(saveCollections)}>Done</Button>}
+            {(library?.collections.length ?? 0) > 0 && <Button type="button" disabled={busy} onClick={() => void act(saveCollections)}>Done</Button>}
             <Button type="button" variant="quiet" disabled={busy} onClick={() => setShowCollections(false)}>Cancel</Button>
           </div>
           <form className="clip-edit-fields" method="post" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void act(createCollection); }}>
@@ -208,7 +218,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
         </div>}
       </section>
       {message && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
-    </fieldset>
+    </div>
   );
 }
 
