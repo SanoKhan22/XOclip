@@ -304,6 +304,13 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 | 3 | POST /sources/links/preview · POST /sources/links | Validate a supported recorded link, preview it and import a durable source. Enforce duration and workspace limits. |
 | 3 | POST /jobs (extend existing route) | Admit an upload or imported source with optional creator ID and validated per-job options. Persist effective options for the worker. |
 
+#### Recorded clip trim and remake
+
+- [x] Validate an edit at centisecond precision using the existing editor limits of 3–180 seconds, 60 hook characters, 100 title characters and 2,000 description characters. Recheck the end against the measured original source duration. Render from the original MP4 into private scratch space with the shared Studio renderer. `python tests/test_hosted_remake.py` rendered five- and three-second outputs with FFmpeg, verified the JPEG cover and timing with fixture speech recognition, and confirmed the input bytes were preserved.
+- [ ] Add PostgreSQL remake revisions and a scoped create/status API. Use workspace membership, a request idempotency key and one active revision per clip. Keep the stable clip ID and prior playable revision during queued, running and failed states. Apply the pilot admission and cost controls before dispatch.
+- [ ] Run the renderer under the Modal attempt lease. Stage the original source by its saved R2 key, ETag and size. Upload a revision-specific MP4 and cover, then publish the pair and metadata in one transaction. Retry or recover expired work without exposing partial output. Verify publication and failure under the scoped API and worker roles.
+- [ ] Connect the existing clip editor and its status feedback. Preserve the active clip dialog, copy text and download actions. Verify the same behavior on 8769 and HTTPS including an older clip whose transcript exists only in the original audio.
+
 ### 8769 Google and All Videos preview
 
 The 8769 preview enables both temporary build switches. The hosted switch selects shared auth, Home, All Videos, Profile and Usage. The Studio switch keeps the remaining routes available during migration. The existing `/staging/` callback returns to the dashboard. Supabase allows the exact `http://127.0.0.1:8769/staging/` URL alongside the HTTPS callback. Open the numeric loopback URL so the origin matches.

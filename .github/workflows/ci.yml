@@ -138,6 +138,7 @@ jobs:
           python tests/test_hosted_jobs.py
           python tests/test_hosted_worker.py
           python tests/test_hosted_artifacts.py
+          XOCLIP_DATA="$(mktemp -d)" XOCLIP_FETCH_MODEL=0 python tests/test_hosted_remake.py
           python -c "from saas.workers.modal_app import app; assert app.name == 'xoclip-recorded-worker'"
 
   hosted-web:

@@ -9,6 +9,7 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] Add durable remake revisions and connect the verified renderer to scoped FastAPI and Modal dispatch.
 - [ ] Review the deployed Favourites and Collections flow in an invited Google session on 8769.
 - [ ] Work through the [cloud frontend audit](CLOUD-FRONTEND-AUDIT.md) and [cutover checklist](EXECUTION.md#cloud-dashboard-cutover).
 - [ ] Finish the signed-in 8769 smoke test with invited pilot accounts, then add verified email sign-in and connect the remaining dashboard workflows.
@@ -17,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 - [ ] Finish the signed-in upload recovery and operator lookup checks. Verify the Modal budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-02 — Added the isolated recorded-remake renderer. It validates edits at 0.01-second precision, enforces an inclusive 3–180-second duration, and probes the original MP4 before rendering. An FFmpeg fixture extended a three-second clip to five seconds and rendered a three-second trim. It verified vertical output, timed captions with simulated speech recognition, a JPEG cover, and preserved source bytes. Thirty-one hosted checks passed with disposable PostgreSQL 17 and the limited API role. The API, publication transaction, Modal dispatch and editor remain pending. The signed-in saved-library review remains open because the browser session was inaccessible. [Execution checklist](EXECUTION.md#recorded-clip-trim-and-remake)
 
 - 2026-12-02 — Deployed the shared 8769 dashboard shell as Modal v16 from `e2a3e46`. The older HTTPS web container continued serving the pilot sidebar during rollout. It exited gracefully, and the replacement served the shared layout for Home, All Videos, Profile, Usage and the Google return on both origins. Both static exports passed 20 browser fixture cases. The live HTTPS release passed 18 desktop and mobile Home and upload-resume fixture cases. Profile requests without a session returned 401 through both origins. Creators, Live and remaining Settings still need cloud connections. [Cutover checklist](EXECUTION.md#cloud-dashboard-cutover)
 
