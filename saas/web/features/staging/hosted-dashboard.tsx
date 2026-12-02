@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { LocalCreatorsProvider } from "@/features/creators/local-creators";
 import { LinkComposer } from "@/features/projects/local-library";
+import type { ComposerScope } from "@/features/projects/local-composer-draft";
 import type { LocalJob } from "@/features/projects/local-project";
 import { dashboardJob, useHostedLibrary } from "./hosted-library";
 import { processingTime, useHostedSession, useProcessingUsage, type HostedSession } from "./hosted-session";
@@ -14,9 +15,9 @@ const limits = {
   layouts: { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" },
 };
 
-export function useHostedDashboard(enabled: boolean, returnPath: string, loadRecent = true) {
+export function useHostedDashboard(enabled: boolean, returnPath: string, loadRecent = true, creatorId?: string) {
   const account = useHostedSession(enabled, returnPath);
-  const library = useHostedLibrary(account.token, account.user, loadRecent);
+  const library = useHostedLibrary(account.token, account.user, loadRecent, creatorId);
   const balance = useProcessingUsage(loadRecent ? account.token : "", account.user);
   return { ...account, ...library, libraryError: library.error, error: account.error, balance };
 }
@@ -30,10 +31,11 @@ export function HostedSignIn({ account }: { account: HostedSession }) {
   );
 }
 
-export function HostedComposer({ data, scope, onQueued }: {
+export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
   data: ReturnType<typeof useHostedDashboard>;
-  scope: "home" | "videos";
-  onQueued: (job: LocalJob) => void;
+  scope: ComposerScope;
+  lockedCreator?: string;
+  onQueued?: (job: LocalJob) => void;
 }) {
   if (!data.user) return null;
   if (!data.library) return data.libraryError ? (
@@ -42,22 +44,27 @@ export function HostedComposer({ data, scope, onQueued }: {
 
   const usage = data.balance.usage;
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
+  const composer = (
+    <LinkComposer scope={scope} lockedCreator={lockedCreator} limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
+      account: data.user,
+      async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
+        try {
+          const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, { captions, style, layout, min_len, max_len, max_clips });
+          data.add(job, file.name);
+          return dashboardJob(job, file.name);
+        } finally {
+          data.balance.refresh();
+        }
+      },
+    }} />
+  );
   return (
     <>
-      <LocalCreatorsProvider hosted connection={{ endpoint: data.endpoint, token: data.token }}>
-        <LinkComposer scope={scope} limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
-          account: data.user,
-          async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
-            try {
-              const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, { captions, style, layout, min_len, max_len, max_clips });
-              data.add(job, file.name);
-              return dashboardJob(job, file.name);
-            } finally {
-              data.balance.refresh();
-            }
-          },
-        }} />
-      </LocalCreatorsProvider>
+      {lockedCreator ? composer : (
+        <LocalCreatorsProvider hosted connection={{ endpoint: data.endpoint, token: data.token }}>
+          {composer}
+        </LocalCreatorsProvider>
+      )}
       {usage && <p className="text-sm" aria-live="polite">
         {usage.remaining_seconds === null ? "Admin access. " : <strong>{processingTime(usage.remaining_seconds)} remaining today. </strong>}
         {processingTime(usage.used_seconds)} used. Resets at midnight UTC.

@@ -2,7 +2,7 @@
 
 import { ArrowDownWideNarrow, Film, Filter, LayoutGrid, List } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { creatorScope } from "@/features/projects/local-composer-draft";
 import { LinkComposer } from "@/features/projects/local-library";
@@ -10,7 +10,7 @@ import type { UploadLimits } from "@/features/projects/local-upload";
 import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
 import { dashboardJob } from "@/features/staging/hosted-library";
-import { request, type RecentJob } from "@/features/staging/staging-client";
+import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { CreatorLive } from "./local-creator-live";
 import { CreatorActivity, CreatorSetup } from "./local-creator-setup";
 import { CreatorAvatar, creatorStatus, useLocalCreators } from "./local-creators";
@@ -27,14 +27,15 @@ function visibleJobs(jobs: LocalJob[], { filters, sort }: Preferences, now: numb
   const compare: Record<Sort, (a: LocalJob, b: LocalJob) => number> = {
     new: (a, b) => (b.created ?? 0) - (a.created ?? 0),
     old: (a, b) => (a.created ?? 0) - (b.created ?? 0),
-    clips: (a, b) => b.clips.length - a.clips.length,
+    clips: (a, b) => (b.clipCount ?? b.clips.length) - (a.clipCount ?? a.clips.length),
     longest: (a, b) => (b.duration ?? 0) - (a.duration ?? 0),
     title: (a, b) => (a.title || a.source?.name || "").localeCompare(b.title || b.source?.name || "", undefined, { numeric: true }),
   };
   return jobs.filter((job) => {
     if (filters.age && now - (job.created ?? 0) > Number(filters.age) * 86400) return false;
-    if (filters.clips === "has" && !job.clips.length) return false;
-    if (filters.clips === "none" && job.clips.length) return false;
+    const count = job.clipCount ?? job.clips.length;
+    if (filters.clips === "has" && !count) return false;
+    if (filters.clips === "none" && count) return false;
     if (filters.state === "made" && job.status !== "done") return false;
     if (filters.state === "making" && !isMaking(job)) return false;
     if (filters.state === "stopped" && job.status !== "error") return false;
@@ -77,6 +78,8 @@ export function LocalCreatorWorkspace() {
   }, [creator, section, attempt, hosted]);
 
   useEffect(() => {
+    setPreferences(defaults);
+    setPanel(null);
     if (!preferenceKey) return;
     try {
       const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
@@ -161,7 +164,7 @@ export function LocalCreatorWorkspace() {
             aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
         })}
       </nav>
-      {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} /> : hosted && section !== "setup" ? (
+      {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel} /> : hosted && section !== "setup" ? (
         <p className="settings-note">{section === "live" ? "Live recording is not connected for cloud creators yet."
           : "Creator activity will appear here when cloud jobs are linked."}</p>
       ) : section === "clips" ? (
@@ -184,44 +187,35 @@ export function LocalCreatorWorkspace() {
   );
 }
 
-function HostedCreatorClips({ creatorId }: { creatorId: string }) {
-  const { endpoint, token } = useLocalCreators();
-  const [rows, setRows] = useState<RecentJob[]>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!endpoint || !token) return;
-    const controller = new AbortController();
-    request<RecentJob[]>(`${endpoint}/jobs?creator_id=${encodeURIComponent(creatorId)}`, token,
-      { signal: controller.signal }).then(result => {
-        if (!controller.signal.aborted) setRows(result);
-      }).catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [endpoint, token, creatorId, attempt]);
+type CreatorLibraryView = {
+  preferences: Preferences;
+  update: (next: Preferences) => void;
+  panel: "filter" | "sort" | null;
+  setPanel: (panel: "filter" | "sort" | null) => void;
+};
 
-  if (failed) return <p role="alert">Could not load creator projects. <Button type="button" onClick={() => {
-    setFailed(false);
-    setAttempt(value => value + 1);
-  }}>Try again</Button></p>;
-  if (!rows) return <p role="status">Loading creator projects…</p>;
-  if (!rows.length) return <p className="settings-note">Choose this creator when uploading a video to see the project here.</p>;
-  return <div className="saved-videos-grid">{rows.map(row =>
-    <VideoCard key={row.id} hosted job={dashboardJob(row, row.filename)} />
-  )}</div>;
+function HostedCreatorClips({ creatorId, ...view }: CreatorLibraryView & { creatorId: string }) {
+  const data = useHostedDashboard(true, `/creators/?id=${encodeURIComponent(creatorId)}`, true, creatorId);
+  const scope = creatorScope(creatorId);
+  return (
+    <CreatorClips {...view} creator={creatorId} hosted
+      composer={<HostedComposer data={data} scope={scope} lockedCreator={creatorId} />}
+      videos={data.library?.rows.map(row => dashboardJob(row, row.filename))}
+      loading={!data.library && !data.libraryError} failures={Boolean(data.libraryError)} retry={data.retry}
+      older={data.library?.more && <Button type="button" disabled={data.loadingMore}
+        onClick={() => void data.loadMore()}>{data.loadingMore ? "Loading…" : "Load older videos"}</Button>} />
+  );
 }
 
-function CreatorClips({ creator, videos, loading, failures, limits, preferences, update, panel, setPanel, retry }: {
+function CreatorClips({ creator, videos, loading, failures, limits, preferences, update, panel, setPanel, retry, hosted, composer, older }: CreatorLibraryView & {
   creator: string;
   videos?: LocalJob[];
   loading: boolean;
   failures: boolean;
   limits?: Loaded<UploadLimits>;
-  preferences: Preferences;
-  update: (next: Preferences) => void;
-  panel: "filter" | "sort" | null;
-  setPanel: (panel: "filter" | "sort" | null) => void;
+  hosted?: boolean;
+  composer?: ReactNode;
+  older?: ReactNode;
   retry: () => void;
 }) {
   const now = Math.floor(Date.now() / 1000);
@@ -235,12 +229,12 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
 
   return (
     <>
-      {limits ? <LinkComposer scope={creatorScope(creator)} limits={limits} lockedCreator={creator}
+      {composer ?? (limits ? <LinkComposer scope={creatorScope(creator)} limits={limits} lockedCreator={creator}
         onBatchQueued={() => { window.scrollTo({ top: 0 }); }} /> :
         limits === null ? <div className="empty">
           <p role="alert">Couldn’t load the clip composer.</p>
           <Button type="button" onClick={retry}>Try again</Button>
-        </div> : <p role="status">Loading clip composer…</p>}
+        </div> : <p role="status">Loading clip composer…</p>)}
       <div className="video-library-tools">
         <div className="clip-switch" role="group" aria-label="Video layout">
           <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={preferences.layout === "grid"}
@@ -285,7 +279,7 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
       </div>}
       {videos && (list.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
-          {list.map((job) => <li key={job.id}><VideoCard job={job} /></li>)}
+          {list.map((job) => <li key={job.id}><VideoCard job={job} hosted={hosted} /></li>)}
         </ul>
       ) : (
         <div className="empty">
@@ -293,9 +287,10 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
           <p>{activeFilters ? "Nothing matches those filters" : "No clips for this creator yet"}</p>
           {activeFilters
             ? <Button type="button" onClick={() => update({ ...preferences, filters: defaultFilters })}>Show everything</Button>
-            : <p>Paste a link to one of their videos above, or start recording their stream.</p>}
+            : <p>{hosted ? "Upload a video above to start making clips for this creator." : "Paste a link to one of their videos above, or start recording their stream."}</p>}
         </div>
       ))}
+      {older}
     </>
   );
 }

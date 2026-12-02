@@ -19,6 +19,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-02 — Restored the existing Creator Clips layout on the hosted job feed. The creator-scoped composer uses the shared FastAPI/R2 upload flow, older projects use the creator-scoped cursor, and cards open the shared All Videos project detail. Live rollout and an invited-account verification remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
+
 - 2026-12-02 — Added recorded-upload attribution to the shared dashboard and snapshotted the effective clip settings at admission so retries and later profile edits preserve the original job settings. The disposable worker test passed after verifying the nested options passed to the engine. Migration 0015, hosted release, and invited-account smoke testing remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)
 
 - 2026-12-02 — Connected the 8769 Creators page and Setup to the hosted API. The mobile drawer test timed out initially, so the Creators landing page now also offers New creator. All 24 desktop and mobile fixtures passed on the rebuilt export. Verified 200 for the Creators page, 401 for anonymous reads and 403 for off-origin PATCH. Signed-in pilot verification and upload attribution remain open. [Hosted Creators rollout](EXECUTION.md#hosted-creators-rollout)

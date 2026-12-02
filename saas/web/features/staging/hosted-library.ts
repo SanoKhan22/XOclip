@@ -16,7 +16,7 @@ export function dashboardJob(job: Job, filename?: string): LocalJob {
   };
 }
 
-export function useHostedLibrary(token: string, user?: string, loadRecent = true) {
+export function useHostedLibrary(token: string, user?: string, loadRecent = true, creatorId?: string) {
   const [workspace, setWorkspace] = useState<Workspace>();
   const [data, setData] = useState<Library>();
   const [failure, setFailure] = useState<{ user: string; message: string }>();
@@ -47,10 +47,12 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     return () => controller.abort();
   }, [token, user, attempt]);
 
+  const jobsPath = creatorId ? `${endpoint}/jobs?creator_id=${encodeURIComponent(creatorId)}` : `${endpoint}/jobs`;
+
   useEffect(() => {
     if (!loadRecent || !endpoint || !token || !workspace) return;
     const controller = new AbortController();
-    request<RecentJob[]>(`${endpoint}/jobs`, token, { signal: controller.signal }).then((rows) => {
+    request<RecentJob[]>(jobsPath, token, { signal: controller.signal }).then((rows) => {
       if (!controller.signal.aborted) {
         setData({ ...workspace, rows, more: rows.length === pageSize });
         setFailure(undefined);
@@ -60,7 +62,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
       if (!controller.signal.aborted) setFailure({ user: workspace.user, message: error.message });
     });
     return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
-  }, [endpoint, token, workspace, loadRecent]);
+  }, [endpoint, token, workspace, loadRecent, jobsPath]);
 
   useEffect(() => {
     if (!endpoint || !token || !library) return;
@@ -74,8 +76,14 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
           const results = await Promise.allSettled(active.map(({ id }) =>
             request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal: controller.signal })));
           const updates = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+          const summaries = creatorId && updates.some(({ status }) => status === "done")
+            ? await request<RecentJob[]>(jobsPath, token, { signal: controller.signal }).catch(() => [])
+            : [];
           if (!controller.signal.aborted && updates.length) setData((current) => current && {
-            ...current, rows: current.rows.map((row) => ({ ...row, ...updates.find(({ id }) => id === row.id), filename: row.filename })),
+            ...current, rows: current.rows.map((row) => ({
+              ...row, ...updates.find(({ id }) => id === row.id), filename: row.filename,
+              ...summaries.find(({ id }) => id === row.id),
+            })),
           });
         }
       } catch { /* Keep the last known statuses and retry. */ }
@@ -83,7 +91,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     }
     timer = setTimeout(refresh, 3000);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [endpoint, token, library]);
+  }, [endpoint, token, library, creatorId, jobsPath]);
 
   async function loadMore() {
     const before = library?.rows.at(-1)?.id;
@@ -92,7 +100,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     olderRequest.current = controller;
     setLoadingMore(true);
     try {
-      const rows = await request<RecentJob[]>(`${endpoint}/jobs?before=${encodeURIComponent(before)}`, token,
+      const rows = await request<RecentJob[]>(`${jobsPath}${creatorId ? "&" : "?"}before=${encodeURIComponent(before)}`, token,
         { signal: controller.signal });
       if (controller.signal.aborted) return;
       setData((current) => current?.user === user ? {

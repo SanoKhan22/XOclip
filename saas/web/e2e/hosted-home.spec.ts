@@ -154,7 +154,7 @@ for (const quotaExempt of [true, false]) {
   });
 }
 
-test("hosted Home uploads once and opens the saved video and clip in All videos", async ({ page }) => {
+test("hosted Creator Clips uploads once and opens the saved video and clip in All videos", async ({ page }) => {
   await page.addInitScript(() => {
     sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
       access_token: "pilot-token", refresh_token: "pilot-refresh",
@@ -197,7 +197,13 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await page.route("**/v1/workspaces/pilot-space/creators", (route) => route.fulfill({
     json: [{ id: creatorId, name: "Fixture creator", defaults: { style: "clean", max_clips: 4 } }],
   }));
-  await page.route(`**${jobs}?creator_id=${creatorId}`, (route) => route.fulfill({ json: [job] }));
+  const firstPage = [job, ...Array.from({ length: 9 }, (_, index) => ({
+    ...job, id: `fixture-${index}`, filename: `Creator video ${index}.mp4`,
+  }))];
+  await page.route(`**${jobs}?creator_id=${creatorId}`, (route) => route.fulfill({ json: submissions ? firstPage : [] }));
+  await page.route(`**${jobs}?creator_id=${creatorId}&before=fixture-8`, (route) => route.fulfill({
+    json: [{ ...job, id: "older-creator-job", filename: "Older creator video.mp4" }],
+  }));
   let submissions = 0;
   await page.route(`**${jobs}`, (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: submissions ? [job, other] : [other] });
@@ -216,10 +222,10 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await page.route(`**${jobs}/pilot-job/clips/clip01/links`, (route) => route.fulfill({
     json: { preview_url: "/sample/xoclip-demo-clean.mp4", download_url: "/pilot-download" },
   }));
-  await page.goto("/");
+  await page.goto(`/creators/?id=${creatorId}`);
   await expect(page.getByText("20 min remaining today")).toBeVisible();
-  await page.getByRole("button", { name: "File under creator" }).click();
-  await page.getByRole("radio", { name: "Fixture creator" }).click();
+  await expect(page.getByRole("button", { name: "File under creator" })).toBeDisabled();
+  await page.getByRole("button", { name: "List view" }).click();
   await page.getByRole("button", { name: "Options" }).click();
   await page.getByRole("button", { name: "More: How many" }).click();
   await page.getByLabel("Video files").setInputFiles({
@@ -229,6 +235,7 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await expect(page.locator("form.library-composer").getByRole("alert")).toContainText("Couldn’t send part 1 to storage");
   expect(submissions).toBe(0);
   await page.getByRole("button", { name: "Make clips" }).click();
+  await page.locator(".saved-videos-list").getByRole("link", { name: /(?:next|pilot)\.mp4/ }).click();
   await expect(page).toHaveURL(/\/videos\/\?job=pilot-job$/);
   expect([created, transfers, finalized]).toEqual([1, 2, 1]);
   await expect(page.getByRole("button", { name: "Upload video" })).toHaveCount(0);
@@ -256,6 +263,9 @@ test("hosted Home uploads once and opens the saved video and clip in All videos"
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByText("12 min remaining today")).toBeVisible();
   await page.goto(`/creators/?id=${creatorId}`);
+  await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Load older videos" }).click();
+  await expect(page.getByRole("link", { name: /Older creator video/ })).toBeVisible();
   await page.getByRole("link", { name: /pilot\.mp4/ }).click();
   await expect(page).toHaveURL(/job=pilot-job$/);
 });
