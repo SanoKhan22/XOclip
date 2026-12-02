@@ -36,3 +36,11 @@ def list_for_member(conn, workspace_id, job_id, user_id):
 def get_for_member(conn, workspace_id, job_id, user_id, clip_id):
     return conn.execute(f"SELECT clips.* {_VISIBLE} AND clips.clip_id = %s",
                         (workspace_id, job_id, user_id, clip_id)).fetchone()
+
+
+def update_details(conn, attempt_id, clip_id, title, description):
+    return conn.execute(
+        """UPDATE xoclip.clip_artifacts SET title = %s, description = %s
+           WHERE attempt_id = %s AND clip_id = %s RETURNING title, description""",
+        (title, description, attempt_id, clip_id),
+    ).fetchone()

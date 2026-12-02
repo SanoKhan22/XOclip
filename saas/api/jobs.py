@@ -7,9 +7,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
-from saas.data import artifacts, jobs, ops, workspaces
+from saas.data import artifacts, jobs, ops, remakes, workspaces
 from saas.events import emit
 
 from .auth import has_job_quota_exemption
@@ -58,6 +58,19 @@ class Clip(BaseModel):
     layout: str | None = None
     hook: str | None = None
     captions: bool | None = None
+
+
+class ClipDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    description: Annotated[str, StringConstraints(max_length=2000)]
+
+    @field_validator("title", "description")
+    @classmethod
+    def validate_text(cls, value):
+        if chr(0) in value:
+            raise ValueError("Text cannot contain a null character.")
+        return value
 
 
 class ProjectDetail(BaseModel):
@@ -188,6 +201,23 @@ def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: Us
     _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
     return _clip_cards(conn, store, workspace_id, job_id, user_id)
+
+
+@router.patch("/{job_id}/clips/{clip_id}/details", response_model=ClipDetails)
+def save_clip_details(workspace_id: UUID, job_id: UUID, clip_id: str, details: ClipDetails,
+                      response: Response, user_id: UserId, conn: Database):
+    _get_job(conn, workspace_id, job_id, user_id)
+    jobs.lock_admission(conn, workspace_id)
+    clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    if clip is None:
+        raise HTTPException(404, "Clip not found.")
+    if remakes.active_for_clip(conn, clip["attempt_id"], clip_id):
+        raise HTTPException(409, "Wait for the current remake before saving details.")
+    saved = artifacts.update_details(conn, clip["attempt_id"], clip_id, details.title, details.description)
+    if saved is None:
+        raise HTTPException(404, "Clip not found.")
+    response.headers["Cache-Control"] = "no-store"
+    return saved
 
 
 @router.get("/{job_id}/clips/{clip_id}/links", response_model=ClipLinks)

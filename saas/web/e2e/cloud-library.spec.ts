@@ -10,6 +10,8 @@ test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cl
 test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
   let account = "owner";
   let requested = false;
+  let editedTitle = "Owner clip";
+  let editedDescription = "The post";
   let firstOptionsRead = true;
   const remakeKeys: string[] = [];
   let ready = false;
@@ -74,6 +76,14 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
           resets_at: "2099-01-01T00:00:00Z" },
       });
     }
+    if (account === "owner" && path === jobs + "/owner-job/clips/clip-one/details") {
+      expect(route.request().method()).toBe("PATCH");
+      const body = route.request().postDataJSON();
+      expect(body).toEqual({ title: "Updated clip", description: "Updated description" });
+      editedTitle = body.title;
+      editedDescription = body.description;
+      return route.fulfill({ json: { title: editedTitle, description: editedDescription } });
+    }
     const remakes = jobs + "/owner-job/clips/clip-one/remakes";
     if (account === "owner" && path === remakes) {
       if (route.request().method() === "GET") return route.fulfill({ json: requested && !ready ? revision() : null });
@@ -112,7 +122,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs) return route.fulfill({ json: account === "owner" ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (account === "owner" && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
-      const clips = [{ id: "clip-one", title: "Owner clip", start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: "The post", hashtags: ["sample"], style: "bounce", layout: "blur" }];
+      const clips = [{ id: "clip-one", title: editedTitle, start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: editedDescription, hashtags: ["sample"], style: "bounce", layout: "blur" }];
       return route.fulfill({ json: path.endsWith("/detail") ? { job, clips } : clips });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
@@ -152,7 +162,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await page.getByRole("button", { name: "Download clip" }).click();
   await quickDownload;
   await page.getByRole("button", { name: "Open clip: Owner clip" }).click();
-  const dialog = page.getByRole("dialog", { name: "Owner clip" });
+  const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("A complete thought")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeEnabled({ timeout: 5000 });
@@ -177,6 +187,14 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await dialog.getByRole("link", { name: "Download clip" }).click();
   const clipDownload = await downloaded;
   expect(await readFile(await clipDownload.path())).toEqual(await readFile("public" + clipPath));
+  await dialog.getByLabel("Title", { exact: true }).fill("Updated clip");
+  await dialog.locator("textarea[name=description]").fill("Updated description");
+  await dialog.getByRole("button", { name: "Save details" }).click();
+  await expect(page.getByRole("dialog", { name: "Updated clip" })).toBeVisible();
+  expect(requested).toBe(false);
+  await expect(page.getByRole("dialog").locator("video")).toHaveAttribute("src", clipPath);
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Updated clip" })).toBeVisible();
   await expect(dialog.getByText("Estimated remake: 5 sec")).toBeVisible();
   await dialog.getByLabel("End (seconds)").fill("7");
   await expect(dialog.getByText("Estimated remake: 7 sec")).toBeVisible();
@@ -201,9 +219,9 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await rename.getByLabel("Name", { exact: true }).fill("Best clips");
   await rename.getByRole("button", { name: "Save" }).click();
   await page.getByRole("button", { name: "Open Best clips" }).click();
-  await page.getByRole("button", { name: /Owner clip.*Owner video/ }).click();
-  await expect(page.getByRole("dialog", { name: "Owner clip" })).toBeVisible();
-  await page.getByRole("dialog", { name: "Owner clip" }).getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: /Updated clip.*Owner video/ }).click();
+  await expect(page.getByRole("dialog", { name: "Updated clip" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Updated clip" }).getByRole("button", { name: "Close" }).click();
   await page.getByRole("link", { name: "Back to All videos" }).click();
   await page.getByRole("button", { name: "Collections", exact: true }).click();
   await page.getByRole("button", { name: "Open Best clips" }).click();

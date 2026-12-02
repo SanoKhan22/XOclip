@@ -11,7 +11,7 @@ On 2026-12-02, compared the **31 published operations** in the API-only deployme
 | Workflow | Available today | Cloud work remaining |
 |---|---|---|
 | Uploads and jobs | Workspace-scoped multipart upload, finalize, submit, job status, cancel, clip listing and private signed preview/download. | Cloud upload abort, deletion and retention for projects and individual clips, bulk actions and ZIP export. Define trash/undo behavior and handle saved items, queued work and R2 cleanup. |
-| Timing, layout, captions and text | One remake request accepts source start/end, caption toggle and style, layout, facecam options, big text, title and description. The replacement keeps the clip ID. | Persist and return effective facecam fields so reopening the editor restores them. Add a metadata-only update for title, description and hashtags, then check every render-affecting field round-trips. |
+| Timing, layout, captions and text | One remake request accepts source start/end, caption toggle and style, layout, facecam options, big text, title and description. The replacement keeps the clip ID. | Persist and return effective facecam fields so reopening the editor restores them. Title and description have a metadata-only save. Add hashtag editing and check every render-affecting field round-trips. |
 | Transcript and caption wording | The worker can transcribe the requested range and burn captions into the video. The clip record exposes caption settings. | Store a private, versioned timestamped source transcript and per-clip corrections. Define read/edit contracts, preview and subtitle export, and make remakes use saved corrections. Legacy clips need a path when no transcript was saved. |
 | Favourites and Collections | Existing personal library, media references and create/rename/delete/add/remove routes. | Finish invited-account review and provide mappings when importing Studio data. Deleting a collection and deleting its media are distinct operations. |
 | Processing usage | A 1,200-second account balance per UTC day for recorded sources, workspace job and remake counts, and shared active capacity. | Include remake seconds through one atomic allowance check. Add a usage breakdown and track worker runtime and retries for cost reporting. Live's 600-second pilot allowance remains a separate feature. |
@@ -24,12 +24,12 @@ On 2026-12-02, compared the **31 published operations** in the API-only deployme
 
 Each regular account has 1,200 seconds of recorded processing per UTC day across its workspaces. A generation reserves the verified source length rounded up to whole seconds. A remake reserves `ceil(newEnd − newStart)` seconds when admission succeeds. For example, a 600-second source, a 50-second extension and a 30-second trim use 680 seconds, leaving 520 seconds. Layout or caption changes that re-render the clip use the same formula. The verified admin is exempt from admission limits and can see usage.
 
-FastAPI uses the shared account admission lock. A retry of the same request and an internal worker retry reuse the reservation. Accepted failures retain their reservation, and deleting media leaves usage records intact. Historical remakes have zero reserved seconds. The editor displays the estimate and remaining balance. A future metadata-only save can use zero processing seconds.
+FastAPI uses the shared account admission lock. A retry of the same request and an internal worker retry reuse the reservation. Accepted failures retain their reservation, and deleting media leaves usage records intact. Historical remakes have zero reserved seconds. The editor displays the estimate and remaining balance. Saving the title and description uses zero processing seconds.
 
 ### Suggested implementation order
 
 1. Verify the remake allowance on 8769 with a regular invited account.
-2. Finish clip edit persistence and metadata-only writes. Add transcript correction as its own workflow and verify that the corrected text survives a second render. Add safe cloud delete and retention behavior before bulk delete.
+2. Finish clip edit persistence and hashtag edits. Add transcript correction as its own workflow and verify that the corrected text survives a second render. Add safe cloud delete and retention behavior before bulk delete.
 3. Connect Creators, recorded links and Live in reviewable slices. Then wire connected social accounts and posting.
 4. Generate the Android client from stable OpenAPI contracts. Add public credentials and MCP around the same API as those workflows stabilize.
 

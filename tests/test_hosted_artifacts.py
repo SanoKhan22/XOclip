@@ -90,6 +90,8 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert client.get(status_path, headers=other_headers).status_code == 404
     assert client.get(status_path.replace(workspace, other_workspace), headers=other_headers).status_code == 404
     assert client.get(status_path.replace("clip01", "clip02")).status_code == 404
+    details = base + "/clip01/details"
+    assert client.patch(details, json={"title": "Metadata edit", "description": ""}).status_code == 409
     assert client.get(base + "/clip01/links").json() == original
     assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
     with workspaces.open_database(database_url) as conn:
@@ -145,6 +147,17 @@ def check_remake_requests(client, workspace, other_workspace, job_id, other_head
     assert (updated["id"], updated["end"], updated["title"]) == ("clip01", 6.25, "Replacement")
     client.get(base + "/clip01/links")
     assert f"/remakes/{next_revision['id']}/" in storage.signatures[-1][0]
+    edited_links = client.get(base + "/clip01/links").json()
+    assert client.patch(details, json={"title": "Private edit", "description": ""}, headers=other_headers).status_code == 404
+    assert client.patch(details, json={"title": "  ", "description": ""}).status_code == 422
+    assert client.patch(details, json={"end": 7}).status_code == 422
+    saved = client.patch(details, json={"title": "  Metadata edit  ", "description": ""})
+    assert saved.status_code == 200 and saved.headers["cache-control"] == "no-store"
+    assert saved.json() == {"title": "Metadata edit", "description": ""}
+    current = client.get(base).json()[0]
+    assert (current["title"], current["description"], current["end"]) == ("Metadata edit", "", 6.25)
+    assert client.get(base + "/clip01/links").json() == edited_links
+    assert client.get("/v1/me/processing-usage").json()["used_seconds"] == 15
     print("PASS remake delivery keeps the old clip on cover failure and publishes both files on success")
     print("PASS remake validation, replay, quota and isolation preserve the original clip links")
 

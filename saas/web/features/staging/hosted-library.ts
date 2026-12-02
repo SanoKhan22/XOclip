@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { request, type Clip, type Job, type RecentJob } from "./staging-client";
+import { request, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
 type Workspace = { user: string; id: string; exempt: boolean };
@@ -153,6 +153,13 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
     setRecord(record => record?.path === path && record.token === token ? { ...record, clips } : record);
     setClipRevision(value => value + 1);
   }, [path, token]);
-  return { path, refreshClips, clipRevision, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
+  async function saveClipDetails(clipId: string, details: ClipDetails) {
+    const saved = await request<ClipDetails>(`${path}/clips/${encodeURIComponent(clipId)}/details`, token,
+      { method: "PATCH", body: JSON.stringify(details) });
+    setRecord(record => record?.path === path && record.token === token ? {
+      ...record, clips: record.clips.map(clip => clip.id === clipId ? { ...clip, ...saved } : clip),
+    } : record);
+  }
+  return { path, refreshClips, clipRevision, saveClipDetails, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
     retry: () => { setFailure(undefined); setAttempt((value) => value + 1); } };
 }

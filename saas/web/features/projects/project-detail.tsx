@@ -475,7 +475,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack }: {
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
-  const { current, error, path, retry, refreshClips, clipRevision } = useHostedJob(endpoint, token, id);
+  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails } = useHostedJob(endpoint, token, id);
   const media = useCallback(async (clip: string, signal: AbortSignal) => {
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
@@ -506,7 +506,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack }: {
     {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
-        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips }} />
+        <ProjectView project={project} hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
 }

@@ -354,6 +354,14 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 
 For rollback, retain migration 0011 and its reservations. Pause new admissions before restoring an earlier API if the rollback must preserve allowance enforcement. The earlier API cannot read or reserve remake seconds.
 
+#### Save post text without rendering
+
+- [x] Add a workspace-authorized clip details PATCH. Limit it to title and description, reject edits while a remake is active, and check that media and usage are preserved.
+- [x] Add Save details beside the existing post fields. Verify the new text updates the card and survives reload while leaving the preview source intact.
+- [x] Apply the hosted grant `GRANT UPDATE (title, description) ON xoclip.clip_artifacts TO xoclip_stage_api`. Verified the runtime API can update both columns and cannot change the media key. The direct authenticated role cannot update the title.
+- [x] Deploy Modal API v5 tagged `clip-details` and rebuild 8769. The old API container returned 404 during the rolling rollout and was drained gracefully. After the proxy reloaded, the Videos page returned 200, an unauthenticated same-origin PATCH returned 401, and an off-origin PATCH returned 403. All 36 hosted checks and 24 desktop and mobile fixtures passed.
+- [ ] Confirm a post-text save with a signed-in pilot account on 8769. The release smoke used anonymous probes and did not update live clip data.
+
 #### Remake gateway and storage retry
 
 The 2026-12-02 incident affected job `9a0ac023-6c27-4452-9b48-1135b7e22bc3`, attempt `ad6256e3-a938-4ae9-9afb-ea0dc3aef158`. The 7-second trim of `clip02` published as remake `5a0ce8d7-db12-402e-b75b-8efd89889968`. At 18:57 CET nginx logged unreachable upstream hosts for remake status, editor options and media links. The follow-up POST timed out. Modal had no matching admission and Supabase showed no new remake or reservation. A separate `clip01` remake, `13371fbc-a7a6-4316-92ba-d1ef10f01d22`, was accepted and reserved 20 seconds, then failed on an R2 upload timeout. The last published clip stayed available.

@@ -77,6 +77,18 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     setData((current) => current && { ...current, library });
   }
 
+  function saveDetails(form: HTMLFormElement) {
+    if (!hostedRemake) return;
+    const fields = new FormData(form);
+    const title = String(fields.get("title") ?? "").trim();
+    const description = String(fields.get("description") ?? "");
+    void act(async () => {
+      if (!title) throw new Error("Enter a title before saving details.");
+      await hostedRemake.saveDetails(clip.id, { title, description });
+      return "Clip details saved.";
+    });
+  }
+
   function submitEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -156,7 +168,8 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
         <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options}
-          hosted={Boolean(hostedRemake)} remaining={balance.usage?.remaining_seconds} balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
+          onSaveDetails={hostedRemake ? saveDetails : undefined} remaining={balance.usage?.remaining_seconds}
+          balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
         <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
           <Scissors size={15} aria-hidden="true" /> Save and re-make clip
         </Button>
@@ -240,8 +253,9 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   );
 }
 
-function ClipFields({ clip, options, disabled, hosted, remaining, balanceError }: {
-  clip: LocalClip; options: Data["options"]; disabled: boolean; hosted: boolean;
+function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balanceError }: {
+  clip: LocalClip; options: Data["options"]; disabled: boolean;
+  onSaveDetails?: (form: HTMLFormElement) => void;
   remaining?: number | null; balanceError: boolean;
 }) {
   const [captions, setCaptions] = useState(clip.captions !== false);
@@ -289,7 +303,13 @@ function ClipFields({ clip, options, disabled, hosted, remaining, balanceError }
       <h3>Post text</h3>
       <label>Title<input name="title" defaultValue={clip.title} maxLength={100} /></label>
       <label>Description<textarea name="description" rows={2} defaultValue={clip.description} maxLength={2000} /></label>
-      {hosted && <div className="sub">
+      {onSaveDetails && <>
+        <Button type="button" variant="secondary" className="justify-self-start" onClick={(event) => {
+          if (event.currentTarget.form) onSaveDetails(event.currentTarget.form);
+        }}>Save details</Button>
+        <p className="sub">Saves title and description without using processing time.</p>
+      </>}
+      {onSaveDetails && <div className="sub">
         {estimate !== null && <p>Estimated remake: {estimate} sec</p>}
         <p>{balanceError ? "Couldn’t load your remaining time." : remaining === null ? "Unlimited processing"
           : remaining === undefined ? "Checking today’s balance…" : `${processingTime(remaining)} remaining today`}</p>

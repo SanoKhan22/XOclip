@@ -111,14 +111,19 @@ The worker downloads the stored R2 object using its saved ETag and byte count, t
 |---|---|
 | `GET /clips` | List published clip IDs, titles, file sizes, and start and end times in the source video. |
 | `GET /clips/{clip_id}/links` | For a workspace member, return preview and download URLs that expire in five minutes. The preview supports byte ranges and the download returns an attachment. |
+| `PATCH /clips/{clip_id}/details` | Save the title and description of a published clip for an authorized workspace member. Reject the save while a remake is queued or running. |
 
-Both responses prevent caching. R2 remains private, and FastAPI checks current workspace membership before it signs the links. The API signs direct R2 access so video bytes stay off the API server.
+These responses prevent caching. R2 remains private, and FastAPI checks current workspace membership before it signs the links. The API signs direct R2 access so video bytes stay off the API server.
 
 ### Hosted saved library
 
 Favourites and collections belong to the signed-in member of a workspace. Both accept a source video or a published clip. A saved clip uses its job ID and clip ID so clips with the same ID in different videos remain distinct. The FastAPI library response uses the existing dashboard keys `j:<job>` and `c:<job>.<clip>`. Saving a reference or deleting a collection keeps the source and rendered clips available.
 
 Collections allow 100 groups per member and 1,000 items per group. Names are trimmed, limited to 60 characters and unique per member and workspace regardless of case. The one-time Studio import must map saved references to the imported hosted IDs.
+
+### Save clip details
+
+Save details updates the published clip title and description in Supabase for zero processing seconds. It keeps the same clip, video, cover, timing and rendered settings. Clip timing, layout, captions and on-video text still use the remake action.
 
 ### Hosted clip remakes
 
