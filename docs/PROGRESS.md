@@ -269,6 +269,8 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 
 ## Decision Log
 
+- 2026-12-03 — Start the AI pilot with NVIDIA NIM and plan operator-controlled provider and model switching in the same Settings screen. Keep keys server-side, test candidates before saving, and apply new defaults to future jobs so queued jobs and retries use their original selection. [Provider switching checks](EXECUTION.md#switching-ai-providers-and-models)
+
 - 2026-12-03 — Recorded the five Studio workflow groups and the current XOclip visual direction in the PRD. Keep existing controls and reuse the engine. Finish hosted AI verification before treating VOD clipping as complete, then review each workflow on 8769 with Studio stopped. [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward)
 
 - 2026-12-03 — Standardize shared Next.js controls with shadcn/ui primitives, XOclip Tailwind tokens and Lucide. Use motion to communicate state changes and respect reduced-motion preferences. Start with the existing AI Settings workflow so visual consistency and hosted behavior are reviewed together on 8769. [Dashboard component goals](PRD.md#dashboard-component-and-design-goals)

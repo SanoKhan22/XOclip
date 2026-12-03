@@ -78,6 +78,14 @@ Studio is the behavior reference. Reuse its shared Python engine and port the re
 | **Social accounts and analytics** | Connected Apps, the clip **Post** dialog, the posting queue, and views and engagement reporting. | Connect one provider end to end. Persist status and prevent duplicate publishing on retry. Show creator activity from XOclip records and engagement from provider-reported data. An unavailable metric should display differently from a measured zero. [Publishing checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) |
 | **Admin and landing page** | Studio’s account and activity views, plus the landing page’s copy and layout. | Extend the existing Ops view with role-gated account activity, AI and processing usage, job and clip events, and email delivery status when enabled. Bring the landing page and onboarding into the same Next.js app when the pilot is ready to expand. [Ops checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) · [Launch checklist](EXECUTION.md#d-account-lifecycle-and-expansion) |
 
+### AI provider and model switching
+
+Start the hosted pilot with NVIDIA NIM. The same operator-only AI Settings screen should support switching to OpenAI, Gemini, Claude, OpenRouter or another configured provider. A provider supplies the API connection and credentials. A model is an entry in that provider’s catalog, so a model family such as Meta Llama can be selected wherever an approved connection offers it.
+
+Keep provider credentials in Modal and store the active provider and model as non-secret configuration in Supabase. Reuse Studio’s native and OpenAI-compatible adapters. Once a connection is provisioned, an operator can discover its models, test a candidate, and save it from the dashboard. Saving changes the default for new jobs without a deployment. Retain the previous default for rollback.
+
+Record which selection configuration a job was admitted with so a change applies only to new jobs. Use that configuration for retries and record which model actually generated candidates, or whether the existing loudness fallback was used. A failed model test leaves the active default in place. A switch between paid providers requires an explicit operator choice. [Provider switching checks](EXECUTION.md#switching-ai-providers-and-models)
+
 ## Engineering sequence
 
 Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the initial release runnable as a reference. Separate code by responsibility in small changes and verify each change on the branch before starting the next one. Use a short-lived branch when a change spans several independent components or needs separate review. Keep the engine MIT-licensed and record the licensing scope of new hosted modules.
