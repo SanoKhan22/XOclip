@@ -55,7 +55,13 @@ def main():
 
     ai_checks = []
 
-    def recorded_ai(test):
+    def recorded_ai(test, discover=False):
+        if discover:
+            ai_checks.append("catalog")
+            if ai_checks.count("catalog") == 2:
+                raise TimeoutError("private-catalog-error")
+            return {"ready": True, "provider": "OpenRouter", "models": ["fixture-alt", "fixture-model"],
+                    "key": "must-not-return"}
         ai_checks.append(test)
         if test and len(ai_checks) == 3:
             raise TimeoutError("private-provider-details")
@@ -76,6 +82,17 @@ def main():
         failed = client.post("/v1/ops/recorded-ai/test")
         assert failed.status_code == 503 and "private-provider-details" not in failed.text
         assert ai_checks == [False, True, True]
+        catalog = "/v1/ops/recorded-ai/models"
+        assert client.get(catalog, headers={"Authorization": "Bearer second"}).status_code == 403
+        assert ai_checks == [False, True, True]
+        models = client.get(catalog)
+        assert models.status_code == 200 and models.headers["cache-control"] == "no-store"
+        assert models.json() == {"models": ["fixture-alt", "fixture-model"]}
+        failed_catalog = client.get(catalog)
+        assert failed_catalog.status_code == 503 and "private-catalog-error" not in failed_catalog.text
+        assert client.get("/v1/ops/recorded-ai").json()["models"] == ["fixture-model"]
+        assert ai_checks[-3:] == ["catalog", "catalog", False]
+
         print("PASS recorded AI diagnostics use verified operator access and omit secrets")
         other_headers = {"Authorization": "Bearer second"}
         workspace = client.post("/v1/workspaces/personal").json()["id"]

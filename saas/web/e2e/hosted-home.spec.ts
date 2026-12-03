@@ -526,6 +526,15 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
     return ++calls === 1 ? route.fulfill({ json: { ...ai, tested_model: "fixture-model" } })
       : route.fulfill({ status: 503, json: { detail: "Couldn’t check the recorded AI worker. Try again." } });
   });
+  let catalogCalls = 0;
+  await page.route("**/v1/ops/recorded-ai/models", (route) => {
+    expect(route.request().method()).toBe("GET");
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    catalogCalls++;
+    if (catalogCalls === 1) return route.fulfill({ status: 503,
+      json: { detail: "Couldn’t find models from the configured provider." } });
+    return route.fulfill({ json: { models: catalogCalls === 2 ? [] : ["fixture-model", "nvidia/another-model"] } });
+  });
   await page.goto("/settings/profile/");
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: /^AI/ }).click();
   await expect(page.getByText("The recorded worker has no AI provider configured.", { exact: false })).toBeVisible();
@@ -533,6 +542,18 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   ready = true;
   await page.reload();
   await expect(page.getByText("OpenRouter", { exact: true })).toBeVisible();
+  expect(catalogCalls).toBe(0);
+  await page.getByRole("button", { name: "Find models" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t find models" })).toBeVisible();
+  await page.getByRole("button", { name: "Find models" }).click();
+  await expect(page.getByText("The provider returned no models.")).toBeVisible();
+  await page.getByRole("button", { name: "Refresh models" }).click();
+  await expect(page.getByRole("list", { name: "Model results" }).getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("searchbox", { name: "Search models" }).fill("NVIDIA");
+  await expect(page.getByRole("list", { name: "Model results" })).toHaveText("nvidia/another-model");
+  await page.getByRole("searchbox", { name: "Search models" }).fill("no matches");
+  await expect(page.getByText("No models match your search.")).toBeVisible();
+  await expect(page.getByText("fixture-model", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("fixture-model answered.")).toBeVisible();
   await page.getByRole("button", { name: "Test connection" }).click();

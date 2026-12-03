@@ -60,29 +60,40 @@ class RecordedAIStatus(BaseModel):
     tested_model: str | None = None
 
 
-def _recorded_ai(request: Request, response: Response, *, test: bool) -> RecordedAIStatus:
+class RecordedAIModels(BaseModel):
+    models: list[str]
+
+
+def _recorded_ai(request: Request, response: Response, *, test: bool = False,
+                 discover: bool = False) -> RecordedAIStatus:
     response.headers["Cache-Control"] = "no-store"
     check = request.app.state.recorded_ai
     if check is None:
         raise HTTPException(503, "The recorded AI worker is unavailable.")
     try:
-        status = RecordedAIStatus.model_validate(check(test))
+        status = RecordedAIStatus.model_validate(check(test, discover))
     except Exception as error:
         log.warning("Recorded AI diagnostic failed (%s)", type(error).__name__)
-        raise HTTPException(503, "Couldn’t check the recorded AI worker. Try again.") from None
-    if test and not status.ready:
+        detail = "Couldn’t find models from the configured provider." if discover else "Couldn’t check the recorded AI worker. Try again."
+        raise HTTPException(503, detail) from None
+    if (test or discover) and not status.ready:
         raise HTTPException(409, "Connect a provider to the recorded worker first.")
     return status
 
 
 @router.get("/recorded-ai", response_model=RecordedAIStatus)
 def recorded_ai_status(request: Request, response: Response, _operator: OperatorId):
-    return _recorded_ai(request, response, test=False)
+    return _recorded_ai(request, response)
 
 
 @router.post("/recorded-ai/test", response_model=RecordedAIStatus)
 def test_recorded_ai(request: Request, response: Response, _operator: OperatorId):
     return _recorded_ai(request, response, test=True)
+
+
+@router.get("/recorded-ai/models", response_model=RecordedAIModels)
+def recorded_ai_models(request: Request, response: Response, _operator: OperatorId):
+    return RecordedAIModels(models=_recorded_ai(request, response, discover=True).models)
 
 
 @router.get("/queue", response_model=RecordedQueue)

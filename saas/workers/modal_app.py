@@ -73,19 +73,22 @@ def render_attempt(job_id: str, attempt_id: str) -> dict:
 
 @app.function(image=database_image.add_local_python_source("studio", copy=True),
               secrets=recorded_ai_secrets, timeout=30, max_containers=1)
-def check_recorded_ai(test: bool) -> dict:
+def check_recorded_ai(test: bool, discover: bool = False) -> dict:
     from studio import ai
 
     ready = bool(recorded_ai_secrets) and ai.ready()
+    models = ai.models() if ready else []
     tested_model = None
-    if test and ready:
+    if ready:
         try:
-            tested_model = ai.test()["model"]
+            if test:
+                tested_model = ai.test()["model"]
+            elif discover:
+                models = ai.list_models()
         except Exception:
-            raise RuntimeError("The configured AI provider did not pass the connection test.") from None
+            raise RuntimeError("The configured AI provider did not complete the request.") from None
     return {"ready": ready, "provider": ai.label() if ready else "",
-            "models": ai.models() if ready else [],
-            "tested_model": tested_model}
+            "models": models, "tested_model": tested_model}
 
 
 @app.function(image=render_image, secrets=[database_secret, storage_secret],

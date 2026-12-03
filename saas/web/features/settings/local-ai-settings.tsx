@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { request as requestHosted, StagingError } from "@/features/staging/staging-client";
@@ -61,13 +61,67 @@ export function HostedAiSettings({ token }: { token: string }) {
       : config.ready ? <div className="mt-4 space-y-3">
         <dl className="space-y-2 break-words">
           <div><dt className="font-semibold">Provider</dt><dd>{config.provider}</dd></div>
-          <div><dt className="font-semibold">Models</dt><dd>{config.models.join(", ")}</dd></div>
+          <div><dt className="font-semibold">Configured models</dt><dd>{config.models.join(", ")}</dd></div>
         </dl>
         <Button type="button" variant="secondary" disabled={testing} onClick={() => void testConnection()}>
           {testing ? "Testing connection…" : "Test connection"}
         </Button>
         {result && <p role={result.error ? "alert" : "status"}>{result.text}</p>}
+        <HostedModelCatalog token={token} />
       </div> : <p className="mt-4">The recorded worker has no AI provider configured. It selects moments by loudness.</p>}
+  </section>;
+}
+
+function HostedModelCatalog({ token }: { token: string }) {
+  const [models, setModels] = useState<string[]>();
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const requestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  async function findModels() {
+    if (requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const catalog = await requestHosted<{ models: string[] }>(recordedAI + "/models", token,
+        { signal: controller.signal });
+      if (!controller.signal.aborted) setModels(catalog.models);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof StagingError
+        ? failure.message : "Couldn’t load the model catalog. Try again.");
+    } finally {
+      if (!controller.signal.aborted) { setLoading(false); requestRef.current = null; }
+    }
+  }
+
+  const matches = models?.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return <section className="mt-5 space-y-3 border-t border-[var(--line)] pt-4" aria-labelledby="ai-model-catalog">
+    <h3 id="ai-model-catalog" className="font-semibold">Available models</h3>
+    <Button type="button" variant="secondary" disabled={loading} onClick={() => void findModels()}>
+      <Search size={16} aria-hidden="true" />
+      {loading ? "Finding models…" : models ? "Refresh models" : "Find models"}
+    </Button>
+    {loading && <p role="status">Loading models from the configured provider…</p>}
+    {error && <p role="alert">{error}</p>}
+    {models && models.length === 0 && <p role="status">The provider returned no models.</p>}
+    {models && models.length > 0 && matches && <>
+      <label className="block space-y-1">
+        <span className="block font-medium">Search models</span>
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          className="min-h-11 w-full rounded-md border border-[var(--line-strong)] px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--orange)]" />
+      </label>
+      <p role="status">{matches.length ? `${matches.length} of ${models.length} models` : "No models match your search."}</p>
+      {matches.length > 0 && <ul aria-label="Model results" tabIndex={0}
+        className="max-h-64 divide-y divide-[var(--line)] overflow-y-auto rounded-md border border-[var(--line)]">
+        {matches.map((model) => <li key={model} className="px-3 py-2 text-sm wrap-anywhere">{model}</li>)}
+      </ul>}
+    </>}
   </section>;
 }
 
