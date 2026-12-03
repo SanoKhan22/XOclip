@@ -18,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-03 — Uploaded Twitch credentials to the dedicated Modal secret, applied migration 0017 and verified API role grants. Real Twitch token and metadata reads passed. An initial deploy failed because secret binding differed at runtime. The corrected deploy passed health and OpenAPI checks, and 8769 served the matching Creators export and returned 401 on anonymous preview. Signed-in workspace preview remains open. No clipping job ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
+
 - 2026-12-03 — Implemented Twitch public channel linkage in Creator Setup and recorded VOD preview in Creator Clips. Fixture checks covered workspace roles, broadcaster validation, token renewal, provider errors, and preview without job submission. Verified disposable PostgreSQL clean and upgrade paths. Live rollout requires server-side Twitch credentials, migration 0017, and a real public VOD smoke. No Modal jobs ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
 
 - 2026-12-03 — Added Stop generation to active hosted projects, including confirmation, allowance copy, a stopping state that survives reload, and a distinct cancelled state. Deployed the cloud-enabled export and cancel proxy route on 8769. The 22 hosted browser fixtures and four deployed stop fixtures passed. Anonymous and off-origin cancellation returned 401 and 403 respectively. A real signed-in cancellation remains open. No Modal jobs ran and the recurring recovery schedule was not changed. [Stop generation verification](EXECUTION.md#stop-generation-in-the-dashboard)
