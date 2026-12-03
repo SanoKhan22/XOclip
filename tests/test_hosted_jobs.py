@@ -60,8 +60,8 @@ def main():
             ai_checks.append(candidate)
             result = {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"]}
             if candidate not in {"nvidia/fixture-candidate", "nvidia/fixture-second"}:
-                return {**result, "candidate_error": candidate}
-            return {**result, "candidate_clip": {"start": 2, "end": 18, "score": 83}, "key": "must-not-return"}
+                return {**result, "candidate_error": candidate, "candidate_latency_ms": 12019}
+            return {**result, "candidate_clip": {"start": 2, "end": 18, "score": 83, "provider_latency_ms": 2417}, "key": "must-not-return"}
         if discover:
             ai_checks.append("catalog")
             if ai_checks.count("catalog") == 2:
@@ -107,6 +107,9 @@ def main():
         assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
         clip = result.json()
         assert {k: clip[k] for k in ("start", "end", "score")} == {"start": 2, "end": 18, "score": 83}
+        assert clip["provider_latency_ms"] == 2417
+        timeout = client.post(candidate_test, json={"model": "timeout"})
+        assert timeout.status_code == 504 and "12.0 s" in timeout.json()["detail"]
         for error, code in (("not_in_catalog", 422), ("invalid_clip", 422), ("quota", 429),
                             ("access", 422), ("payment", 422), ("timeout", 504), ("unavailable", 503)):
             assert client.post(candidate_test, json={"model": error}).status_code == code

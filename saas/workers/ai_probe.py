@@ -1,5 +1,7 @@
 """Check whether a catalog model can produce a clip using a synthetic transcript."""
 
+from time import perf_counter
+
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
@@ -29,10 +31,13 @@ class CandidateClip(BaseModel):
 
 
 def probe(model: str) -> dict:
+    started = None
     try:
         if model not in ai.list_models():
             return {"candidate_error": "not_in_catalog"}
+        started = perf_counter()
         clips, _, _ = ai.call(model, SAMPLE, SCHEMA, timeout=12)
+        latency_ms = round((perf_counter() - started) * 1000)
     except ai.AIError as error:
         message = str(error)
         if message == "The AI did not answer with JSON.":
@@ -41,9 +46,13 @@ def probe(model: str) -> dict:
         reason = {"401": "access", "403": "access", "404": "access",
                   "402": "payment", "429": "quota", "400": "unsupported",
                   "422": "unsupported", "408": "timeout", "504": "timeout"}.get(code, "unavailable")
+        if reason == "timeout" and started is not None:
+            return {"candidate_error": reason, "candidate_latency_ms": round((perf_counter() - started) * 1000)}
         return {"candidate_error": reason}
     except httpx.TimeoutException:
-        return {"candidate_error": "timeout"}
+        if started is None:
+            return {"candidate_error": "catalog_timeout"}
+        return {"candidate_error": "timeout", "candidate_latency_ms": round((perf_counter() - started) * 1000)}
     except httpx.RequestError:
         return {"candidate_error": "unavailable"}
     except (ValueError, KeyError, IndexError, TypeError):
@@ -57,4 +66,4 @@ def probe(model: str) -> dict:
         return {"candidate_error": "invalid_clip"}
     if clip.end - clip.start < 15:
         return {"candidate_error": "invalid_clip"}
-    return {"candidate_clip": clip.model_dump(include={"start", "end", "score"})}
+    return {"candidate_clip": {**clip.model_dump(include={"start", "end", "score"}), "provider_latency_ms": latency_ms}}

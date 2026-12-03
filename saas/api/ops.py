@@ -73,6 +73,7 @@ class CandidateResult(BaseModel):
     start: float
     end: float
     score: int
+    provider_latency_ms: int = Field(ge=0)
 
 
 class PassedCandidate(CandidateResult):
@@ -96,6 +97,7 @@ CANDIDATE_ERRORS = {
     "payment": (422, "The provider requires credits or a paid plan for this model."),
     "unsupported": (422, "The model rejected XOclip’s clip selection request."),
     "timeout": (504, "The model took too long to answer. Try again or choose a faster model."),
+    "catalog_timeout": (504, "The provider’s model catalog took too long to load. Try again."),
     "unavailable": (503, "The provider could not complete the model test. Try again later."),
 }
 
@@ -103,6 +105,7 @@ CANDIDATE_ERRORS = {
 class RecordedAIProbe(RecordedAIStatus):
     candidate_clip: CandidateResult | None = None
     candidate_error: str | None = None
+    candidate_latency_ms: int | None = Field(default=None, ge=0)
 
 
 def _recorded_ai(request: Request, response: Response, *, test: bool = False,
@@ -148,6 +151,9 @@ def recorded_ai_models(request: Request, response: Response, _operator: Operator
 def recorded_ai_test_candidate(body: CandidateRequest, request: Request, response: Response,
                                operator: OperatorId, conn: Database):
     result = _recorded_ai(request, response, candidate=body.model)
+    if result.candidate_error == "timeout" and result.candidate_latency_ms is not None:
+        seconds = result.candidate_latency_ms / 1000
+        raise HTTPException(504, f"The model test timed out after {seconds:.1f} s. Try again or choose a faster model.")
     if result.candidate_error in CANDIDATE_ERRORS:
         raise HTTPException(*CANDIDATE_ERRORS[result.candidate_error])
     if result.candidate_clip is None:

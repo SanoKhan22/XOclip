@@ -547,8 +547,12 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   await page.route("**/v1/ops/recorded-ai/test-candidate", (route) => {
     expect(route.request().method()).toBe("POST");
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
-    expect(route.request().postDataJSON()).toEqual({ model: "nvidia/another-model" });
-    return ++candidateCalls === 1 ? route.fulfill({ json: { start: 2, end: 18, score: 83, test_id: "fixture-test-id" } })
+    const { model } = route.request().postDataJSON();
+    if (model === "fixture-model") {
+      return route.fulfill({ json: { start: 2, end: 18, score: 80, provider_latency_ms: 687, test_id: "other-test-id" } });
+    }
+    expect(model).toBe("nvidia/another-model");
+    return ++candidateCalls === 1 ? route.fulfill({ json: { start: 2, end: 18, score: 83, provider_latency_ms: 2417, test_id: "fixture-test-id" } })
       : route.fulfill({ status: 422, json: { detail: "The model did not return a usable clip." } });
   });
   await page.goto("/settings/profile/");
@@ -570,7 +574,7 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   await expect(page.getByRole("button", { name: "Save as default" })).toHaveCount(0);
   await page.getByRole("radio", { name: "nvidia/another-model" }).check();
   await page.getByRole("button", { name: "Test selected model" }).click();
-  await expect(page.getByText("Passed. The model found a clip from 2s to 18s and scored it 83/100.")).toBeVisible();
+  await expect(page.getByText("Passed in 2.4 s. The model found a clip from 2s to 18s and scored it 83/100.")).toBeVisible();
   await expect(page.getByText("fixture-model", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save as default" }).click();
   await expect(page.locator("dd").filter({ hasText: "nvidia/another-model" })).toBeVisible();
@@ -579,9 +583,13 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   await page.getByRole("button", { name: "Test selected model" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "The model did not return a usable clip." })).toBeVisible();
   expect(candidateCalls).toBe(2);
+  await page.getByRole("searchbox", { name: "Search models" }).clear();
+  await page.getByRole("radio", { name: "fixture-model" }).check();
+  await page.getByRole("button", { name: "Test selected model" }).click();
+  await expect(page.getByText("Last pass 687 ms")).toBeVisible();
+  await expect(page.getByText("Last pass 2.4 s")).toBeVisible();
   await page.getByRole("searchbox", { name: "Search models" }).fill("no matches");
   await expect(page.getByText("No models match your search.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save as default" })).toHaveCount(0);
   await page.getByRole("button", { name: "Test connection" }).click();
   await expect(page.getByText("fixture-model answered.")).toBeVisible();
   await page.getByRole("button", { name: "Test connection" }).click();

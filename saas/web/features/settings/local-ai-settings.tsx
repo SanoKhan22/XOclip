@@ -8,6 +8,7 @@ import { request } from "./local-settings-request";
 
 type RecordedAIStatus = { ready: boolean; provider: string; models: string[]; tested_model: string | null };
 const recordedAI = "/v1/ops/recorded-ai";
+const latency = (ms: number) => ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
 export function HostedAiSettings({ token }: { token: string }) {
   const [config, setConfig] = useState<RecordedAIStatus>();
@@ -83,6 +84,7 @@ function HostedModelCatalog({ token, onSaved }: { token: string; onSaved: (model
   const [selected, setSelected] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ text: string; error?: boolean; testId?: string }>();
+  const [latencies, setLatencies] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const requestRef = useRef<AbortController | null>(null);
@@ -122,12 +124,17 @@ function HostedModelCatalog({ token, onSaved }: { token: string; onSaved: (model
     setTestResult(undefined);
     setSaveError("");
     try {
-      const clip = await requestHosted<{ start: number; end: number; score: number; test_id: string }>(recordedAI + "/test-candidate",
-        token, { method: "POST", body: JSON.stringify({ model: selected }), signal: controller.signal });
-      if (!controller.signal.aborted) setTestResult({
-        text: `Passed. The model found a clip from ${clip.start}s to ${clip.end}s and scored it ${clip.score}/100.`,
-        testId: clip.test_id,
-      });
+      const clip = await requestHosted<{
+        start: number; end: number; score: number; test_id: string; provider_latency_ms: number;
+      }>(recordedAI + "/test-candidate", token,
+        { method: "POST", body: JSON.stringify({ model: selected }), signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setLatencies((times) => ({ ...times, [selected]: clip.provider_latency_ms }));
+        setTestResult({
+          text: `Passed in ${latency(clip.provider_latency_ms)}. The model found a clip from ${clip.start}s to ${clip.end}s and scored it ${clip.score}/100.`,
+          testId: clip.test_id,
+        });
+      }
     } catch (failure) {
       if (!controller.signal.aborted) setTestResult({
         text: failure instanceof StagingError ? failure.message : "Couldn’t test the selected model. Try again.",
@@ -181,14 +188,17 @@ function HostedModelCatalog({ token, onSaved }: { token: string; onSaved: (model
       <p role="status">{matches.length ? `${matches.length} of ${models.length} models` : "No models match your search."}</p>
       {matches.length > 0 && <ul aria-label="Model results" tabIndex={0}
         className="max-h-64 divide-y divide-[var(--line)] overflow-y-auto rounded-md border border-[var(--line)]">
-        {matches.map((model) => <li key={model}>
-          <label className="flex items-start gap-2 px-3 py-3 text-sm hover:bg-[var(--surface)]">
+        {matches.map((model) => <li key={model} className="flex flex-wrap items-center hover:bg-[var(--surface)]">
+          <label className="flex min-w-0 flex-1 items-start gap-2 px-3 py-3 text-sm">
             <input type="radio" name="ai-model-candidate" value={model} checked={selected === model}
               disabled={busy} className="mt-1 accent-[var(--orange)]" onChange={() => {
                 setSelected(model); setTestResult(undefined); setSaveError("");
               }} />
             <span className="min-w-0 wrap-anywhere">{model}</span>
           </label>
+          {typeof latencies[model] === "number" && <span className="shrink-0 px-3 py-2 text-sm tabular-nums">
+            Last pass {latency(latencies[model])}
+          </span>}
         </li>)}
       </ul>}
     </>}
@@ -197,7 +207,7 @@ function HostedModelCatalog({ token, onSaved }: { token: string; onSaved: (model
       <Button type="button" variant="secondary" disabled={busy} onClick={() => void testCandidate()}>
         {testing ? "Testing selected model…" : "Test selected model"}
       </Button>
-      <p className="text-sm">Tests use a sample transcript. Saving applies to new jobs.</p>
+      <p className="text-sm">Response time measures the provider call on a sample transcript. Saving applies to new jobs.</p>
       {testResult && <p role={testResult.error ? "alert" : "status"}>{testResult.text}</p>}
       {testId && <Button type="button" disabled={busy} onClick={() => void saveDefault(testId)}>
         {saving ? "Saving default…" : "Save as default"}
