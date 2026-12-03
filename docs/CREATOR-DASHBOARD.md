@@ -49,6 +49,8 @@ This comparison is based on official product documentation and walkthroughs. The
 
 **Owner decision, 2026-12-01.** The built-in creator dashboard is the design and behavior baseline for the Next.js, TypeScript, Tailwind and shadcn/ui migration. Use the working built-in Home and results routes and the owner’s screenshots as the visual references. Match the navigation, layout, card density, and placement of actions using the same project before asking for review. Changes to the built-in interaction patterns require owner approval.
 
+For the current visual treatment, follow the [dashboard component goals](PRD.md#dashboard-component-and-design-goals). Keep the proven screen layout and controls while applying the updated XOclip palette, tokens, shared components and Lucide icons.
+
 ### Visual and playback acceptance checks
 
 - [ ] Match the built-in Geist typography, including the heading, card title and secondary text sizes, weights, and spacing. Compare Home and the clip results at the same viewport and zoom.

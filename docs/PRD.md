@@ -11,7 +11,7 @@ XOclip helps creators turn long videos and live streams into captioned short cli
 
 ## Dashboard component and design goals
 
-The existing XOclip dashboard is the visual and interaction baseline. Preserve its layout, typography, palette, preview cards and action placement as screens move to hosted APIs. Use Next.js and TypeScript for the app, Tailwind and existing XOclip tokens for styling, and shadcn/ui primitives for shared controls such as fields, selects, dialogs, tooltips, toasts and loading states. Reuse an existing shared component when one already covers the control. Keep new shared primitives in `saas/web/components/ui/` so fixes carry across screens.
+The existing XOclip dashboard is the interaction baseline. Keep its navigation, automatic source preview, Grid/List views, clip cards and clip dialog actions. The updated visual style uses an espresso sidebar, warm paper background, white content surfaces, orange accents and Geist typography. Give the thumbnails visual priority on results screens. Use Next.js and TypeScript for the app, Tailwind and XOclip tokens for styling, and shadcn/ui primitives for shared controls such as fields, selects, dialogs, tooltips, toasts and loading states. Reuse an existing shared component when one already covers the control. Keep new shared primitives in `saas/web/components/ui/` so fixes carry across screens.
 
 Use Lucide for icons. Reserve motion for meaningful feedback such as a successful connection test or saving a favourite. Prefer simple transitions and consider an animated Lucide component when it provides a clear benefit. Respect reduced-motion preferences and communicate results through visible text and accessible status messages.
 
@@ -64,9 +64,19 @@ The first product milestone is reliable recorded clipping for a small invited co
 3. **Hosted Live.** Start with one platform and the existing Creator Live tab. Ship start, stop, reconnect and manual clips under the separate 600-second daily allowance. Add automatic clipping after verifying session recovery and allowance enforcement.
 4. **Account lifecycle and expansion.** Finish verified email, recovery, account deletion, and selected Studio import as required for wider rollout and cutover. Add paid credits after measuring cost per usable output. Sequence brand kits and asset libraries, publishing and analytics, team access, mobile, public API and MCP by user demand and the readiness of their backend contracts.
 
-Studio workflows remain part of the cloud migration. The existing Next.js dashboard should carry forward AI provider settings and usage, operator account and job activity, creator activity and publishing analytics, and social connections and posting. Reuse shared Studio behavior where it fits. Store hosted state and audit events by workspace or operator role as appropriate. Show XOclip activity from hosted job and clip records. Show social engagement from provider-reported metrics and preserve the distinction between an unavailable metric and a measured zero. Release publishing one provider at a time after a controlled end-to-end post.
-
 The current rollout order and acceptance checks live in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). The [capacity runbook](CAPACITY.md) separates estimated scenarios from measured cloud performance.
+
+## Studio workflows to carry forward
+
+Studio is the behavior reference. Reuse its shared Python engine and port the remaining workflows through the existing Next.js screens. FastAPI owns access and job admission, Supabase stores durable records, Modal runs processing, and R2 holds private media.
+
+| Area | What to reuse from Studio | What the cloud still needs |
+|---|---|---|
+| **AI and usage** | Provider selection, model discovery and testing, transcript-based moment selection, clip scores and reasons, loudness fallback, and token tracking. | Connect the existing AI Settings screen to the worker’s configuration. Persist the model and selection method per job, including fallback. Show AI tokens separately from processing minutes. Confirm any proposed recorded score cutoff before changing the selector. [AI checklist](EXECUTION.md#b1-ai-selection-and-usage-parity) |
+| **Twitch VOD** | Automatic thumbnail card with title, channel and duration, audio download, timestamp-range retrieval, and the shared clipping engine. | Linkage and metadata preview exist. Feed pasted and picked recordings into the same card. Wire **Make clips** through authorized media intake and existing job admission. Compare the same VOD locally and in the cloud for time, bytes and cost. [Recorded links checklist](EXECUTION.md#b-recorded-pilot-and-links) |
+| **Creator profiles, Activity and Live** | Channel profiles, saved defaults, live player, recording controls, manual clipping and activity feed. | Hosted creator records and MP4 uploads work. Populate Activity with job and session events. Wire the existing Live controls to workspace-owned sessions with reconnect, stop and the separate 600-second daily allowance. [Live checklist](EXECUTION.md#c-hosted-live) |
+| **Social accounts and analytics** | Connected Apps, the clip **Post** dialog, the posting queue, and views and engagement reporting. | Connect one provider end to end. Persist status and prevent duplicate publishing on retry. Show creator activity from XOclip records and engagement from provider-reported data. An unavailable metric should display differently from a measured zero. [Publishing checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) |
+| **Admin and landing page** | Studio’s account and activity views, plus the landing page’s copy and layout. | Extend the existing Ops view with role-gated account activity, AI and processing usage, job and clip events, and email delivery status when enabled. Bring the landing page and onboarding into the same Next.js app when the pilot is ready to expand. [Ops checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) · [Launch checklist](EXECUTION.md#d-account-lifecycle-and-expansion) |
 
 ## Engineering sequence
 

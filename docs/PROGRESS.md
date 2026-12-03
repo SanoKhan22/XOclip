@@ -9,6 +9,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to trace what to reuse and which hosted acceptance checks are still open.
+
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
 - [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch recordings picker](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
@@ -262,6 +264,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-03 — Recorded the five Studio workflow groups and the current XOclip visual direction in the PRD. Keep existing controls and reuse the engine. Finish hosted AI verification before treating VOD clipping as complete, then review each workflow on 8769 with Studio stopped. [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward)
 
 - 2026-12-03 — Standardize shared Next.js controls with shadcn/ui primitives, XOclip Tailwind tokens and Lucide. Use motion to communicate state changes and respect reduced-motion preferences. Start with the existing AI Settings workflow so visual consistency and hosted behavior are reviewed together on 8769. [Dashboard component goals](PRD.md#dashboard-component-and-design-goals)
 

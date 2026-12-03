@@ -288,7 +288,8 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [x] Apply migration 0017 and configure the Twitch server credentials. Direct metadata and signed-in channel linkage were verified.
 - [x] Add `GET /v1/workspaces/{workspace_id}/creators/{creator_id}/twitch-vods` and the matching Creator Clips picker. Verify authorization, linked broadcaster scoping, opaque cursor handling, provider failures and preview without clip admission. See the [recorded pilot checks](RECORDED-PILOT.md#first-hosted-recorded-link-slice).
 - [ ] Deploy the picker API and Next.js export together and verify the signed-in flow on 8769. If browsing fails, check the picker request first. A 409 means the creator needs a linked channel. A 503 indicates the Twitch provider or its configuration could not serve the page.
-- [ ] After confirming an authorized media path, admit one supported link format into the existing R2 and FastAPI flow. Verify workspace access, source duration, request replay and finished playback. Keep platform enablement independent so an import failure can be rolled back separately.
+- [ ] Feed pasted Twitch VOD links and recordings selected in the picker into the existing automatic source card. Verify its thumbnail, title, channel name and duration on desktop and mobile. Remove the separate text preview once both entry points work through FastAPI.
+- [ ] After confirming an authorized media path, wire the existing **Make clips** control to the R2 and FastAPI job flow. Verify workspace access, server-checked duration, request replay, scored clips and playback. Compare the same authorized VOD in Studio and the cloud and record transfer bytes, time to first playable clip, and measured cost or its reporting limit. Keep platform enablement independent for rollback.
 
 #### B1. AI selection and usage parity
 
@@ -298,7 +299,7 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
   - [ ] Apply the [dashboard component goals](PRD.md#dashboard-component-and-design-goals) to the existing AI form. Reuse the shared button and use shared shadcn/ui primitives for fields, feedback and loading states wherever they cover the interaction. Use Lucide and display clear text for connection outcomes.
   - [ ] Review desktop and mobile on 8769. Verify keyboard use and loading, unconfigured, testing, success and failure states. With 8768 stopped, verify that each supported action works and the screen makes zero Studio requests. Remove its Studio calls and any proxy entries with no remaining callers.
 - [ ] Run one short, budgeted cloud MP4 through Studio's shared selector. Correlate `ai.call_completed` and `ai.selection_finished` by job and attempt. Verify the configured model, clip scores and reasons. Confirm the recorded score cutoff with the owner before changing ranked selection behavior.
-- [ ] Persist AI usage for hosted processing and show it on the existing dashboard. Capture model, purpose, input/output token counts when reported, and selection method for the job. Verify workspace isolation and stable totals after retries. Verify the same behavior on an authorized Twitch VOD once link intake is available.
+- [ ] Persist AI usage for hosted processing and show it on the existing dashboard. Capture model, purpose, input/output token counts when reported, and selection method for the job. Display AI tokens separately from processing minutes. Verify workspace isolation and stable totals after retries. Verify the same behavior on an authorized Twitch VOD once link intake is available.
 
 ### C. Hosted Live
 
@@ -309,13 +310,14 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 ### D. Account lifecycle and expansion
 
 - [ ] Complete verified email, recovery and account lifecycle checks before expanding invites. Follow the cutover checklist for selective Studio import and retirement.
+- [ ] Port the existing landing page’s content and layout into the same Next.js app for public launch. Apply the updated XOclip style and verify mobile navigation, the sign-in entry and the return to onboarding.
 - [ ] Draft pricing from measured costs. Test the append-only credit ledger, payment replay, refunds and reconciliation before enabling paid purchases.
 - [ ] Use cohort evidence to order brand kits, asset libraries, teams and advanced editing. Use the same versioned API contracts for future mobile, public REST and MCP. Review and verify each workflow as a separate release.
 
 ### E. Operator, analytics and publishing parity
 
 - [ ] Extend the existing operator view from queue and attempt lookup to account creation, job and clip activity, email delivery status when mail is enabled, and aggregate usage. Verify regular accounts cannot read operator data and drill-down uses safe job or attempt identifiers.
-- [ ] Connect the existing creator activity and analytics surfaces to hosted job, clip and publish records. Verify date ranges and workspace totals with a fixture containing successful, failed and cancelled jobs. Verify provider metrics once one publishing integration is available.
+- [ ] Connect the existing Creator Activity feed and analytics surfaces to hosted job, clip and publish records. Add session events as Live is connected. Verify date ranges and workspace totals with a fixture containing successful, failed and cancelled jobs. Once publishing is available, check that unavailable provider metrics and measured zeros render distinctly.
 - [ ] Connect the existing Connected Apps and clip Post controls to one hosted provider. Verify connect and disconnect, post status, safe retry without duplicate publishing, and persistence after refresh. Use the existing [posting endpoint backlog](#batch-2-and-batch-3-fastapi-contract) and verify with an authorized account before adding scheduling and additional providers.
 
 ## Cloud dashboard cutover
