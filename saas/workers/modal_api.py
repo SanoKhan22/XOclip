@@ -22,7 +22,12 @@ api_image = (
 )
 
 
-@app.function(image=api_image, secrets=[api_secret, storage_secret, operator_secret, quota_owner_secret],
+twitch_secrets = [modal.Secret.from_name("xoclip-twitch-api", required_keys=[
+    "XOCLIP_TWITCH_CLIENT_ID", "XOCLIP_TWITCH_CLIENT_SECRET",
+])] if os.environ.get("XOCLIP_ENABLE_TWITCH") == "1" else []
+
+
+@app.function(image=api_image, secrets=[api_secret, storage_secret, operator_secret, quota_owner_secret, *twitch_secrets],
               max_containers=2, timeout=120)
 @modal.asgi_app(label="xoclip-api")
 def api():
