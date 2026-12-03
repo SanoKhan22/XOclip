@@ -35,6 +35,16 @@ class ClipPayoffTests(unittest.TestCase):
         self.assertEqual(clips, [])
         self.assertEqual(diagnostics["rejected"], {"payoff_outside_clip": 1})
 
+    def test_library_card_cut_preserves_the_door_opening(self):
+        candidate = {"start": 45, "end": 59.46, "payoff_end": 70.26, "score": 80}
+        clips, _, _ = self.select(candidate, max_len=30)
+        self.assertEqual(len(clips), 1)
+        clip = clips[0]
+        spoken = " ".join(word["w"] for word in WORDS if clip["start"] <= word["s"] and word["e"] <= clip["end"])
+        self.assertIn("A child in line asked whether a library card could open it.", spoken)
+        self.assertIn("He found the note and opened the door.", spoken)
+        self.assertLessEqual(round(clip["end"] - clip["start"], 2), 30)
+
     def test_invalid_payoffs_are_counted_by_reason(self):
         cases = [
             ({"start": 90, "end": 106, "score": 85}, "payoff_missing"),

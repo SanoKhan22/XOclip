@@ -100,6 +100,8 @@ Read only the words inside the final cut. Score each dimension from 0 to 2. A 2 
 | Blackout, 134.85–159.39 | 2 | 2 | 2 | The lights go out at the start. The children finish the story themselves by the end. |
 | The visitor, 190.04–209.82 | 0 | 1 | 2 | “He pointed at her” refers to the photograph from before the cut. Asking for a card resolves the visitor's part of the story. |
 
+Use the [recorded boundary fixtures](../tests/fixtures/recorded-scoring-boundaries.md) for future prompt comparisons. They capture the model proposals, observed cuts, and acceptance criteria for crossing a chapter and ending before the promised door opening. The selector has an automated positive check for the door payoff at 70.26 seconds. The original model's earlier payoff proposal remains an editorial failure to reproduce when comparing prompts.
+
 ### Paired text probe
 
 Ran one strict NVIDIA Bolt call per source and variant. All three comparisons per source used the same timestamped words, clip settings, schema, and selector. The animal captions used 15–30 seconds and a cap of five. The library used 15–60 seconds and a cap of six. In all three library inputs, timestamps from the cookbook reveal onward included a deliberate 1.8-second delay.
