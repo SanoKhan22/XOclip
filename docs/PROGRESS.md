@@ -11,7 +11,7 @@ steps, verification, debugging, and agent handoffs.
 
 Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to trace what to reuse and which hosted acceptance checks are still open.
 
-- [ ] **Active checkpoint — recorded AI scoring.** Follow the [ordered scoring plan](AI-VIRALITY-SCORING.md) before resuming the regular pilot backlog below. The selector baseline, diagnostics, and payoff-boundary checks passed. Creator-choice tracking passed local API and browser checks. The hosted rollout, signed-in review, and pilot observation window are tracked in the scoring plan.
+- [ ] **Active checkpoint — recorded AI scoring.** Follow the [ordered scoring plan](AI-VIRALITY-SCORING.md) before resuming the regular pilot backlog below. The selector baseline, diagnostics, and payoff-boundary checks passed. Creator-choice tracking and the payoff fix are deployed on Modal v21 and 8769. The signed-in MP4 check and pilot observation window remain open.
 
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
@@ -23,6 +23,8 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Recorded scoring verification
+
+- 2026-12-03 — Released `f03ecd1` as Modal v21 with the matching export on 8769. Migration `0019_clip_choices.sql` enabled row-level security. Verified the production API role can insert only, direct authenticated users and the worker have no event-table privileges, and the worker can still publish clip provenance. The published OpenAPI contract requires bearer auth. Loopback Videos returned 200, unsigned choice POST returned 401, and an off-origin POST returned 403. The verified export passed four Chromium checks across desktop and phone, and the report SQL ran against the disposable fixture database. The previous dashboard export is backed up for rollback. Modal reported $0.46 metered for December before release. A 41.92-second synthetic MP4 was prepared locally. No live media job was submitted during release verification. [Deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-cloud-api)
 
 - 2026-12-03 — Verified the new workspace-scoped choice endpoint, original rank and media revision with the hosted artifact and worker suites on disposable PostgreSQL 17. A new recommendation stores its actual model and prompt version. Repeated downloads count once per account, media revision and UTC day. Chromium desktop and phone passed grid, list, filter and dialog checks with a failing analytics endpoint and zero Studio requests. [Measurement contract](AI-VIRALITY-SCORING.md#3-measure-what-pilot-creators-actually-choose)
 

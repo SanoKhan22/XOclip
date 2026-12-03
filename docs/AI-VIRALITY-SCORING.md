@@ -66,6 +66,8 @@ Use the [five-minute story](../tests/fixtures/clip-selection-story.md) and [text
 
 ## 5. Verify the hosted workflow and return to the pilot plan
 
+- [x] Apply migration `0019_clip_choices.sql`, verify the restricted grants, and release the payoff fix and tracking together. Modal v21 and the matching 8769 export passed route and origin checks. [Release evidence](PROGRESS.md#recorded-scoring-verification)
+
 - [ ] Review the remaining Modal and provider budget under the [capacity runbook](CAPACITY.md#verification-sequence). Use one short, known clip-worthy MP4 through the existing 8769 workflow. Keep extra model comparisons offline or record the cost and reason before running them.
 - [ ] Verify on the hosted attempt that the pinned model and prompt version match the job, candidate counts explain the outcome, and a published clip has a score and reason. Verify an explicit download produces one authorized event with the displayed position. Record the job ID, attempt ID, elapsed time, token counts, and known cost or estimate.
 - [ ] Record fixture and hosted results, pilot evidence available so far, rollback instructions, and any deferred experiments in [PROGRESS.md](PROGRESS.md). Keep a failed or blocked required check open with its next action.
