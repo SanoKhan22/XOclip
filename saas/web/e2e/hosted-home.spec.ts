@@ -493,3 +493,50 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await page.getByRole("button", { name: "Remove channel" }).click();
   await expect(page.getByRole("button", { name: "Connect channel" })).toBeVisible();
 });
+
+test("hosted AI Settings checks the recorded worker without Studio", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "operator", email: "pilot@example.test" },
+    }));
+  });
+  const studioRequests: string[] = [];
+  await page.route("**/api/**", (route) => {
+    studioRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/me/profile", (route) => route.fulfill({
+    json: { id: "operator", email: "pilot@example.test" },
+  }));
+  const ai = { ready: true, provider: "OpenRouter", models: ["fixture-model"], tested_model: null };
+  let ready = false;
+  await page.route("**/v1/ops/recorded-ai", (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    return route.fulfill({ json: ready ? ai : { ready: false, provider: "", models: [], tested_model: null } });
+  });
+  let calls = 0;
+  await page.route("**/v1/ops/recorded-ai/test", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    return ++calls === 1 ? route.fulfill({ json: { ...ai, tested_model: "fixture-model" } })
+      : route.fulfill({ status: 503, json: { detail: "Couldn’t check the recorded AI worker. Try again." } });
+  });
+  await page.goto("/settings/profile/");
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: /^AI/ }).click();
+  await expect(page.getByText("The recorded worker has no AI provider configured.", { exact: false })).toBeVisible();
+  expect(calls).toBe(0);
+  ready = true;
+  await page.reload();
+  await expect(page.getByText("OpenRouter", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByText("fixture-model answered.")).toBeVisible();
+  await page.getByRole("button", { name: "Test connection" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t check the recorded AI worker" })).toBeVisible();
+  expect(calls).toBe(2);
+  expect(studioRequests).toEqual([]);
+});

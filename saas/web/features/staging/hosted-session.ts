@@ -6,7 +6,7 @@ import { browserAuthConfig } from "./browser-auth-config";
 import { request, type ProcessingUsage } from "./staging-client";
 
 const returnKey = "xoclip-hosted-home-return";
-const returnPaths = new Set(["/", "/videos/", "/settings/profile/", "/usage/", "/creators/"]);
+const returnPaths = new Set(["/", "/videos/", "/settings/profile/", "/settings/ai/", "/usage/", "/creators/"]);
 
 function useSupabaseSession(enabled: boolean) {
   const [client, setClient] = useState<SupabaseClient>();

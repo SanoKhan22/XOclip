@@ -53,9 +53,30 @@ def main():
             )
         return str(source)
 
-    settings_args = {"auth_transport": httpx.MockTransport(supabase), "job_dispatch": dispatch}
+    ai_checks = []
+
+    def recorded_ai(test):
+        ai_checks.append(test)
+        if test and len(ai_checks) == 3:
+            raise TimeoutError("private-provider-details")
+        return {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"],
+                "tested_model": "fixture-model" if test else None, "key": "must-not-return"}
+
+    settings_args = {"auth_transport": httpx.MockTransport(supabase), "job_dispatch": dispatch,
+                     "recorded_ai": recorded_ai}
     with TestClient(create_app(settings, **settings_args)) as client:
+        assert client.get("/v1/ops/recorded-ai").status_code == 401
+        assert client.post("/v1/ops/recorded-ai/test", headers={"Authorization": "Bearer second"}).status_code == 403
+        assert not ai_checks
         client.headers["Authorization"] = "Bearer first"
+        status = client.get("/v1/ops/recorded-ai")
+        assert status.status_code == 200 and status.headers["cache-control"] == "no-store"
+        assert status.json() == {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"], "tested_model": None}
+        assert client.post("/v1/ops/recorded-ai/test").json()["tested_model"] == "fixture-model"
+        failed = client.post("/v1/ops/recorded-ai/test")
+        assert failed.status_code == 503 and "private-provider-details" not in failed.text
+        assert ai_checks == [False, True, True]
+        print("PASS recorded AI diagnostics use verified operator access and omit secrets")
         other_headers = {"Authorization": "Bearer second"}
         workspace = client.post("/v1/workspaces/personal").json()["id"]
         other_workspace = client.post("/v1/workspaces/personal", headers=other_headers).json()["id"]

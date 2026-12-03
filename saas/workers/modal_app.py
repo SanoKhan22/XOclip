@@ -15,9 +15,9 @@ database_secret = modal.Secret.from_name("xoclip-worker-db", required_keys=[DATA
 storage_secret = modal.Secret.from_name("xoclip-worker-r2", required_keys=[
     "XOCLIP_R2_ENDPOINT", "XOCLIP_R2_BUCKET", "XOCLIP_R2_ACCESS_KEY_ID", "XOCLIP_R2_SECRET_ACCESS_KEY",
 ])
-recorded_secrets = [database_secret, storage_secret]
+recorded_ai_secrets = []
 if os.environ.get("XOCLIP_ENABLE_RECORDED_AI") == "1":
-    recorded_secrets.append(modal.Secret.from_name("xoclip-worker-ai", required_keys=[
+    recorded_ai_secrets.append(modal.Secret.from_name("xoclip-worker-ai", required_keys=[
         "XOCLIP_AI_PROVIDER", "XOCLIP_AI_MODELS", "XOCLIP_AI_KEY",
     ]))
 
@@ -49,7 +49,7 @@ if revision:
     render_image = render_image.env({"XOCLIP_REVISION": revision})
 
 
-@app.function(image=render_image, secrets=recorded_secrets,
+@app.function(image=render_image, secrets=[database_secret, storage_secret, *recorded_ai_secrets],
               cpu=2, memory=4096, timeout=1800, max_containers=2)
 def render_attempt(job_id: str, attempt_id: str) -> dict:
     from saas.storage.r2 import R2Store
@@ -62,6 +62,23 @@ def render_attempt(job_id: str, attempt_id: str) -> dict:
         return run_attempt(os.environ[DATABASE_KEY], store, UUID(job_id), UUID(attempt_id))
     finally:
         store.close()
+
+
+@app.function(image=database_image.add_local_python_source("studio", copy=True),
+              secrets=recorded_ai_secrets, timeout=30, max_containers=1)
+def check_recorded_ai(test: bool) -> dict:
+    from studio import ai
+
+    ready = bool(recorded_ai_secrets) and ai.ready()
+    tested_model = None
+    if test and ready:
+        try:
+            tested_model = ai.test()["model"]
+        except Exception:
+            raise RuntimeError("The configured AI provider did not pass the connection test.") from None
+    return {"ready": ready, "provider": ai.label() if ready else "",
+            "models": ai.models() if ready else [],
+            "tested_model": tested_model}
 
 
 @app.function(image=render_image, secrets=[database_secret, storage_secret],

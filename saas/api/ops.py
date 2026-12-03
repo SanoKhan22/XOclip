@@ -4,7 +4,7 @@ from datetime import datetime
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, StrictBool
 
 from saas.data import ops
@@ -51,6 +51,38 @@ class RecordedQueue(BaseModel):
     running: int
     oldest_queued_seconds: int | None
     failures: list[QueueFailure]
+
+
+class RecordedAIStatus(BaseModel):
+    ready: bool
+    provider: str
+    models: list[str]
+    tested_model: str | None = None
+
+
+def _recorded_ai(request: Request, response: Response, *, test: bool) -> RecordedAIStatus:
+    response.headers["Cache-Control"] = "no-store"
+    check = request.app.state.recorded_ai
+    if check is None:
+        raise HTTPException(503, "The recorded AI worker is unavailable.")
+    try:
+        status = RecordedAIStatus.model_validate(check(test))
+    except Exception as error:
+        log.warning("Recorded AI diagnostic failed (%s)", type(error).__name__)
+        raise HTTPException(503, "Couldn’t check the recorded AI worker. Try again.") from None
+    if test and not status.ready:
+        raise HTTPException(409, "Connect a provider to the recorded worker first.")
+    return status
+
+
+@router.get("/recorded-ai", response_model=RecordedAIStatus)
+def recorded_ai_status(request: Request, response: Response, _operator: OperatorId):
+    return _recorded_ai(request, response, test=False)
+
+
+@router.post("/recorded-ai/test", response_model=RecordedAIStatus)
+def test_recorded_ai(request: Request, response: Response, _operator: OperatorId):
+    return _recorded_ai(request, response, test=True)
 
 
 @router.get("/queue", response_model=RecordedQueue)

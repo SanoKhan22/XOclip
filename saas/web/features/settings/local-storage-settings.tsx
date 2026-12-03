@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { LocalConnectedApps } from "./local-connected-apps";
 import { LocalProfile, LocalSecurity, type LocalUser } from "./local-account-settings";
-import { LocalAiSettings } from "./local-ai-settings";
+import { HostedAiSettings, LocalAiSettings } from "./local-ai-settings";
 import { useHostedProfile } from "@/features/staging/hosted-profile";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { request } from "./local-settings-request";
@@ -79,10 +79,10 @@ export function LocalSettings({ section = "storage", hosted = false }: {
       {(data || (hosted && account.user && profile.profile)) && (
         <div className="settings-layout">
           <nav aria-label="Settings sections" className="settings-nav">
-            {data?.status.user?.is_admin && (
+            {(hosted || data?.status.user?.is_admin) && (
               <Link href="/settings/ai/" aria-current={section === "ai" ? "page" : undefined}>
                 <Zap size={17} aria-hidden="true" />
-                <span><strong>AI</strong><small>Your AI service, model and key</small></span>
+                <span><strong>AI</strong><small>{hosted ? "Recorded clipping provider" : "Your AI service, model and key"}</small></span>
               </Link>
             )}
             {tabs.filter(({ route }) => !hosted || route === "profile").map(({ name, route, detail, icon: Icon }) => (
@@ -102,7 +102,9 @@ export function LocalSettings({ section = "storage", hosted = false }: {
               </Link>
             )}
           </nav>
-          {hosted && profile.profile ? (
+          {hosted && section === "ai" && account.user ? (
+            <HostedAiSettings key={account.token} token={account.token} />
+          ) : hosted && profile.profile ? (
             <LocalProfile user={profile.profile} onSignOut={() => void account.signOut()} />
           ) : data && ((section === "profile" || section === "security") ? (
             data.status.accounts && data.status.user ? (

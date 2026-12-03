@@ -5,7 +5,7 @@ from uuid import UUID
 
 import modal
 
-from saas.workers.modal_app import app, database_image, render_remake, spawn_recorded, storage_secret
+from saas.workers.modal_app import app, check_recorded_ai, database_image, render_remake, spawn_recorded, storage_secret
 
 api_secret = modal.Secret.from_name("xoclip-staging-api", required_keys=[
     "XOCLIP_HOSTED_DATABASE_URL", "XOCLIP_SUPABASE_URL", "XOCLIP_SUPABASE_PUBLISHABLE_KEY",
@@ -42,4 +42,5 @@ def api():
     def dispatch(job_id: UUID, attempt_id: UUID):
         dispatch_recorded(settings.database_url, spawn_recorded, job_id, attempt_id)
 
-    return create_app(settings, job_dispatch=dispatch, remake_dispatch=lambda rid: render_remake.spawn(str(rid)))
+    return create_app(settings, job_dispatch=dispatch, remake_dispatch=lambda rid: render_remake.spawn(str(rid)),
+                      recorded_ai=check_recorded_ai.remote)

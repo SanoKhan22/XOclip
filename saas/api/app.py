@@ -53,7 +53,8 @@ class ProcessingUsage(BaseModel):
 
 def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTransport | None = None,
                twitch_transport: httpx.BaseTransport | None = None, upload_store=None, job_dispatch: Callable[[UUID, UUID], None] | None = None,
-               remake_dispatch: Callable[[UUID], None] | None = None) -> FastAPI:
+               remake_dispatch: Callable[[UUID], None] | None = None,
+               recorded_ai: Callable[[bool], dict] | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings.from_env()
 
     @asynccontextmanager
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.state.settings = settings
     app.state.job_dispatch = job_dispatch
     app.state.remake_dispatch = remake_dispatch
+    app.state.recorded_ai = recorded_ai
     app.include_router(upload_router)
     app.include_router(jobs_router)
     app.include_router(creators_router)

@@ -3,7 +3,73 @@
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { request as requestHosted, StagingError } from "@/features/staging/staging-client";
 import { request } from "./local-settings-request";
+
+type RecordedAIStatus = { ready: boolean; provider: string; models: string[]; tested_model: string | null };
+const recordedAI = "/v1/ops/recorded-ai";
+
+export function HostedAiSettings({ token }: { token: string }) {
+  const [config, setConfig] = useState<RecordedAIStatus>();
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ text: string; error?: boolean }>();
+  const testRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    requestHosted<RecordedAIStatus>(recordedAI, token, { signal: controller.signal }).then(
+      (value) => { if (!controller.signal.aborted) setConfig(value); },
+      (error) => {
+        if (!controller.signal.aborted) setLoadError(error instanceof StagingError && error.status === 403
+          ? "An XOclip operator manages the AI provider." : "Couldn’t load the recorded AI configuration.");
+      },
+    );
+    return () => { controller.abort(); testRequest.current?.abort(); };
+  }, [attempt, token]);
+
+  async function testConnection() {
+    if (testing) return;
+    const controller = new AbortController();
+    testRequest.current = controller;
+    setTesting(true);
+    setResult(undefined);
+    try {
+      const tested = await requestHosted<RecordedAIStatus>(recordedAI + "/test", token,
+        { method: "POST", signal: controller.signal });
+      if (!controller.signal.aborted) setResult({ text: `${tested.tested_model} answered.` });
+    } catch (error) {
+      if (!controller.signal.aborted) setResult({
+        text: error instanceof StagingError ? error.message : "Couldn’t test the connection. Try again.",
+        error: true,
+      });
+    } finally {
+      if (!controller.signal.aborted) { setTesting(false); testRequest.current = null; }
+    }
+  }
+
+  return <section className="settings-panel">
+    <h2>AI</h2>
+    <p>Check the provider used to find moments in recorded videos.</p>
+    {loadError ? <>
+      <p className="mt-4" role="alert">{loadError}</p>
+      <Button variant="secondary" className="mt-3" type="button" onClick={() => {
+        setLoadError(""); setAttempt((value) => value + 1);
+      }}>Try again</Button>
+    </> : !config ? <p className="mt-4" role="status">Loading AI settings…</p>
+      : config.ready ? <div className="mt-4 space-y-3">
+        <dl className="space-y-2 break-words">
+          <div><dt className="font-semibold">Provider</dt><dd>{config.provider}</dd></div>
+          <div><dt className="font-semibold">Models</dt><dd>{config.models.join(", ")}</dd></div>
+        </dl>
+        <Button type="button" variant="secondary" disabled={testing} onClick={() => void testConnection()}>
+          {testing ? "Testing connection…" : "Test connection"}
+        </Button>
+        {result && <p role={result.error ? "alert" : "status"}>{result.text}</p>}
+      </div> : <p className="mt-4">The recorded worker has no AI provider configured. It selects moments by loudness.</p>}
+  </section>;
+}
 
 type Provider = { id: string; label: string; address?: string; needs_key: boolean; key_url?: string; example?: string };
 type AiConfig = {
