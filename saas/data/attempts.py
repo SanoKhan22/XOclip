@@ -27,6 +27,7 @@ class Claim:
     size: int
     filename: str
     clip_options: dict
+    recorded_ai_model: str | None = None
 
 
 def _lock_job(conn, job_id):
@@ -59,7 +60,7 @@ def claim(conn, job_id, attempt_id, *, lease_seconds):
         "UPDATE xoclip.jobs SET status = 'running', stage = 'Preparing source' WHERE id = %s", (job_id,),
     )
     return Claim(job_id, attempt_id, token, job["workspace_id"], source["object_key"],
-                 source["object_etag"], source["size_bytes"], source["filename"], job["clip_options"])
+                 source["object_etag"], source["size_bytes"], source["filename"], job["clip_options"], job["recorded_ai_model"])
 
 
 _LIVE = """WHERE id = %s AND job_id = %s AND lease_token = %s

@@ -16,6 +16,8 @@ import json
 import os
 import re
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 
@@ -38,6 +40,16 @@ NO_KEY = {"ollama", "custom"}       # a model running on your own machine needs 
 # ---------------------------------------------------------------- the settings in use
 _lock = threading.Lock()
 _saved = {"at": None, "data": {}}
+_selected_model = ContextVar("xoclip_selected_model", default=None)
+
+
+@contextmanager
+def use_selected_model(model: str | None):
+    token = _selected_model.set(model)
+    try:
+        yield
+    finally:
+        _selected_model.reset(token)
 
 
 def _file():
@@ -64,8 +76,9 @@ def current() -> dict:
     """Provider, models, address and key: what the dashboard saved, or else what .env says."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
+    selected = _selected_model.get()
     return {"provider": ALIASES.get(p, p),
-            "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
+            "models": [selected] if p and selected else list(d["models"] if d.get("provider") else config.AI_MODELS),
             "base_url": (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/"),
             "key": str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()}
 

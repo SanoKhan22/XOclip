@@ -56,10 +56,10 @@ def main():
     ai_checks = []
 
     def recorded_ai(test, discover=False, candidate=None):
-        if candidate:
+        if candidate and not test:
             ai_checks.append(candidate)
             result = {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"]}
-            if candidate != "nvidia/fixture-candidate":
+            if candidate not in {"nvidia/fixture-candidate", "nvidia/fixture-second"}:
                 return {**result, "candidate_error": candidate}
             return {**result, "candidate_clip": {"start": 2, "end": 18, "score": 83}, "key": "must-not-return"}
         if discover:
@@ -72,7 +72,7 @@ def main():
         if test and len(ai_checks) == 3:
             raise TimeoutError("private-provider-details")
         return {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"],
-                "tested_model": "fixture-model" if test else None, "key": "must-not-return"}
+                "tested_model": (candidate or "fixture-model") if test else None, "key": "must-not-return"}
 
     settings_args = {"auth_transport": httpx.MockTransport(supabase), "job_dispatch": dispatch,
                      "recorded_ai": recorded_ai}
@@ -105,10 +105,19 @@ def main():
         assert ai_checks[-3:] == ["catalog", "catalog", False]
         result = client.post(candidate_test, json=body)
         assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
-        assert result.json() == {"start": 2, "end": 18, "score": 83}
-        for error, code in (("not_in_catalog", 422), ("invalid_clip", 422), ("quota", 429)):
+        clip = result.json()
+        assert {k: clip[k] for k in ("start", "end", "score")} == {"start": 2, "end": 18, "score": 83}
+        for error, code in (("not_in_catalog", 422), ("invalid_clip", 422), ("quota", 429),
+                            ("access", 422), ("payment", 422), ("timeout", 504), ("unavailable", 503)):
             assert client.post(candidate_test, json={"model": error}).status_code == code
         assert client.get("/v1/ops/recorded-ai").json()["models"] == ["fixture-model"]
+        default = "/v1/ops/recorded-ai/default"
+        assert client.put(default, json={"test_id": str(uuid4())}).status_code == 409
+        assert client.put(default, headers={"Authorization": "Bearer second"}, json={"test_id": clip["test_id"]}).status_code == 403
+        assert client.put(default, json={"test_id": clip["test_id"]}).json() == {"model": "nvidia/fixture-candidate"}
+        assert client.put(default, json={"test_id": clip["test_id"]}).status_code == 200
+        assert client.get("/v1/ops/recorded-ai").json()["models"] == ["nvidia/fixture-candidate"]
+        assert client.post("/v1/ops/recorded-ai/test").json()["tested_model"] == "nvidia/fixture-candidate"
         print("PASS candidate test checks operator access and leaves the active configuration unchanged")
 
 
@@ -354,6 +363,27 @@ def main():
         owner_usage = client.get(usage_path).json()
         assert owner_usage["used_seconds"] == 7200 and owner_usage["limit_seconds"] is None
         print("PASS verified seconds are reserved once across workspaces, reset at UTC midnight, and keep the admin exemption")
+
+        old_job = accepted.json()["id"]
+        next_test = client.post(candidate_test, json={"model": "nvidia/fixture-second"}).json()["test_id"]
+        assert client.put(default, headers={"Authorization": "Bearer second-operator"},
+                          json={"test_id": next_test}).status_code == 409
+        expired_test = uuid4()
+        with psycopg.connect(settings.database_url) as conn:
+            conn.execute("""INSERT INTO xoclip.recorded_ai_model_checks (id, tested_by, model, tested_at)
+                            VALUES (%s, %s, 'expired-fixture', clock_timestamp() - interval '16 minutes')""",
+                         (expired_test, first))
+        assert client.put(default, json={"test_id": str(expired_test)}).status_code == 409
+        assert client.put(default, json={"test_id": next_test}).status_code == 200
+        assert client.put(default, json={"test_id": clip["test_id"]}).status_code == 409
+        fresh = reserve(prefix, upload(workspace, first, seconds=17), uuid4())
+        assert fresh.status_code == 202, fresh.text
+        with psycopg.connect(settings.database_url) as conn:
+            for job_id, expected in ((old_job, "nvidia/fixture-candidate"), (fresh.json()["id"], "nvidia/fixture-second")):
+                assert conn.execute("SELECT recorded_ai_model FROM xoclip.jobs WHERE id = %s",
+                                    (job_id,)).fetchone() == (expected,)
+        print("PASS changing the default pins a new model only on newly admitted jobs")
+
 
 
 

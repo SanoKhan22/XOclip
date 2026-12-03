@@ -79,7 +79,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
     phase = "staging"
     try:
         # Keep engine initialization inside the attempt so Modal's dispatcher can stay lightweight.
-        from studio import ctx, recorded, render, usage
+        from studio import ai, ctx, recorded, render, usage
 
         render.install_fonts()
         with TemporaryDirectory(prefix="xoclip-attempt-") as directory, ctx.as_user(str(claim.workspace_id)):
@@ -96,7 +96,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
             def report_ai_call(tokens_in, tokens_out, purpose):
                 event("ai.call_completed", tokens_in=tokens_in, tokens_out=tokens_out, purpose=purpose)
 
-            with usage.report_to(report_ai_call):
+            with ai.use_selected_model(claim.recorded_ai_model), usage.report_to(report_ai_call):
                 (engine or recorded.run)(state, update=update, checkpoint=checkpoint,
                                          log=lambda _message: None, clip_ready=lambda job, _clip: checkpoint(job))
             if selection := state.get("ai"):

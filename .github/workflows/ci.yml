@@ -91,7 +91,8 @@ jobs:
           creator_jobs=saas/data/migrations/0015_creator_jobs.sql
           recorded_dispatch=saas/data/migrations/0016_recorded_dispatch.sql
           twitch_channel=saas/data/migrations/0017_creator_twitch_channel.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel"; do
+          ai_defaults=saas/data/migrations/0018_recorded_ai_defaults.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -112,6 +113,9 @@ jobs:
                 GRANT UPDATE (status, lease_token, lease_expires_at, render_attempts) ON xoclip.clip_remakes TO xoclip_api_test;
                 GRANT UPDATE (object_key, object_etag, size_bytes, thumbnail_key, start_seconds, end_seconds,
                     title, description, hook, style, layout, captions, deleted_at) ON xoclip.clip_artifacts TO xoclip_api_test;"
+          docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test -c "
+            GRANT SELECT, INSERT ON xoclip.recorded_ai_model_checks TO xoclip_api_test;
+            GRANT UPDATE (activated_at) ON xoclip.recorded_ai_model_checks TO xoclip_api_test;"
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres xoclip_identity_upgrade
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
             -c "CREATE TABLE public.existing_data (note text); INSERT INTO public.existing_data VALUES ('preserve me');"
@@ -146,6 +150,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$creator_jobs"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$recorded_dispatch"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$twitch_channel"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$ai_defaults"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

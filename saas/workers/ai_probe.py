@@ -1,5 +1,6 @@
 """Check whether a catalog model can produce a clip using a synthetic transcript."""
 
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from studio import ai
@@ -33,11 +34,20 @@ def probe(model: str) -> dict:
             return {"candidate_error": "not_in_catalog"}
         clips, _, _ = ai.call(model, SAMPLE, SCHEMA, timeout=12)
     except ai.AIError as error:
-        if str(error).startswith("HTTP 429 "):
-            return {"candidate_error": "quota"}
-        if str(error) == "The AI did not answer with JSON.":
+        message = str(error)
+        if message == "The AI did not answer with JSON.":
             return {"candidate_error": "invalid_clip"}
-        raise RuntimeError("The configured AI provider rejected the candidate test.") from None
+        code = message.split(" ", 2)[1] if message.startswith("HTTP ") else ""
+        reason = {"401": "access", "403": "access", "404": "access",
+                  "402": "payment", "429": "quota", "400": "unsupported",
+                  "422": "unsupported", "408": "timeout", "504": "timeout"}.get(code, "unavailable")
+        return {"candidate_error": reason}
+    except httpx.TimeoutException:
+        return {"candidate_error": "timeout"}
+    except httpx.RequestError:
+        return {"candidate_error": "unavailable"}
+    except (ValueError, KeyError, IndexError, TypeError):
+        return {"candidate_error": "invalid_clip"}
 
     if not isinstance(clips, list) or len(clips) != 1:
         return {"candidate_error": "invalid_clip"}

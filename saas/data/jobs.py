@@ -1,6 +1,7 @@
 """Transactional records for hosted job admission and cancellation."""
 
 from psycopg.types.json import Jsonb
+from .recorded_ai import ACTIVE_MODEL
 
 
 def lock_admission(conn, workspace_id):
@@ -67,9 +68,9 @@ def processing_usage(conn, user_id):
 
 def create(conn, workspace_id, source_id, user_id, idempotency_key, source_seconds=None, *, creator_id=None, clip_options=None, overrides=None):
     return conn.execute(
-        """WITH new_job AS (
-            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, source_seconds, creator_id, clip_options, clip_overrides)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *
+        f"""WITH new_job AS (
+            INSERT INTO xoclip.jobs (workspace_id, source_id, created_by, idempotency_key, source_seconds, creator_id, clip_options, clip_overrides, recorded_ai_model)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, ({ACTIVE_MODEL})) RETURNING *
         ), first_attempt AS (
             INSERT INTO xoclip.job_attempts (job_id, attempt_no)
             SELECT id, 1 FROM new_job RETURNING id

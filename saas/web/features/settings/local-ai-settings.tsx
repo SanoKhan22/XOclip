@@ -61,25 +61,30 @@ export function HostedAiSettings({ token }: { token: string }) {
       : config.ready ? <div className="mt-4 space-y-3">
         <dl className="space-y-2 break-words">
           <div><dt className="font-semibold">Provider</dt><dd>{config.provider}</dd></div>
-          <div><dt className="font-semibold">Configured models</dt><dd>{config.models.join(", ")}</dd></div>
+          <div><dt className="font-semibold">Default model</dt><dd>{config.models[0]}</dd></div>
         </dl>
         <Button type="button" variant="secondary" disabled={testing} onClick={() => void testConnection()}>
           {testing ? "Testing connection…" : "Test connection"}
         </Button>
         {result && <p role={result.error ? "alert" : "status"}>{result.text}</p>}
-        <HostedModelCatalog token={token} />
+        <HostedModelCatalog token={token} onSaved={(model) => {
+          setConfig({ ...config, models: [model] });
+          setResult(undefined);
+        }} />
       </div> : <p className="mt-4">The recorded worker has no AI provider configured. It selects moments by loudness.</p>}
   </section>;
 }
 
-function HostedModelCatalog({ token }: { token: string }) {
+function HostedModelCatalog({ token, onSaved }: { token: string; onSaved: (model: string) => void }) {
   const [models, setModels] = useState<string[]>();
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState("");
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ text: string; error?: boolean }>();
+  const [testResult, setTestResult] = useState<{ text: string; error?: boolean; testId?: string }>();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -95,7 +100,11 @@ function HostedModelCatalog({ token }: { token: string }) {
         { signal: controller.signal });
       if (!controller.signal.aborted) {
         setModels(catalog.models);
-        setSelected((model) => catalog.models.includes(model) ? model : "");
+        if (!catalog.models.includes(selected)) {
+          setSelected("");
+          setTestResult(undefined);
+          setSaveError("");
+        }
       }
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof StagingError
@@ -111,11 +120,13 @@ function HostedModelCatalog({ token }: { token: string }) {
     requestRef.current = controller;
     setTesting(true);
     setTestResult(undefined);
+    setSaveError("");
     try {
-      const clip = await requestHosted<{ start: number; end: number; score: number }>(recordedAI + "/test-candidate",
+      const clip = await requestHosted<{ start: number; end: number; score: number; test_id: string }>(recordedAI + "/test-candidate",
         token, { method: "POST", body: JSON.stringify({ model: selected }), signal: controller.signal });
       if (!controller.signal.aborted) setTestResult({
         text: `Passed. The model found a clip from ${clip.start}s to ${clip.end}s and scored it ${clip.score}/100.`,
+        testId: clip.test_id,
       });
     } catch (failure) {
       if (!controller.signal.aborted) setTestResult({
@@ -127,11 +138,34 @@ function HostedModelCatalog({ token }: { token: string }) {
     }
   }
 
+  async function saveDefault(testId: string) {
+    if (requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const { model } = await requestHosted<{ model: string }>(recordedAI + "/default",
+        token, { method: "PUT", body: JSON.stringify({ test_id: testId }), signal: controller.signal });
+      if (!controller.signal.aborted) {
+        onSaved(model);
+        setTestResult({ text: `Saved ${model} as the default for new jobs.` });
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setSaveError(failure instanceof StagingError
+        ? failure.message : "Couldn’t save the default. Try again.");
+    } finally {
+      if (!controller.signal.aborted) { setSaving(false); requestRef.current = null; }
+    }
+  }
+
+  const busy = loading || testing || saving;
+  const testId = testResult?.testId;
   const matches = models?.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase()));
 
   return <section className="mt-5 space-y-3 border-t border-[var(--line)] pt-4" aria-labelledby="ai-model-catalog">
     <h3 id="ai-model-catalog" className="font-semibold">Available models</h3>
-    <Button type="button" variant="secondary" disabled={loading || testing} onClick={() => void findModels()}>
+    <Button type="button" variant="secondary" disabled={busy} onClick={() => void findModels()}>
       <Search size={16} aria-hidden="true" />
       {loading ? "Finding models…" : models ? "Refresh models" : "Find models"}
     </Button>
@@ -150,8 +184,8 @@ function HostedModelCatalog({ token }: { token: string }) {
         {matches.map((model) => <li key={model}>
           <label className="flex items-start gap-2 px-3 py-3 text-sm hover:bg-[var(--surface)]">
             <input type="radio" name="ai-model-candidate" value={model} checked={selected === model}
-              disabled={loading || testing} className="mt-1 accent-[var(--orange)]" onChange={() => {
-                setSelected(model); setTestResult(undefined);
+              disabled={busy} className="mt-1 accent-[var(--orange)]" onChange={() => {
+                setSelected(model); setTestResult(undefined); setSaveError("");
               }} />
             <span className="min-w-0 wrap-anywhere">{model}</span>
           </label>
@@ -160,11 +194,15 @@ function HostedModelCatalog({ token }: { token: string }) {
     </>}
     {selected && <div className="space-y-2">
       <p className="wrap-anywhere">Selected for testing: <strong>{selected}</strong></p>
-      <Button type="button" variant="secondary" disabled={loading || testing} onClick={() => void testCandidate()}>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => void testCandidate()}>
         {testing ? "Testing selected model…" : "Test selected model"}
       </Button>
-      <p className="text-sm">Uses a sample transcript. Your default model stays the same.</p>
+      <p className="text-sm">Tests use a sample transcript. Saving applies to new jobs.</p>
       {testResult && <p role={testResult.error ? "alert" : "status"}>{testResult.text}</p>}
+      {testId && <Button type="button" disabled={busy} onClick={() => void saveDefault(testId)}>
+        {saving ? "Saving default…" : "Save as default"}
+      </Button>}
+      {saveError && <p role="alert">{saveError}</p>}
     </div>}
   </section>;
 }

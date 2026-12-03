@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from saas.data import ops
+from saas.data import ops, recorded_ai
 
 from .dependencies import Database, OperatorId
 
@@ -75,6 +75,31 @@ class CandidateResult(BaseModel):
     score: int
 
 
+class PassedCandidate(CandidateResult):
+    test_id: UUID
+
+
+class ActivateCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    test_id: UUID
+
+
+class RecordedAIDefault(BaseModel):
+    model: str
+
+
+CANDIDATE_ERRORS = {
+    "not_in_catalog": (422, "This model is no longer in the provider catalog. Refresh models and try again."),
+    "quota": (429, "The provider rate limit or quota was reached. Try again later."),
+    "invalid_clip": (422, "The model did not return a usable clip from the sample transcript."),
+    "access": (422, "The provider denied access to this model. Check your API key and model access."),
+    "payment": (422, "The provider requires credits or a paid plan for this model."),
+    "unsupported": (422, "The model rejected XOclip’s clip selection request."),
+    "timeout": (504, "The model took too long to answer. Try again or choose a faster model."),
+    "unavailable": (503, "The provider could not complete the model test. Try again later."),
+}
+
+
 class RecordedAIProbe(RecordedAIStatus):
     candidate_clip: CandidateResult | None = None
     candidate_error: str | None = None
@@ -98,13 +123,20 @@ def _recorded_ai(request: Request, response: Response, *, test: bool = False,
 
 
 @router.get("/recorded-ai", response_model=RecordedAIStatus)
-def recorded_ai_status(request: Request, response: Response, _operator: OperatorId):
-    return _recorded_ai(request, response)
+def recorded_ai_status(request: Request, response: Response, _operator: OperatorId, conn: Database):
+    status = _recorded_ai(request, response)
+    if status.ready and (model := recorded_ai.active_model(conn)):
+        status.models = [model]
+    return status
 
 
 @router.post("/recorded-ai/test", response_model=RecordedAIStatus)
-def test_recorded_ai(request: Request, response: Response, _operator: OperatorId):
-    return _recorded_ai(request, response, test=True)
+def test_recorded_ai(request: Request, response: Response, _operator: OperatorId, conn: Database):
+    model = recorded_ai.active_model(conn)
+    status = _recorded_ai(request, response, test=True, candidate=model)
+    if model:
+        status.models = [model]
+    return status
 
 
 @router.get("/recorded-ai/models", response_model=RecordedAIModels)
@@ -112,18 +144,25 @@ def recorded_ai_models(request: Request, response: Response, _operator: Operator
     return RecordedAIModels(models=_recorded_ai(request, response, discover=True).models)
 
 
-@router.post("/recorded-ai/test-candidate", response_model=CandidateResult)
-def recorded_ai_test_candidate(body: CandidateRequest, request: Request, response: Response, _operator: OperatorId):
+@router.post("/recorded-ai/test-candidate", response_model=PassedCandidate)
+def recorded_ai_test_candidate(body: CandidateRequest, request: Request, response: Response,
+                               operator: OperatorId, conn: Database):
     result = _recorded_ai(request, response, candidate=body.model)
-    if result.candidate_error == "not_in_catalog":
-        raise HTTPException(422, "This model is no longer in the provider catalog. Refresh models and try again.")
-    if result.candidate_error == "quota":
-        raise HTTPException(429, "The provider rate limit or quota was reached. Try again later.")
-    if result.candidate_error == "invalid_clip":
-        raise HTTPException(422, "The model did not return a usable clip from the sample transcript.")
+    if result.candidate_error in CANDIDATE_ERRORS:
+        raise HTTPException(*CANDIDATE_ERRORS[result.candidate_error])
     if result.candidate_clip is None:
         raise HTTPException(503, "The recorded AI worker did not return a test result.")
-    return result.candidate_clip
+    test_id = recorded_ai.record_test(conn, operator, body.model)
+    return PassedCandidate(**result.candidate_clip.model_dump(), test_id=test_id)
+
+
+@router.put("/recorded-ai/default", response_model=RecordedAIDefault)
+def recorded_ai_set_default(body: ActivateCandidate, response: Response, operator: OperatorId, conn: Database):
+    response.headers["Cache-Control"] = "no-store"
+    model = recorded_ai.activate(conn, operator, body.test_id)
+    if model is None:
+        raise HTTPException(409, "Test this model again before saving it as the default.")
+    return RecordedAIDefault(model=model)
 
 
 @router.get("/queue", response_model=RecordedQueue)

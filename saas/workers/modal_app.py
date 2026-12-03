@@ -83,7 +83,8 @@ def check_recorded_ai(test: bool, discover: bool = False, candidate: str | None 
     if ready:
         try:
             if test:
-                tested_model = ai.test()["model"]
+                with ai.use_selected_model(candidate):
+                    tested_model = ai.test()["model"]
             elif discover:
                 models = ai.list_models()
             elif candidate:
