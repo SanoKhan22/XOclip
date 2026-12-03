@@ -535,6 +535,14 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
       json: { detail: "Couldn’t find models from the configured provider." } });
     return route.fulfill({ json: { models: catalogCalls === 2 ? [] : ["fixture-model", "nvidia/another-model"] } });
   });
+  let candidateCalls = 0;
+  await page.route("**/v1/ops/recorded-ai/test-candidate", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    expect(route.request().postDataJSON()).toEqual({ model: "nvidia/another-model" });
+    return ++candidateCalls === 1 ? route.fulfill({ json: { start: 2, end: 18, score: 83 } })
+      : route.fulfill({ status: 422, json: { detail: "The model did not return a usable clip." } });
+  });
   await page.goto("/settings/profile/");
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: /^AI/ }).click();
   await expect(page.getByText("The recorded worker has no AI provider configured.", { exact: false })).toBeVisible();
@@ -551,6 +559,12 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   await expect(page.getByRole("list", { name: "Model results" }).getByRole("listitem")).toHaveCount(2);
   await page.getByRole("searchbox", { name: "Search models" }).fill("NVIDIA");
   await expect(page.getByRole("list", { name: "Model results" })).toHaveText("nvidia/another-model");
+  await page.getByRole("radio", { name: "nvidia/another-model" }).check();
+  await page.getByRole("button", { name: "Test selected model" }).click();
+  await expect(page.getByText("Passed. The model found a clip from 2s to 18s and scored it 83/100.")).toBeVisible();
+  await page.getByRole("button", { name: "Test selected model" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "The model did not return a usable clip." })).toBeVisible();
+  expect(candidateCalls).toBe(2);
   await page.getByRole("searchbox", { name: "Search models" }).fill("no matches");
   await expect(page.getByText("No models match your search.")).toBeVisible();
   await expect(page.getByText("fixture-model", { exact: true })).toBeVisible();

@@ -77,6 +77,9 @@ function HostedModelCatalog({ token }: { token: string }) {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ text: string; error?: boolean }>();
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -90,7 +93,10 @@ function HostedModelCatalog({ token }: { token: string }) {
     try {
       const catalog = await requestHosted<{ models: string[] }>(recordedAI + "/models", token,
         { signal: controller.signal });
-      if (!controller.signal.aborted) setModels(catalog.models);
+      if (!controller.signal.aborted) {
+        setModels(catalog.models);
+        setSelected((model) => catalog.models.includes(model) ? model : "");
+      }
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof StagingError
         ? failure.message : "Couldn’t load the model catalog. Try again.");
@@ -99,11 +105,33 @@ function HostedModelCatalog({ token }: { token: string }) {
     }
   }
 
+  async function testCandidate() {
+    if (!selected || requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setTesting(true);
+    setTestResult(undefined);
+    try {
+      const clip = await requestHosted<{ start: number; end: number; score: number }>(recordedAI + "/test-candidate",
+        token, { method: "POST", body: JSON.stringify({ model: selected }), signal: controller.signal });
+      if (!controller.signal.aborted) setTestResult({
+        text: `Passed. The model found a clip from ${clip.start}s to ${clip.end}s and scored it ${clip.score}/100.`,
+      });
+    } catch (failure) {
+      if (!controller.signal.aborted) setTestResult({
+        text: failure instanceof StagingError ? failure.message : "Couldn’t test the selected model. Try again.",
+        error: true,
+      });
+    } finally {
+      if (!controller.signal.aborted) { setTesting(false); requestRef.current = null; }
+    }
+  }
+
   const matches = models?.filter((model) => model.toLowerCase().includes(query.trim().toLowerCase()));
 
   return <section className="mt-5 space-y-3 border-t border-[var(--line)] pt-4" aria-labelledby="ai-model-catalog">
     <h3 id="ai-model-catalog" className="font-semibold">Available models</h3>
-    <Button type="button" variant="secondary" disabled={loading} onClick={() => void findModels()}>
+    <Button type="button" variant="secondary" disabled={loading || testing} onClick={() => void findModels()}>
       <Search size={16} aria-hidden="true" />
       {loading ? "Finding models…" : models ? "Refresh models" : "Find models"}
     </Button>
@@ -119,9 +147,25 @@ function HostedModelCatalog({ token }: { token: string }) {
       <p role="status">{matches.length ? `${matches.length} of ${models.length} models` : "No models match your search."}</p>
       {matches.length > 0 && <ul aria-label="Model results" tabIndex={0}
         className="max-h-64 divide-y divide-[var(--line)] overflow-y-auto rounded-md border border-[var(--line)]">
-        {matches.map((model) => <li key={model} className="px-3 py-2 text-sm wrap-anywhere">{model}</li>)}
+        {matches.map((model) => <li key={model}>
+          <label className="flex items-start gap-2 px-3 py-3 text-sm hover:bg-[var(--surface)]">
+            <input type="radio" name="ai-model-candidate" value={model} checked={selected === model}
+              disabled={loading || testing} className="mt-1 accent-[var(--orange)]" onChange={() => {
+                setSelected(model); setTestResult(undefined);
+              }} />
+            <span className="min-w-0 wrap-anywhere">{model}</span>
+          </label>
+        </li>)}
       </ul>}
     </>}
+    {selected && <div className="space-y-2">
+      <p className="wrap-anywhere">Selected for testing: <strong>{selected}</strong></p>
+      <Button type="button" variant="secondary" disabled={loading || testing} onClick={() => void testCandidate()}>
+        {testing ? "Testing selected model…" : "Test selected model"}
+      </Button>
+      <p className="text-sm">Uses a sample transcript. Your default model stays the same.</p>
+      {testResult && <p role={testResult.error ? "alert" : "status"}>{testResult.text}</p>}
+    </div>}
   </section>;
 }
 

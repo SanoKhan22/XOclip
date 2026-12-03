@@ -55,7 +55,13 @@ def main():
 
     ai_checks = []
 
-    def recorded_ai(test, discover=False):
+    def recorded_ai(test, discover=False, candidate=None):
+        if candidate:
+            ai_checks.append(candidate)
+            result = {"ready": True, "provider": "OpenRouter", "models": ["fixture-model"]}
+            if candidate != "nvidia/fixture-candidate":
+                return {**result, "candidate_error": candidate}
+            return {**result, "candidate_clip": {"start": 2, "end": 18, "score": 83}, "key": "must-not-return"}
         if discover:
             ai_checks.append("catalog")
             if ai_checks.count("catalog") == 2:
@@ -92,6 +98,19 @@ def main():
         assert failed_catalog.status_code == 503 and "private-catalog-error" not in failed_catalog.text
         assert client.get("/v1/ops/recorded-ai").json()["models"] == ["fixture-model"]
         assert ai_checks[-3:] == ["catalog", "catalog", False]
+        candidate_test = "/v1/ops/recorded-ai/test-candidate"
+        body = {"model": "nvidia/fixture-candidate"}
+        assert client.post(candidate_test, headers={"Authorization": "Bearer second"}, json=body).status_code == 403
+        assert client.post(candidate_test, json={"model": "https://evil.test", "key": "unknown"}).status_code == 422
+        assert ai_checks[-3:] == ["catalog", "catalog", False]
+        result = client.post(candidate_test, json=body)
+        assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+        assert result.json() == {"start": 2, "end": 18, "score": 83}
+        for error, code in (("not_in_catalog", 422), ("invalid_clip", 422), ("quota", 429)):
+            assert client.post(candidate_test, json={"model": error}).status_code == code
+        assert client.get("/v1/ops/recorded-ai").json()["models"] == ["fixture-model"]
+        print("PASS candidate test checks operator access and leaves the active configuration unchanged")
+
 
         print("PASS recorded AI diagnostics use verified operator access and omit secrets")
         other_headers = {"Authorization": "Bearer second"}

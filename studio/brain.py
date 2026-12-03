@@ -8,28 +8,9 @@ import time
 import numpy as np
 
 from . import ai, config, games, usage, roman
+from .clip_schema import SCHEMA
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
-
-SCHEMA = {
-    "type": "ARRAY",
-    "items": {
-        "type": "OBJECT",
-        "properties": {
-            "start": {"type": "NUMBER"},
-            "end": {"type": "NUMBER"},
-            "score": {"type": "INTEGER"},
-            "category": {"type": "STRING"},
-            "hook": {"type": "STRING"},
-            "title": {"type": "STRING"},
-            "description": {"type": "STRING"},
-            "hashtags": {"type": "ARRAY", "items": {"type": "STRING"}},
-            "highlight_words": {"type": "ARRAY", "items": {"type": "STRING"}},
-            "reason": {"type": "STRING"},
-        },
-        "required": ["start", "end", "score", "hook", "title", "description", "hashtags", "reason"],
-    },
-}
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)

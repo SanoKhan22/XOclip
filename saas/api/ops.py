@@ -5,7 +5,7 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from saas.data import ops
 
@@ -64,19 +64,35 @@ class RecordedAIModels(BaseModel):
     models: list[str]
 
 
+class CandidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9._:/@-]+$")
+
+
+class CandidateResult(BaseModel):
+    start: float
+    end: float
+    score: int
+
+
+class RecordedAIProbe(RecordedAIStatus):
+    candidate_clip: CandidateResult | None = None
+    candidate_error: str | None = None
+
+
 def _recorded_ai(request: Request, response: Response, *, test: bool = False,
-                 discover: bool = False) -> RecordedAIStatus:
+                 discover: bool = False, candidate: str | None = None) -> RecordedAIProbe:
     response.headers["Cache-Control"] = "no-store"
     check = request.app.state.recorded_ai
     if check is None:
         raise HTTPException(503, "The recorded AI worker is unavailable.")
     try:
-        status = RecordedAIStatus.model_validate(check(test, discover))
+        status = RecordedAIProbe.model_validate(check(test, discover, candidate))
     except Exception as error:
         log.warning("Recorded AI diagnostic failed (%s)", type(error).__name__)
         detail = "Couldn’t find models from the configured provider." if discover else "Couldn’t check the recorded AI worker. Try again."
         raise HTTPException(503, detail) from None
-    if (test or discover) and not status.ready:
+    if (test or discover or candidate) and not status.ready:
         raise HTTPException(409, "Connect a provider to the recorded worker first.")
     return status
 
@@ -94,6 +110,20 @@ def test_recorded_ai(request: Request, response: Response, _operator: OperatorId
 @router.get("/recorded-ai/models", response_model=RecordedAIModels)
 def recorded_ai_models(request: Request, response: Response, _operator: OperatorId):
     return RecordedAIModels(models=_recorded_ai(request, response, discover=True).models)
+
+
+@router.post("/recorded-ai/test-candidate", response_model=CandidateResult)
+def recorded_ai_test_candidate(body: CandidateRequest, request: Request, response: Response, _operator: OperatorId):
+    result = _recorded_ai(request, response, candidate=body.model)
+    if result.candidate_error == "not_in_catalog":
+        raise HTTPException(422, "This model is no longer in the provider catalog. Refresh models and try again.")
+    if result.candidate_error == "quota":
+        raise HTTPException(429, "The provider rate limit or quota was reached. Try again later.")
+    if result.candidate_error == "invalid_clip":
+        raise HTTPException(422, "The model did not return a usable clip from the sample transcript.")
+    if result.candidate_clip is None:
+        raise HTTPException(503, "The recorded AI worker did not return a test result.")
+    return result.candidate_clip
 
 
 @router.get("/queue", response_model=RecordedQueue)
