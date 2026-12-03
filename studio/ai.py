@@ -22,6 +22,7 @@ from contextvars import ContextVar
 import httpx
 
 from . import config
+from .clip_schema import RECORDED_SCHEMA
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS = {
@@ -434,11 +435,26 @@ def _from_events(text: str) -> dict:
 def _openai(model, prompt, schema, timeout=None):
     headers = {"Authorization": f"Bearer {key()}"} if key() else {}
     body = {"model": model, "messages": [{"role": "user", "content": _wrapped(prompt, schema)}], "stream": False}
-    # Most services accept these two extras; a few models refuse one of them, so they are dropped on a refusal.
-    extras = [{"temperature": 0.4, "response_format": {"type": "json_object"}}, {"response_format": {"type": "json_object"}}, {}]
+    address = base_url()
+    if (schema is RECORDED_SCHEMA and model == "nvidia/nemotron-3.5-bolt-e4b"
+            and address == "https://integrate.api.nvidia.com/v1"):
+        items = _json_schema(schema)
+        item = items["items"]
+        item.update(required=list(item["properties"]), additionalProperties=False)
+        response_schema = {"type": "object", "properties": {"items": items},
+                           "required": ["items"], "additionalProperties": False}
+        # Bolt's JSON object mode permits omitted fields. The hosted NIM schema mode constrains generation.
+        body["messages"][0]["content"] = prompt
+        extras = [{"response_format": {"type": "json_schema", "json_schema": {
+            "name": "recorded_clips", "strict": True, "schema": response_schema,
+        }}, "max_tokens": 2200, "chat_template_kwargs": {"enable_thinking": False}}]
+    else:
+        # Some compatible endpoints reject optional settings, so retry without those settings.
+        extras = [{"temperature": 0.4, "response_format": {"type": "json_object"}},
+                  {"response_format": {"type": "json_object"}}, {}]
     r = None
     for extra in extras:
-        r = httpx.post(f"{base_url()}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout or 180)
+        r = httpx.post(f"{address}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout or 180)
         if r.status_code not in (400, 422):
             break
     if r.status_code != 200:

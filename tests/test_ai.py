@@ -75,6 +75,23 @@ for name, host in (("openai", "api.openai.com"), ("xai", "api.x.ai"), ("grok", "
 check("a refused extra setting is dropped and asked again", len(seen) == 2 and "temperature" not in seen[1][1])
 check("the schema is told in the prompt for chat models", '"type": "array"' in seen[1][1]["messages"][0]["content"])
 
+use("custom", "https://integrate.api.nvidia.com/v1")
+bolt = "nvidia/nemotron-3.5-bolt-e4b"
+out, _, _ = ai.call(bolt, "recorded prompt", brain.RECORDED_SCHEMA)
+formats = [body.get("response_format", {}) for _, body, _ in seen]
+structured = formats[0].get("json_schema", {}).get("schema", {})
+item_schema = structured.get("properties", {}).get("items", {}).get("items", {})
+check("NVIDIA Bolt receives a single constrained request for recorded clips",
+      len(formats) == 1 and formats[0].get("type") == "json_schema")
+check("NVIDIA Bolt schema requires a numeric payoff in every clip",
+      "payoff_end" in item_schema.get("required", [])
+      and item_schema.get("properties", {}).get("payoff_end", {}).get("type") == "number"
+      and not item_schema.get("additionalProperties", True) and out == [CLIP])
+seen.clear()
+ai.call(bolt, "generic prompt", brain.SCHEMA)
+check("NVIDIA Bolt keeps the existing format for other AI calls",
+      seen[0][1].get("response_format", {}).get("type") == "json_object")
+
 use("anthropic")
 out, sent, wrote = ai.call("model-a", "hello", brain.SCHEMA)
 check("anthropic: answer found inside a sentence, tokens read", out == [CLIP] and (sent, wrote) == (70, 10), str((out, sent, wrote)))
