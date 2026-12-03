@@ -195,7 +195,7 @@ def _facecam(job) -> list | None:
     return job["facecam"]
 
 
-def run(job, *, update, checkpoint, log, clip_ready, creator_game=""):
+def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_selection=None):
     """Run a prepared recorded job in its owner's context.
 
     The caller supplies the existing job state with normalized options, source
@@ -379,6 +379,10 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game=""):
         update(job, stage="Finding the best moments" + where, word_count=len(words))
         left = int(o["max_clips"]) - len(job["clips"])
         if left <= 0 or len(bw) < 8:
+            if report_selection:
+                report_selection(block=bi + 1, prompt_version=brain.RECORDED_PROMPT_VERSION, word_count=len(bw),
+                                 method="none", accepted=0, queued=0,
+                                 skipped_reason="clip_limit" if left <= 0 else "too_few_words")
             job["done_blocks"] = bi + 1
             checkpoint(job)
             continue
@@ -405,6 +409,10 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game=""):
                 else:
                     keep.append(c)
             found = keep
+        if report_selection:
+            diagnostics = ai["diagnostics"]
+            report_selection(block=bi + 1, model=ai["model"], static_rejected=diagnostics["accepted"] - len(found),
+                             queued=len(found), **diagnostics)
         for c in found:
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],

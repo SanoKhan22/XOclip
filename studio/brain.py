@@ -4,6 +4,7 @@ import json
 import math
 import re
 import time
+from collections import Counter
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from . import ai, config, games, usage, roman
 from .clip_schema import SCHEMA
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
+RECORDED_PROMPT_VERSION = "recorded-v1"
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)
@@ -181,7 +183,8 @@ def ask_ai(prompt, schema=None, purpose="AI call", timeout=None):
                     continue
                 break
     ai.note_problem(last)
-    raise RuntimeError(f"The AI did not answer: {ai.explain(last) or last}")
+    error_type = ai.InvalidAIResponse if isinstance(last, ai.InvalidAIResponse) else RuntimeError
+    raise error_type(f"The AI did not answer: {ai.explain(last) or last}")
 
 
 def sentence_ends(words) -> list:
@@ -249,8 +252,14 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     """Select new recorded clips. Existing clip times are relative to the same block."""
     z = loud_zscore(db)
     lines = make_lines(words, z)
-    if not lines:
-        return [], {"model": None, "note": "No speech found."}
+    rejected = Counter()
+    diagnostics = {"prompt_version": RECORDED_PROMPT_VERSION, "word_count": len(words), "method": "none",
+                   "windows_attempted": 0, "windows_succeeded": 0, "windows_empty": 0,
+                   "windows_malformed": 0, "windows_failed": 0, "windows_skipped": 0,
+                   "ai_proposed": 0, "ai_not_evaluated": 0, "fallback_evaluated": 0,
+                   "accepted": 0, "rejected": rejected}
+    if not lines or duration <= 0:
+        return [], {"model": None, "tokens": 0, "note": "No speech found.", "diagnostics": diagnostics}
     found, used_model, tokens = [], None, 0
     t = 0.0
     windows = []
@@ -262,39 +271,73 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     for a, b in windows:
         chunk = [l for l in lines if a <= l["s"] < b]
         if len(chunk) < 3:
+            diagnostics["windows_skipped"] += 1
             continue
+        diagnostics["windows_attempted"] += 1
         prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=per_window)
                   + extra
                   + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(chunk)))
         try:
             out, used_model, spent = ask_ai(prompt, purpose="Video: finding clips")
             tokens += spent
-            found += [c for c in out if isinstance(c, dict) and a - 5 <= float(c.get("start", -1)) < b]
-        except Exception as e:  # noqa: BLE001
-            log(f"AI window {a:.0f}-{b:.0f}s failed: {e}")
+        except ai.InvalidAIResponse:
+            diagnostics["windows_malformed"] += 1
+            log(f"AI window {a:.0f}-{b:.0f}s returned invalid JSON.")
+            continue
+        except Exception as error:  # noqa: BLE001
+            diagnostics["windows_failed"] += 1
+            log(f"AI window {a:.0f}-{b:.0f}s failed ({type(error).__name__}).")
+            continue
+        if not isinstance(out, list):
+            diagnostics["windows_malformed"] += 1
+            continue
+        diagnostics["windows_succeeded"] += 1
+        diagnostics["windows_empty"] += int(not out)
+        diagnostics["ai_proposed"] += len(out)
+        for candidate in out:
+            if not isinstance(candidate, dict):
+                rejected["invalid_candidate"] += 1
+                continue
+            start = _num(candidate.get("start"), math.nan)
+            end = _num(candidate.get("end"), math.nan)
+            if not (math.isfinite(start) and math.isfinite(end)):
+                rejected["invalid_timestamp"] += 1
+            elif not a - 5 <= start < b:
+                rejected["outside_window"] += 1
+            else:
+                found.append(candidate)
     note = ""
     if used_model:
+        diagnostics["method"] = "ai"
         ranked = sorted(found, key=lambda c: -_num(c.get("score")))
     else:
+        diagnostics["method"] = "loudness"
         ranked = _loud_candidates(z, words, max_len, duration)
         note = "The AI was unavailable, so clips were picked by loudness only."
     # Snapped times are in hundredths of a second. Use integers so exactly 35% is allowed.
     accepted = [(round(c["start"] * 100), round(c["end"] * 100)) for c in existing]
     clips = []
-    for c in ranked:
+    for index, c in enumerate(ranked, 1):
+        if not used_model:
+            diagnostics["fallback_evaluated"] += 1
         s, e = _snap(c, lines, words, min_len, max_len, duration)
         start, end = round(s * 100), round(e * 100)
         if end <= start or e - s < min(min_len, duration) - 1:
+            rejected["bounds_or_duration"] += 1
             continue
         if any(100 * (min(end, b) - max(start, a)) > 35 * min(end - start, b - a)
                for a, b in accepted if b > a):
+            rejected["overlap"] += 1
             continue
         accepted.append((start, end))
         clips.append(_tidy(c, s, e, game))
         if len(clips) >= max_clips:
+            if used_model:
+                diagnostics["ai_not_evaluated"] = len(found) - index
             break
     clips.sort(key=lambda c: c["start"])
-    return clips, {"model": used_model, "tokens": tokens, "note": note}
+    diagnostics["accepted"] = len(clips)
+    return clips, {"model": used_model, "tokens": tokens, "note": note, "diagnostics": diagnostics}
 
 
 def find_live_clips(words, z, now, chat=None, title="", uploader="", min_len=15, max_len=60, existing=(), game=None):

@@ -120,11 +120,14 @@ def main():
             assert f"/{prepared['attempt_id']}/" in key
             return '"artifact-etag"', path.stat().st_size
 
-    def fake_engine(state, *, update, checkpoint, log, clip_ready):
+    def fake_engine(state, *, update, checkpoint, log, clip_ready, report_selection=None):
         from studio import ctx, usage
         assert ctx.uid() == str(prepared["workspace_id"])
         assert Path(state["source"]["path"]).stat().st_size == 100
         usage.record(100, 30, "Video: finding clips")
+        if report_selection:
+            report_selection(block=1, model="fixture-model", accepted=1, queued=1, ai_proposed=2,
+                             rejected={"overlap": 1})
         state["ai"] = {"model": "fixture-model", "tokens": 130, "note": ""}
         update(state, status="running", stage="Writing the transcript", progress=0.4, done_blocks=1)
         path = Path(state["dir"]) / "clips" / "sample.mp4"
@@ -149,14 +152,22 @@ def main():
                            check=True, timeout=30)
         observed.append(path)
 
-    with patch("saas.workers.runner.emit", wraps=emit) as events:
+    from studio import recorded
+
+    with (patch("saas.workers.runner.emit", wraps=emit) as events,
+          patch.object(recorded, "run", wraps=recorded.run if source_file else fake_engine)):
         outcome = run_attempt(database_url, StoreFixture(), prepared["id"], prepared["attempt_id"],
-                              engine=None if source_file else fake_engine, rendered=verify_rendered)
+                              rendered=verify_rendered)
     if not source_file:
         ai_events = {call.args[0]: call.kwargs for call in events.call_args_list if call.args[0].startswith("ai.")}
         reported = ai_events["ai.call_completed"]
         assert reported["job_id"] == prepared["id"] and reported["attempt_id"] == prepared["attempt_id"]
         assert (reported["tokens_in"], reported["tokens_out"]) == (100, 30)
+        block = ai_events["ai.selection_block"]
+        assert block["job_id"] == prepared["id"] and block["attempt_id"] == prepared["attempt_id"]
+        assert block["ai_proposed"] == 2 and block["rejected"] == {"overlap": 1}
+        event_names = [call.args[0] for call in events.call_args_list]
+        assert event_names.index("ai.selection_block") < event_names.index("delivery.published")
         selection = ai_events["ai.selection_finished"]
         assert selection["model"] == "fixture-model" and selection["selection_tokens"] == 130
         assert selection["loudness_only"] is False

@@ -11,7 +11,7 @@ steps, verification, debugging, and agent handoffs.
 
 Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to trace what to reuse and which hosted acceptance checks are still open.
 
-- [ ] **Active checkpoint — recorded AI scoring.** Follow the [ordered scoring plan](AI-VIRALITY-SCORING.md) before resuming the regular pilot backlog below. Start by capturing the selector baseline and testing zero-clip outcomes with offline fixtures.
+- [ ] **Active checkpoint — recorded AI scoring.** Follow the [ordered scoring plan](AI-VIRALITY-SCORING.md) before resuming the regular pilot backlog below. The selector baseline and diagnostics passed offline. Next, define authenticated creator-choice tracking.
 
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
@@ -21,6 +21,11 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
+
+## Recorded scoring verification
+
+- 2026-12-03 — Baseline and diagnostics verified in offline Python 3.11 Docker. Ran `python tests/test_clip_overlap.py` (7 tests), `python tests/test_clip_selection_diagnostics.py` (6 tests), `python tests/test_recorded_engine.py`, and `python tests/run.py` before and after the slice. The first baseline run could not see the host's linked Git metadata from Docker, so both full suites were verified from isolated snapshots with the actual base commit in `.git/HEAD`. On disposable PostgreSQL 17, `python tests/test_hosted_worker.py` verified that a per-block selection event correlates with the job and attempt before publication, and that recovery still publishes and charges once. The existing hosted artifact suite also passed with the CI database grants. The historical Bolt zero-clip jobs predate the new counters, so their exact cause is still open. [Scoring checklist](AI-VIRALITY-SCORING.md)
+- 2026-12-03 — Tested a [734-word scripted story](../tests/fixtures/clip-selection-story.md) at a nominal 300 seconds with the recorded selector, six-clip cap, and 15–60 second allowed range. One text-only Bolt probe took 5,306 ms, reported 2,092 input and 429 output tokens, and accepted all 3 proposals. The power-outage cut (134.85–159.47 s, score 90) works as a short story but leaves out the dragon-bakery detail. The toaster cut (89.85–106.86 s, 85) omits the cookbook reveal. The station photograph cut (179.85–202.63 s, 80) omits the visitor's decision to return. The Super probe timed out after 30,316 ms and yielded no AI-selected clips. Timing and scores are single-run observations. These probes used temporary CPU functions with the existing provider secret. No media job, transcription, render, or R2 transfer ran. [Bolt probe](https://modal.com/apps/sanokhan22/main/ap-sWskkjWFkLDOgegHjl5gV6) · [Super probe](https://modal.com/apps/sanokhan22/main/ap-lAKjzwYZ4Eb6sfSxp6mwH1)
 
 ## Cloud cutover verification
 

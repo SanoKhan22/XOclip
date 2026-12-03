@@ -1,6 +1,7 @@
 """Stage a ready upload and run the shared recorded engine under a lease."""
 
 import logging
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
@@ -96,9 +97,13 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
             def report_ai_call(tokens_in, tokens_out, purpose):
                 event("ai.call_completed", tokens_in=tokens_in, tokens_out=tokens_out, purpose=purpose)
 
+            def report_selection(**fields):
+                event("ai.selection_block", **fields)
+
+            run_engine = engine or partial(recorded.run, report_selection=report_selection)
             with ai.use_selected_model(claim.recorded_ai_model), usage.report_to(report_ai_call):
-                (engine or recorded.run)(state, update=update, checkpoint=checkpoint,
-                                         log=lambda _message: None, clip_ready=lambda job, _clip: checkpoint(job))
+                run_engine(state, update=update, checkpoint=checkpoint, log=lambda _message: None,
+                           clip_ready=lambda job, _clip: checkpoint(job))
             if selection := state.get("ai"):
                 event("ai.selection_finished", model=selection.get("model") or None,
                       selection_tokens=selection["tokens"], loudness_only=bool(selection.get("note")))

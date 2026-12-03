@@ -23,14 +23,14 @@ def run(directory):
     job = {
         "dir": str(work),
         "source": {"type": "file", "path": str(source), "name": "Recorded test"},
-        "options": dict(recorded.DEFAULTS, max_clips=1, captions=False),
+        "options": dict(recorded.DEFAULTS, max_clips=1, captions=False, min_len=8),
         "title": "Recorded test",
         "uploader": "",
         "creator": None,
     }
-    words = [{"w": "hello", "s": float(i), "e": i + 0.5} for i in range(12)]
+    words = [{"w": "hello", "s": float(i), "e": i + 0.2} for i in range(12)]
     candidate = {"start": 0, "end": 12, "title": "Clip", "description": "", "hashtags": [], "hook": "", "score": 90}
-    stages, ready, messages = [], [], []
+    stages, ready, messages, selections = [], [], [], []
 
     def checkpoint(state):
         stages.append(state["stage"])
@@ -44,6 +44,7 @@ def run(directory):
         ready.append((ctx.uid(), clip["id"], clip["status"]))
 
     def render_clip(source_path, output, name, clip, words, width, height):
+        assert selections and selections[0]["queued"] == 1
         assert source_path == source and (width, height) == (640, 360)
         assert not words and clip["captions"] is False
         (output / f"{name}.mp4").write_bytes(b"test clip")
@@ -56,9 +57,10 @@ def run(directory):
           patch.object(recorded.media, "load_audio", return_value=np.zeros(16 * 16000, dtype=np.float32)),
           patch.object(recorded.transcribe, "model_ready", return_value=True),
           patch.object(recorded.transcribe, "transcribe", return_value=words),
-          patch.object(recorded.brain, "find_clips", return_value=([candidate], {"model": "test"})),
+          patch.object(recorded.brain, "ask_ai", return_value=([candidate], "test", 8)),
           patch.object(recorded.render, "render_clip", side_effect=render_clip)):
-        recorded.run(job, update=update, checkpoint=checkpoint, log=messages.append, clip_ready=clip_ready)
+        recorded.run(job, update=update, checkpoint=checkpoint, log=messages.append, clip_ready=clip_ready,
+                     report_selection=lambda **fields: selections.append(fields))
 
     assert "studio.jobs" not in sys.modules
     assert not (work / "job.json").exists()
@@ -67,6 +69,10 @@ def run(directory):
     assert json.loads((work / "words.json").read_text()) == words
     assert (work / "clips" / "clip01.mp4").is_file()
     assert ready == [("test-workspace", "clip01", "done")]
+    assert len(selections) == 1
+    assert {key: selections[0][key] for key in ("block", "model", "ai_proposed", "accepted", "queued")} == {
+        "block": 1, "model": "test", "ai_proposed": 1, "accepted": 1, "queued": 1,
+    }
     assert any(message.startswith("Clip ready") for message in messages)
     print("PASS a recorded job writes its results and reports progress without the local job store")
 

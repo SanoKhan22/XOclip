@@ -17,18 +17,18 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 
 ## 1. Capture the current behavior
 
-- [ ] Trace `studio.brain.find_clips` through the worker's `ai.selection_finished` event and final delivery. Record the distinction between candidates accepted for rendering and clips delivered.
-- [ ] Record the operator-selected model, duration settings, and safe event counts from the previous Bolt job references in the progress log. Keep the historical zero-clip cause unresolved unless the available evidence identifies it.
-- [ ] Run `python tests/test_clip_overlap.py` and `python tests/run.py` before editing Studio. Save candidate ordering, selected timestamps, and fallback outputs from deterministic fixtures for parity checks.
+- [x] Trace `studio.brain.find_clips` through the worker's `ai.selection_finished` event and final delivery. Record the distinction between candidates accepted for rendering and clips delivered.
+- [x] Record the operator-selected model, duration settings, and safe event counts from the previous Bolt job references in the progress log. Keep the historical zero-clip cause unresolved unless the available evidence identifies it.
+- [x] Run `python tests/test_clip_overlap.py` and `python tests/run.py` before editing Studio. Save candidate ordering, selected timestamps, and fallback outputs from deterministic fixtures for parity checks.
 
 ## 2. Make zero-clip results explainable
 
 **Files** — [studio/brain.py](../studio/brain.py), [studio/recorded.py](../studio/recorded.py), [saas/workers/runner.py](../saas/workers/runner.py), and [tests/test_hosted_worker.py](../tests/test_hosted_worker.py). Reuse the existing worker event and register the selector regression fixture with the Studio suite.
 
-- [ ] Add failing fixtures for no speech, too few lines to call AI, a valid empty reply, a malformed reply, provider failure with loudness fallback, and a valid candidate. Include candidates rejected for invalid timestamp or window, bounds or duration, overlap, and the clip limit.
-- [ ] Return aggregate diagnostics alongside the selector's existing model, token count, and note. Capture a prompt version, the effective model or fallback method, attempted and successful windows, AI and fallback candidates separately, accepted count, and rejection counts with stable reason codes. Count remaining candidates after the clip limit separately from rejected candidates. Keep successful empty replies distinct from malformed replies and provider failures.
-- [ ] Add the summary to `ai.selection_finished` with its existing job and attempt context. Record final delivery independently so a render or publish failure can be traced after selection succeeds. Cover multiple selection windows or blocks and avoid double-counting a retried attempt in job-level reporting.
-- [ ] Rerun the overlap and Studio suites and worker fixtures. Assert identical selected timestamps, scores, order, and fallback for baseline cases. Assert that an operator can trace a zero-clip fixture to its first failing stage using counts and event IDs alone.
+- [x] Add failing fixtures for no speech, too few lines to call AI, a valid empty reply, a malformed reply, provider failure with loudness fallback, and a valid candidate. Include candidates rejected for invalid timestamp or window, bounds or duration, overlap, and the clip limit.
+- [x] Return aggregate diagnostics alongside the selector's existing model, token count, and note. Capture a prompt version, the effective model or fallback method, attempted and successful windows, AI and fallback candidates separately, accepted count, and rejection counts with stable reason codes. Count remaining candidates after the clip limit separately from rejected candidates. Keep successful empty replies distinct from malformed replies and provider failures.
+- [x] Emit a count-only `ai.selection_block` before queuing renders, with job, attempt, and block identifiers. Keep the existing final `ai.selection_finished` event and separate delivery event. Review counts within one attempt when comparing with delivery, and use job, attempt, and block together when reading retries.
+- [x] Rerun the overlap and Studio suites and worker fixtures. Assert identical selected timestamps, scores, order, and fallback for baseline cases. Assert that an operator can trace a zero-clip fixture to its first failing stage using counts and event IDs alone.
 
 ## 3. Measure what pilot creators actually choose
 
@@ -41,6 +41,8 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 - [ ] Produce a pilot summary with the number of eligible projects and shown clips, unique download requests by original rank and displayed position, and examples where lower-ranked clips were picked. Treat small samples as qualitative evidence and compare clips within the same project and model where possible.
 
 ## 4. Improve the explanation and test additional cues
+
+Use the [five-minute story](../tests/fixtures/clip-selection-story.md) and [text-only selector harness](../scripts/check_clip_selection_story.py) as the first repeatable comparison. Run `python scripts/check_clip_selection_story.py MODEL_ID` in a Studio Python environment with the provider configured. The harness limits the test to one selection call and uses estimated word times, with no audio, transcription, or renders. Grade the words **inside the final bounds** as well as the score and reason. The first run exposed two highly rated cuts whose reasons described payoffs beyond the cut. Replay the case offline with fixed candidates to distinguish model-chosen end times from timestamp snapping, then use an audio fixture before changing boundary rules.
 
 - [ ] Review fixture clips with a versioned rubric for **Opening** (what happens in the first few seconds), **Standalone Flow** (whether strangers can follow it), and **Payoff** (what makes the clip worth finishing). Keep the existing on-video headline as a separate field.
 - [ ] Keep the existing one-line `reason` field. Try a prompt revision that grounds the reason in the clip and identifies a concrete strength or weakness. Verify the existing project view handles new, older, missing, and fallback reasons in grid, list, and dialog. Preserve the baseline ranking algorithm while comparing the revised prompt.

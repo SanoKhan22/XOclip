@@ -196,6 +196,10 @@ class AIError(RuntimeError):
     pass
 
 
+class InvalidAIResponse(AIError):
+    """The provider answered with text that could not be parsed as JSON."""
+
+
 problem = {"text": "", "at": 0.0}       # why the AI last failed, for the dashboard; cleared when it answers again
 
 
@@ -294,11 +298,11 @@ def _parse(text):
         if out is None:
             m = re.search(r"[\[{].*[\]}]", text, re.S)
             if not m:
-                raise AIError("The AI did not answer with JSON.")
+                raise InvalidAIResponse("The AI did not answer with JSON.")
             try:
                 out = json.loads(m.group(0))
             except ValueError:
-                raise AIError("The AI did not answer with JSON.")
+                raise InvalidAIResponse("The AI did not answer with JSON.")
     if isinstance(out, dict) and "items" in out:
         out = out["items"]
     return out

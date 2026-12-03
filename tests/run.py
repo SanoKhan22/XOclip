@@ -59,6 +59,7 @@ def main() -> int:
                 ("placing captions clear of source subtitles", ["tests/test_source_caption_bands.py"]),
                 ("recorded engine entry point", ["tests/test_recorded_engine.py"]),
                 ("recorded clip overlap", ["tests/test_clip_overlap.py"]),
+                ("recorded clip selection diagnostics", ["tests/test_clip_selection_diagnostics.py"]),
                 ("reusing the words of a video", ["tests/test_transcript_cache.py"]),
                 ("connecting YouTube, Instagram, Facebook and TikTok", ["tests/test_connect.py"]),
                 ("the new-version notice", ["tests/test_updates.py"]),
