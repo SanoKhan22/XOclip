@@ -390,7 +390,11 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_sel
         s0 = int((a - lo) / 16000)
         # A render may have checkpointed a clip just before this block was interrupted.
         existing = [{"start": c["start"] - shift, "end": c["end"] - shift} for c in job["clips"]]
-        found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
+        selection_duration = (b - a) / 16000
+        if src["type"] == "file":
+            # Decoded audio can include padding past the source duration used by the renderer.
+            selection_duration = min(selection_duration, job["duration"] - shift)
+        found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], selection_duration, job["title"],
                                      job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
                                      game=game, existing=existing)
         tokens += ai.get("tokens", 0)

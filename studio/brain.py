@@ -12,7 +12,7 @@ from . import ai, config, games, usage, roman
 from .clip_schema import RECORDED_SCHEMA, SCHEMA
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
-RECORDED_PROMPT_VERSION = "recorded-v2"
+RECORDED_PROMPT_VERSION = "recorded-v3"
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)
@@ -111,10 +111,10 @@ def _num(v, default=0.0):
 def _fmt(lines, *, include_end=False):
     formatted = []
     for line in lines:
-        end = f" [end={line['e']:.2f}]" if include_end else ""
+        timing = f"[{line['s']:.2f}] [end={line['e']:.2f}]" if include_end else f"[{line['s']:.1f}]"
         loud = "(LOUD) " if line["loud"] else ""
         chat = "(CHAT) " if line.get("chat") else ""
-        formatted.append(f"[{line['s']:.1f}]{end} {loud}{chat}{_safe(line['text'], 2000)}")
+        formatted.append(f"{timing} {loud}{chat}{_safe(line['text'], 2000)}")
     return "\n".join(formatted)
 
 
@@ -282,7 +282,14 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
                *, existing=()):
     """Select new recorded clips. Existing clip times are relative to the same block."""
     z = loud_zscore(db)
-    lines = make_lines(words, z)
+    # Use the same centisecond timeline for model prompts and final recorded cuts.
+    # Rounding the source end upward can promise a timestamp beyond the audio.
+    ai_duration = round(duration, 2)
+    if ai_duration > duration:
+        ai_duration = round(ai_duration - 0.01, 2)
+    ai_words = [w if w["e"] <= ai_duration else {**w, "e": ai_duration}
+                for w in words if w["s"] < ai_duration]
+    lines = make_lines(ai_words, z)
     rejected = Counter()
     diagnostics = {"prompt_version": RECORDED_PROMPT_VERSION, "word_count": len(words), "method": "none",
                    "windows_attempted": 0, "windows_succeeded": 0, "windows_empty": 0,
@@ -294,13 +301,14 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     found, used_model, tokens = [], None, 0
     t = 0.0
     windows = []
-    while t < duration:
-        windows.append((t, min(duration, t + WINDOW_SEC)))
+    while t < ai_duration:
+        windows.append((t, min(ai_duration, t + WINDOW_SEC)))
         t += WINDOW_SEC - OVERLAP_SEC
     per_window = max(2, min(8, int(np.ceil(max_clips * 1.5 / len(windows))) + 1))
     extra = _game_rules(game)
     for a, b in windows:
-        chunk = [l for l in lines if a <= l["s"] < b]
+        # A line crossing a window edge can be offered whole in the next overlapping window.
+        chunk = [line for line in lines if a <= line["s"] < b and line["e"] <= b]
         if len(chunk) < 3:
             diagnostics["windows_skipped"] += 1
             continue
@@ -337,17 +345,26 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             elif not a - 5 <= start < b:
                 rejected["outside_window"] += 1
             else:
-                payoff = _num(candidate.get("payoff_end"), math.nan)
-                if start < payoff <= b:
-                    found.append({**candidate, "payoff_end": payoff})
+                value = candidate.get("payoff_end")
+                payoff = _num(value, math.nan)
+                if value is None:
+                    rejected["payoff_missing"] += 1
+                elif isinstance(value, bool) or not math.isfinite(payoff):
+                    rejected["payoff_invalid_number"] += 1
+                elif payoff <= start:
+                    rejected["payoff_before_start"] += 1
+                elif payoff > b:
+                    rejected["payoff_after_window"] += 1
                 else:
-                    rejected["invalid_payoff"] += 1
+                    found.append({**candidate, "payoff_end": payoff})
     note = ""
     if used_model:
         diagnostics["method"] = "ai"
         ranked = sorted(found, key=lambda c: -_num(c.get("score")))
+        words, duration = ai_words, ai_duration
     else:
         diagnostics["method"] = "loudness"
+        lines = make_lines(words, z)
         ranked = _loud_candidates(z, words, max_len, duration)
         note = "The AI was unavailable, so clips were picked by loudness only."
     # Snapped times are in hundredths of a second. Use integers so exactly 35% is allowed.

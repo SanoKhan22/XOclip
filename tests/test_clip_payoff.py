@@ -35,13 +35,59 @@ class ClipPayoffTests(unittest.TestCase):
         self.assertEqual(clips, [])
         self.assertEqual(diagnostics["rejected"], {"payoff_outside_clip": 1})
 
-    def test_missing_and_invalid_payoff_are_rejected(self):
-        for candidate in ({"start": 90, "end": 106, "score": 85},
-                          dict(TOASTER, payoff_end=89), dict(TOASTER, payoff_end=301)):
+    def test_invalid_payoffs_are_counted_by_reason(self):
+        cases = [
+            ({"start": 90, "end": 106, "score": 85}, "payoff_missing"),
+            (dict(TOASTER, payoff_end="unknown"), "payoff_invalid_number"),
+            (dict(TOASTER, payoff_end=True), "payoff_invalid_number"),
+            (dict(TOASTER, payoff_end=89), "payoff_before_start"),
+            (dict(TOASTER, payoff_end=301), "payoff_after_window"),
+        ]
+        for candidate, reason in cases:
             with self.subTest(candidate=candidate):
                 clips, diagnostics, _ = self.select(candidate)
                 self.assertEqual(clips, [])
-                self.assertEqual(diagnostics["rejected"], {"invalid_payoff": 1})
+                self.assertEqual(diagnostics["rejected"], {reason: 1})
+
+    def test_model_can_copy_a_payoff_from_the_last_transcript_line(self):
+        # The local transcript for the 41.935 s smoke audio ended at 41.96 s.
+        words = [
+            {"w": "The library owed him a repair fee.", "s": 22, "e": 23},
+            {"w": "The child borrowed the cookbook.", "s": 26.2, "e": 29.4},
+            {"w": "I asked what he wanted to make.", "s": 29.6, "e": 31.88},
+            {"w": "He already knew how to make toast.", "s": 36.1, "e": 38.84},
+            {"w": "He liked the way the book popped out.", "s": 39, "e": 41.96},
+        ]
+        prompts = []
+
+        def echo_payoff(prompt, **kwargs):
+            prompts.append(prompt)
+            line = next(line for line in prompt.splitlines() if "the book popped out." in line)
+            end = float(line.split("[end=")[1].split("]")[0])
+            return [{"start": 26.2, "end": end, "payoff_end": end, "score": 82}], "fixture-model", 12
+
+        with patch.object(brain, "ask_ai", side_effect=echo_payoff):
+            clips, info = brain.find_clips(words, [], 41.935, min_len=15, max_len=30)
+        self.assertIn("[end=41.93]", prompts[0])
+        self.assertEqual(info["diagnostics"]["rejected"], {})
+        self.assertEqual(clips[0]["end"], 41.93)
+        self.assertEqual(words[-1]["e"], 41.96)
+
+    def test_overlapping_windows_only_offer_complete_in_range_lines(self):
+        words = [
+            {"w": "first", "s": 1, "e": 1.5},
+            {"w": "second", "s": 5, "e": 5.5},
+            {"w": "third", "s": 10, "e": 10.5},
+            {"w": "crossing", "s": 23, "e": 24.5},
+            {"w": "next", "s": 26, "e": 26.5},
+            {"w": "last", "s": 32, "e": 32.5},
+        ]
+        with (patch.multiple(brain, WINDOW_SEC=24, OVERLAP_SEC=8),
+              patch.object(brain, "ask_ai", return_value=([], "fixture-model", 5)) as gateway):
+            brain.find_clips(words, [], 40)
+        first, second = [call.args[0] for call in gateway.call_args_list]
+        self.assertNotIn("crossing", first)
+        self.assertIn("[end=24.50] crossing", second)
 
     def test_payoff_extension_is_checked_against_existing_clips(self):
         clips, diagnostics, _ = self.select(TOASTER, existing=[{"start": 106, "end": 116}])

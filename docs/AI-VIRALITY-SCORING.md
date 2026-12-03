@@ -36,6 +36,8 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 - [x] Give recorded candidates a `payoff_end` timestamp grounded in the supplied transcript lines. Add an example of the exact JSON fields. Reject candidates with a missing or invalid payoff, or when a clean end after the declared payoff exceeds the maximum duration. Apply overlap checks to the final bounds.
 - [x] Rerun Bolt once with the final prompt on the same story and replay those proposals offline against the final selector. Verify the toaster cut includes the cookbook reveal. Review the other clips for standalone setup and payoff before judging the model ready for VODs.
 - [x] Verify that the fixed-duration settings retain the existing minimum tolerance, that padding fits inside the maximum, and that recorded fallback and Live retain their original boundary rules.
+- [x] Replay the synthetic MP4 with local transcription and the same selector inputs. Verify that every offered transcript line can end within its selection window and that a model echo of the final offered timestamp can produce a clip including the payoff.
+- [x] Verify separate counters for missing, nonnumeric, before-start and after-window payoffs. Keep raw proposals and transcripts out of live logs.
 
 ## 3. Measure what pilot creators actually choose
 
@@ -70,6 +72,6 @@ Use the [five-minute story](../tests/fixtures/clip-selection-story.md) and [text
 
 - [ ] Review the remaining Modal and provider budget under the [capacity runbook](CAPACITY.md#verification-sequence). Use one short, known clip-worthy MP4 through the existing 8769 workflow. Keep extra model comparisons offline or record the cost and reason before running them.
 - [x] Verify an explicit hosted download produces one authorized event with the displayed position. The signed-in existing-clip check passed, including zero download events when loading the preview and signed links.
-- [ ] Verify that a new scored MP4 publishes a clip with its AI score, reason, and rank. The first signed-in 42-second attempt reached pinned Bolt with `recorded-v2`, but its only proposal was rejected as `invalid_payoff`. Check the missing, invalid and out-of-interval cases offline before running another budgeted upload. [Attempt evidence](PROGRESS.md#recorded-scoring-verification)
+- [ ] Verify that a new scored MP4 publishes a clip with its AI score, reason, and rank. The first signed-in 42-second attempt reached pinned Bolt with `recorded-v2`, but its only proposal was rejected as `invalid_payoff`. The offline replay found and corrected an advertised transcript timestamp outside the audio range. Review and release v3 before the next budgeted upload. [Attempt evidence](PROGRESS.md#recorded-scoring-verification)
 - [ ] Record fixture and hosted results, pilot evidence available so far, rollback instructions, and any deferred experiments in [PROGRESS.md](PROGRESS.md). Keep a failed or blocked required check open with its next action.
 - [ ] Mark the [scoring checkpoint](EXECUTION.md#recorded-ai-scoring-checkpoint) and its progress item complete once the required checks pass. Resume the next unchecked item in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). Continue observing creator choices through normal pilot use.
