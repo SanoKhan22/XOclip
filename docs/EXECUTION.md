@@ -311,7 +311,8 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [ ] Review NVIDIA model discovery on 8769 with a signed-in operator before adding candidate testing and saving.
 - [ ] Reuse Studio’s provider adapters and model discovery behind the operator-only API. List provisioned connections and offer a searchable catalog and exact model ID entry. Resolve credentials and endpoints server-side from the provisioned connection. Configure the next provider only when needed.
 - [x] Add an operator-only candidate test for models offered by the configured connection. Use a short synthetic transcript and Studio’s structured clip-selection schema. Fixtures verify a usable result, unknown models, invalid responses, provider quota errors and an unchanged active model.
-- [ ] Verify the candidate test against the live provider and review the signed-in flow on 8769 before adding saving.
+- [x] Deploy the candidate test as Modal v18 and serve the matching export on 8769. The configured NVIDIA model returned a sample clip from 0 to 26 seconds with a score of 88 out of 100. Read-back confirmed the default stayed the same. Both browser fixture checks passed on 8769.
+- [ ] Review the signed-in candidate test on 8769 before adding saving.
 - [ ] Save a tested provider and model as the active default in Supabase with an audit record and the previous selection available for rollback. Use the existing pilot secret configuration as the initial default. Attach the selection version to new recorded jobs and use it for retries. Rollback changes the default for new jobs.
 - [ ] Verify on disposable PostgreSQL and fixture providers that an operator can switch from NVIDIA to a second provider without redeploying, one already-queued job keeps its selection, and a new job uses the saved default. Verify a failed or unauthorized switch changes nothing. After the fixture passes, review on 8769 before testing a second real provider.
 
