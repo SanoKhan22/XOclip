@@ -22,6 +22,7 @@ from .library import router as library_router
 from .ops import router as ops_router
 from .remakes import router as remakes_router
 from .settings import Settings
+from .twitch import TwitchMetadata, router as twitch_router
 from .uploads import router as upload_router
 
 
@@ -51,7 +52,7 @@ class ProcessingUsage(BaseModel):
 
 
 def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTransport | None = None,
-               upload_store=None, job_dispatch: Callable[[UUID, UUID], None] | None = None,
+               twitch_transport: httpx.BaseTransport | None = None, upload_store=None, job_dispatch: Callable[[UUID, UUID], None] | None = None,
                remake_dispatch: Callable[[UUID], None] | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings.from_env()
 
@@ -59,8 +60,13 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     async def lifespan(app: FastAPI):
         configure()
         with httpx.Client(base_url=settings.supabase_url, headers={"apikey": settings.supabase_publishable_key},
-                          timeout=5.0, transport=auth_transport, trust_env=False) as client:
+                          timeout=5.0, transport=auth_transport, trust_env=False) as client, httpx.Client(
+                          timeout=5.0, transport=twitch_transport, trust_env=False) as twitch_client:
             app.state.auth_client = client
+            app.state.twitch_metadata = (
+                TwitchMetadata(twitch_client, settings.twitch_client_id, settings.twitch_client_secret)
+                if settings.twitch_client_id and settings.twitch_client_secret else None
+            )
             store = R2Store.from_env() if upload_store is None else upload_store
             app.state.upload_store = store
             try:
@@ -76,6 +82,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.include_router(upload_router)
     app.include_router(jobs_router)
     app.include_router(creators_router)
+    app.include_router(twitch_router)
     app.include_router(library_router)
     app.include_router(ops_router)
     app.include_router(remakes_router)

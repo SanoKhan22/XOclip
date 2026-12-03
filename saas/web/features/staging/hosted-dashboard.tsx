@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { LocalCreatorsProvider } from "@/features/creators/local-creators";
+import { LocalCreatorsProvider, useLocalCreators } from "@/features/creators/local-creators";
+import { TwitchVODPreview } from "@/features/projects/twitch-vod-preview";
 import { LinkComposer } from "@/features/projects/local-library";
 import type { ComposerScope } from "@/features/projects/local-composer-draft";
 import type { LocalJob } from "@/features/projects/local-project";
@@ -37,6 +38,8 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
   lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
 }) {
+  const { creators } = useLocalCreators();
+  const linked = creators?.find(creator => creator.id === lockedCreator)?.twitchChannel;
   if (!data.user) return null;
   if (!data.library) return data.libraryError ? (
     <div role="alert">{data.libraryError} <Button onClick={data.retry}>Try again</Button></div>
@@ -45,7 +48,10 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
   const usage = data.balance.usage;
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
-    <LinkComposer scope={scope} lockedCreator={lockedCreator} limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
+    <LinkComposer scope={scope} lockedCreator={lockedCreator}
+      hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
+        endpoint={data.endpoint} token={data.token} creatorId={lockedCreator} /> : undefined}
+      limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
       account: data.user,
       async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
         try {

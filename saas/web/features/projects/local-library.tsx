@@ -47,7 +47,7 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, blocked = false }: {
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, blocked = false }: {
   scope: ComposerScope;
   limits: UploadLimits;
   // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
@@ -56,6 +56,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
   hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void, creator: string, options: ClipOptions) => Promise<LocalJob> };
+  hostedLinkPreview?: ReactNode;
   blocked?: boolean;
 }) {
   const [url, setUrl] = useState("");
@@ -256,6 +257,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
 
   return (
     <form className={dragging ? "library-composer library-composer-dragging" : "library-composer"} onSubmit={(event) => void submit(event)}>
+      {hostedLinkPreview}
       {!hostedUpload && <label className="library-link">
         <Link2 size={17} aria-hidden="true" />
         <span className="sr-only">Video link</span>

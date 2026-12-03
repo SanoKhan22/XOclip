@@ -63,7 +63,31 @@ def main():
         assert staging.get("/v1/me/profile").status_code == 401
         print("PASS staging only allows the verified email of an invited Google user")
 
-    with TestClient(create_app(settings, auth_transport=httpx.MockTransport(supabase))) as client:
+    token_requests = 0
+
+    def twitch(request):
+        nonlocal token_requests
+        if request.url.host == "id.twitch.tv":
+            assert request.method == "POST" and request.url.path == "/oauth2/token"
+            token_requests += 1
+            return httpx.Response(200, json={"access_token": f"app-token-{token_requests}", "expires_in": 600})
+        assert request.url.host == "api.twitch.tv" and request.headers["client-id"] == "fixture-id"
+        if request.url.path == "/helix/users":
+            rows = [{"id": "42", "login": "fixture"}] if request.url.params["login"] == "fixture" else []
+            return httpx.Response(200, json={"data": rows})
+        assert request.url.path == "/helix/videos"
+        if request.headers["authorization"] == "Bearer app-token-1":
+            return httpx.Response(401)
+        video = request.url.params["id"]
+        if video == "504":
+            return httpx.Response(504)
+        rows = [] if video == "404" else [{"id": video, "title": "Fixture replay", "user_id": "99" if video == "99" else "42",
+                                            "duration": "1h2m3s"}]
+        return httpx.Response(200, json={"data": rows})
+
+    twitch_settings = replace(settings, twitch_client_id="fixture-id", twitch_client_secret="fixture-secret")
+    with TestClient(create_app(twitch_settings, auth_transport=httpx.MockTransport(supabase),
+                               twitch_transport=httpx.MockTransport(twitch))) as client:
         assert client.get("/healthz").json() == {"ok": True}
         config = client.get("/staging/config")
         assert config.status_code == 200 and config.headers["Cache-Control"] == "no-store"
@@ -139,6 +163,29 @@ def main():
         assert client.get("/v1/me", headers=bearer("second")).json()["workspaces"] == [member]
         assert client.get(item, headers=bearer("second")).status_code == 200
         assert client.patch(item, headers=bearer("second"), json={"name": "Member edit"}).status_code == 403
+        channel = item + "/twitch-channel"
+        preview = item + "/twitch-vod/preview"
+        link = {"url": "https://www.twitch.tv/videos/12?t=10s"}
+        assert client.post(preview, json=link).status_code == 401
+        assert client.post(preview, headers=owner, json=link).status_code == 409
+        assert client.put(channel, headers=bearer("second"), json={"channel": "fixture"}).status_code == 403
+        assert client.put(channel, headers=owner, json={"channel": "https://twitch.tv.evil.test/fixture"}).status_code == 422
+        assert client.put(channel, headers=owner, json={"channel": "missing"}).status_code == 404
+        linked = client.put(channel, headers=owner, json={"channel": "https://www.twitch.tv/Fixture"})
+        assert linked.status_code == 200 and linked.json()["twitch_channel"] == {"id": "42", "login": "fixture"}
+        assert client.get(item, headers=owner).json()["twitch_channel"] == linked.json()["twitch_channel"]
+        assert token_requests == 1
+        found = client.post(preview, headers=bearer("second"), json=link)
+        assert found.status_code == 200 and found.headers["cache-control"] == "no-store"
+        assert found.json() == {"video_id": "12", "title": "Fixture replay",
+                                "broadcaster_login": "fixture", "duration_seconds": 3723}
+        for video, status_code in (("99", 422), ("404", 404), ("504", 503)):
+            assert client.post(preview, headers=owner, json={"url": f"https://twitch.tv/videos/{video}"}).status_code == status_code
+        assert token_requests == 2
+        assert client.post(preview, headers=owner, json={"url": "https://127.0.0.1/videos/12"}).status_code == 422
+        assert client.delete(channel, headers=bearer("second")).status_code == 403
+        assert client.delete(channel, headers=owner).json()["twitch_channel"] is None
+        print("PASS Twitch channel ownership, VOD preview, token refresh and provider errors")
         print("PASS creator profiles persist defaults, validate updates and enforce workspace roles")
         print("PASS workspace lookup and listing depend on membership and hide foreign workspaces")
 

@@ -11,6 +11,7 @@ import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
 import { dashboardJob } from "@/features/staging/hosted-library";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
+import { TwitchChannelSetup } from "./twitch-channel";
 import { CreatorLive } from "./local-creator-live";
 import { CreatorActivity, CreatorSetup } from "./local-creator-setup";
 import { CreatorAvatar, creatorStatus, useLocalCreators } from "./local-creators";
@@ -172,11 +173,14 @@ export function LocalCreatorWorkspace() {
           creator={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel}
           retry={() => { setVideos(undefined); setLimits(undefined); setAttempt(attempt + 1); }} />
       ) : section === "setup" ? (
-        <CreatorSetup creator={creator} styles={hosted ? { bounce: "Bounce", hype: "Hype", clean: "Clean" } : limits?.styles ?? {}}
-          layouts={hosted ? { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" } : limits?.layouts ?? {}}
-          saveCloud={saveDefaults ? defaults => saveDefaults(creator.id, defaults) : undefined}
-          onSaved={() => { reload(); setAttempt(attempt + 1); }}
-          onDeleted={() => { reload(); window.location.assign("/"); }} />
+        <>
+          {hosted && <TwitchChannelSetup key={creator.id} creatorId={creator.id} linked={creator.twitchChannel} />}
+          <CreatorSetup creator={creator} styles={hosted ? { bounce: "Bounce", hype: "Hype", clean: "Clean" } : limits?.styles ?? {}}
+            layouts={hosted ? { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" } : limits?.layouts ?? {}}
+            saveCloud={saveDefaults ? defaults => saveDefaults(creator.id, defaults) : undefined}
+            onSaved={() => { reload(); setAttempt(attempt + 1); }}
+            onDeleted={() => { reload(); window.location.assign("/"); }} />
+        </>
       ) : section === "live" ? (
         <CreatorLive creator={creator} job={liveJob}
           onJob={(next) => { setLiveJob(next); reload(); }} />

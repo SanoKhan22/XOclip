@@ -16,6 +16,8 @@ class Settings:
     max_daily_jobs_per_workspace: int | None = None
     job_quota_exempt_email: str | None = field(default=None, repr=False)
     max_daily_source_seconds: int | None = None
+    twitch_client_id: str = ""
+    twitch_client_secret: str = field(default="", repr=False)
 
     def __post_init__(self):
         url = urlsplit(self.supabase_url)
@@ -52,4 +54,6 @@ class Settings:
             max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
             job_quota_exempt_email=os.environ.get("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL", "").strip().casefold() or None,
             max_daily_source_seconds=int(daily_source) if daily_source is not None else None,
+            twitch_client_id=os.environ.get("XOCLIP_TWITCH_CLIENT_ID", ""),
+            twitch_client_secret=os.environ.get("XOCLIP_TWITCH_CLIENT_SECRET", ""),
         )

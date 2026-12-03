@@ -1,0 +1,135 @@
+"""Public Twitch metadata for workspace-owned creator profiles."""
+
+from threading import Lock
+from time import monotonic
+import re
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field, ValidationError
+
+from saas.data import creators
+from .creators import Creator, authorize, find
+from .dependencies import Database, UserId
+
+router = APIRouter(prefix="/v1/workspaces/{workspace_id}/creators/{creator_id}", tags=["Creator sources"])
+LOGIN = re.compile(r"(?:https://(?:www\.)?twitch\.tv/)?([a-z0-9_]{1,25})/?", re.I | re.ASCII)
+VOD = re.compile(r"https://(?:www\.)?twitch\.tv/videos/([0-9]{1,24})/?(?:\?[^\s#]*)?(?:#[^\s]*)?", re.I | re.ASCII)
+DURATION = re.compile(r"(?:(\d{1,5})h)?(?:(\d{1,2})m)?(?:(\d{1,2})s)?", re.ASCII)
+
+
+class ChannelInput(BaseModel):
+    channel: str = Field(max_length=200)
+
+
+class LinkInput(BaseModel):
+    url: str = Field(max_length=500)
+
+
+class VODPreview(BaseModel):
+    video_id: str
+    title: str
+    broadcaster_login: str
+    duration_seconds: int
+
+
+class TwitchMetadata:
+    def __init__(self, client, client_id, secret):
+        self.client = client
+        self.client_id = client_id
+        self.secret = secret
+        self.lock = Lock()
+        self.token = ""
+        self.refresh_at = 0.0
+
+    def _token(self, rejected=None):
+        with self.lock:
+            if monotonic() >= self.refresh_at or self.token == rejected:
+                response = self.client.post("https://id.twitch.tv/oauth2/token", data={
+                    "client_id": self.client_id, "client_secret": self.secret, "grant_type": "client_credentials",
+                })
+                response.raise_for_status()
+                payload = response.json()
+                self.token = payload["access_token"]
+                self.refresh_at = monotonic() + max(0, int(payload["expires_in"]) - 60)
+            return self.token
+
+    def lookup(self, resource, parameter, value):
+        def read(token):
+            return self.client.get(f"https://api.twitch.tv/helix/{resource}", params={parameter: value},
+                                   headers={"Client-Id": self.client_id, "Authorization": f"Bearer {token}"})
+
+        try:
+            token = self._token()
+            response = read(token)
+            if response.status_code == 401:
+                response = read(self._token(rejected=token))
+            response.raise_for_status()
+            rows = response.json()["data"]
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError("Malformed provider response")
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise HTTPException(503, "Twitch metadata is temporarily unavailable.") from None
+        return rows[0] if rows else None
+
+
+def metadata(request):
+    client = request.app.state.twitch_metadata
+    if client is None:
+        raise HTTPException(503, "Twitch preview is not configured for this deployment.")
+    return client
+
+
+@router.put("/twitch-channel", response_model=Creator)
+def connect_channel(workspace_id: UUID, creator_id: UUID, body: ChannelInput, request: Request,
+                    response: Response, user_id: UserId, conn: Database):
+    authorize(conn, workspace_id, user_id, response, write=True)
+    find(conn, workspace_id, creator_id)
+    login = LOGIN.fullmatch(body.channel.strip())
+    if not login:
+        raise HTTPException(422, "Enter a Twitch channel name or channel URL.")
+    canonical = login[1].lower()
+    row = metadata(request).lookup("users", "login", canonical)
+    if row is None:
+        raise HTTPException(404, "Twitch channel not found.")
+    broadcaster = row.get("id")
+    if row.get("login") != canonical or not isinstance(broadcaster, str) or not re.fullmatch(r"[0-9]{1,24}", broadcaster):
+        raise HTTPException(503, "Twitch returned an invalid channel.")
+    return creators.set_twitch_channel(conn, workspace_id, creator_id, {"id": broadcaster, "login": canonical})
+
+
+@router.delete("/twitch-channel", response_model=Creator)
+def disconnect_channel(workspace_id: UUID, creator_id: UUID, response: Response, user_id: UserId, conn: Database):
+    authorize(conn, workspace_id, user_id, response, write=True)
+    find(conn, workspace_id, creator_id)
+    return creators.set_twitch_channel(conn, workspace_id, creator_id, None)
+
+
+@router.post("/twitch-vod/preview", response_model=VODPreview)
+def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Request,
+            response: Response, user_id: UserId, conn: Database):
+    authorize(conn, workspace_id, user_id, response)
+    channel = find(conn, workspace_id, creator_id)["twitch_channel"]
+    if channel is None:
+        raise HTTPException(409, "Connect a Twitch channel in Creator Setup first.")
+    url = VOD.fullmatch(body.url.strip())
+    if not url:
+        raise HTTPException(422, "Paste a Twitch recorded video URL.")
+    row = metadata(request).lookup("videos", "id", url[1])
+    if row is None:
+        raise HTTPException(404, "Twitch video not found.")
+    if row.get("user_id") != channel["id"]:
+        raise HTTPException(422, "This video belongs to a different Twitch channel.")
+    duration = DURATION.fullmatch(str(row.get("duration", "")))
+    if row.get("id") != url[1] or not duration:
+        raise HTTPException(503, "Twitch returned invalid video metadata.")
+    hours, minutes, seconds = (int(value or 0) for value in duration.groups())
+    total = hours * 3600 + minutes * 60 + seconds
+    if total < 1:
+        raise HTTPException(422, "This video does not have a recorded duration yet.")
+    try:
+        return VODPreview(video_id=url[1], title=row.get("title"),
+                          broadcaster_login=channel["login"], duration_seconds=total)
+    except ValidationError:
+        raise HTTPException(503, "Twitch returned invalid video metadata.") from None

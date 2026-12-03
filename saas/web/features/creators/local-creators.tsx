@@ -10,8 +10,8 @@ import { useHostedSession } from "@/features/staging/hosted-session";
 import { useHostedLibrary } from "@/features/staging/hosted-library";
 import { request } from "@/features/staging/staging-client";
 
-type CloudCreator = { id: string; name: string; defaults: Omit<LocalCreator, "id" | "name"> };
-const fromCloud = ({id, name, defaults}: CloudCreator): LocalCreator => ({ ...defaults, id, name });
+type CloudCreator = { id: string; name: string; twitch_channel?: LocalCreator["twitchChannel"]; defaults: Omit<LocalCreator, "id" | "name"> };
+const fromCloud = ({id, name, defaults, twitch_channel}: CloudCreator): LocalCreator => ({ ...defaults, id, name, twitchChannel: twitch_channel });
 
 type Profile = { channel: string; name?: string; followers?: string; live?: boolean; viewers?: number; pic?: string; at?: number };
 
@@ -21,6 +21,7 @@ export type LocalCreator = {
   id: string;
   name: string;
   channel?: string;
+  twitchChannel?: { id: string; login: string } | null;
   channels?: Record<string, string>;
   profiles?: Record<string, Profile>;
   profile?: Profile;

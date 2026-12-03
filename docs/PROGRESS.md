@@ -11,12 +11,14 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
-- [ ] Measure the existing MP4 flow with a consenting cohort and start the [recorded-link slice](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
+- [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch preview slice](EXECUTION.md#b-recorded-pilot-and-links) after provider credentials and migration 0017 are configured. Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-03 — Implemented Twitch public channel linkage in Creator Setup and recorded VOD preview in Creator Clips. Fixture checks covered workspace roles, broadcaster validation, token renewal, provider errors, and preview without job submission. Verified disposable PostgreSQL clean and upgrade paths. Live rollout requires server-side Twitch credentials, migration 0017, and a real public VOD smoke. No Modal jobs ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
 
 - 2026-12-03 — Added Stop generation to active hosted projects, including confirmation, allowance copy, a stopping state that survives reload, and a distinct cancelled state. Deployed the cloud-enabled export and cancel proxy route on 8769. The 22 hosted browser fixtures and four deployed stop fixtures passed. Anonymous and off-origin cancellation returned 401 and 403 respectively. A real signed-in cancellation remains open. No Modal jobs ran and the recurring recovery schedule was not changed. [Stop generation verification](EXECUTION.md#stop-generation-in-the-dashboard)
 

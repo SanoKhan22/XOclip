@@ -36,8 +36,14 @@ class NewCreator(BaseModel):
     defaults: ClipDefaults = Field(default_factory=ClipDefaults)
 
 
+class TwitchChannel(BaseModel):
+    id: str
+    login: str
+
+
 class Creator(NewCreator):
     id: UUID
+    twitch_channel: TwitchChannel | None = None
 
 
 class CreatorPatch(BaseModel):

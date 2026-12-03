@@ -415,3 +415,59 @@ for (const initial of ["queued", "running"] as const) {
     expect(stops).toBe(1);
   });
 }
+
+test("linked Twitch VODs preview in Creator Clips without starting a job", async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot-user", email: "pilot@example.test" },
+    }));
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture" },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  let channel: { id: string; login: string } | null = null;
+  let submissions = 0;
+  const creator = () => ({ id: "creator-fixture", name: "Pilot creator", defaults: {}, twitch_channel: channel });
+  const base = "/v1/workspaces/pilot-space/creators";
+  await page.route(`**${base}`, (route) => route.fulfill({ json: [creator()] }));
+  await page.route(`**${base}/creator-fixture/twitch-channel`, (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    if (route.request().method() === "DELETE") channel = null;
+    else {
+      expect(route.request().postDataJSON().channel).toBe("fixture");
+      channel = { id: "42", login: "fixture" };
+    }
+    return route.fulfill({ json: creator() });
+  });
+  await page.route(`**${jobs}**`, (route) => {
+    if (route.request().method() === "POST") submissions++;
+    return route.fulfill({ json: [] });
+  });
+  await page.route(`**${base}/creator-fixture/twitch-vod/preview`, (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    return route.request().postDataJSON().url.endsWith("/99")
+      ? route.fulfill({ status: 422, json: { detail: "This video belongs to a different Twitch channel." } })
+      : route.fulfill({ json: { video_id: "12", title: "Fixture replay", broadcaster_login: "fixture", duration_seconds: 300 } });
+  });
+
+  await page.goto("/creators/?id=creator-fixture&tab=setup");
+  await page.getByLabel("Twitch channel name or link").fill("fixture");
+  await page.getByRole("button", { name: "Connect channel" }).click();
+  await expect(page.getByText("Connected to @fixture")).toBeVisible();
+  await page.getByRole("link", { name: "Clips", exact: true }).click();
+  const linkField = page.getByLabel("Twitch recorded video link");
+  await linkField.fill("https://www.twitch.tv/videos/99");
+  await page.getByRole("button", { name: "Preview link" }).click();
+  await expect(page.getByText("This video belongs to a different Twitch channel.")).toBeVisible();
+  await linkField.fill("https://www.twitch.tv/videos/12");
+  await linkField.press("Enter");
+  await expect(page.getByText("Fixture replay", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make clips" })).toBeDisabled();
+  expect(submissions).toBe(0);
+  await page.getByRole("link", { name: "Setup", exact: true }).click();
+  await page.getByRole("button", { name: "Remove channel" }).click();
+  await expect(page.getByRole("button", { name: "Connect channel" })).toBeVisible();
+});
