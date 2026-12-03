@@ -307,7 +307,8 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 ##### Switching AI providers and models
 
 - [x] Add an on-demand model catalog and search to hosted AI Settings for the provisioned connection. Reuse Studio’s model listing through operator-only `GET /v1/ops/recorded-ai/models`. Verify authorization, failure and empty results, selected-model stability and zero Studio calls using fixtures.
-- [ ] Release model discovery on 8769 and verify the configured NVIDIA catalog. Review the browser workflow while signed in before adding candidate testing and saving.
+- [x] Release model discovery on 8769 and verify the configured NVIDIA catalog. Modal v17 returned 31 model IDs and the active configuration read back unchanged. The live preview passed both browser fixture checks.
+- [ ] Review NVIDIA model discovery on 8769 with a signed-in operator before adding candidate testing and saving.
 - [ ] Reuse Studio’s provider adapters and model discovery behind the operator-only API. List provisioned connections and offer a searchable catalog and exact model ID entry. Resolve credentials and endpoints server-side from the provisioned connection. Configure the next provider only when needed.
 - [ ] Test a candidate using a short sample transcript and XOclip’s structured clip-selection response. Verify model discovery failure, invalid model, unsupported response, quota error and successful test. A candidate test can run while the current model remains active. Keep secrets and raw provider errors out of UI responses and logs.
 - [ ] Save a tested provider and model as the active default in Supabase with an audit record and the previous selection available for rollback. Use the existing pilot secret configuration as the initial default. Attach the selection version to new recorded jobs and use it for retries. Rollback changes the default for new jobs.
