@@ -30,6 +30,13 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 - [x] Emit a count-only `ai.selection_block` before queuing renders, with job, attempt, and block identifiers. Keep the existing final `ai.selection_finished` event and separate delivery event. Review counts within one attempt when comparing with delivery, and use job, attempt, and block together when reading retries.
 - [x] Rerun the overlap and Studio suites and worker fixtures. Assert identical selected timestamps, scores, order, and fallback for baseline cases. Assert that an operator can trace a zero-clip fixture to its first failing stage using counts and event IDs alone.
 
+### 2.1. Preserve the payoff before creator tracking
+
+- [x] Record raw candidate timestamp fields and the proposed and final bounds in the five-minute **synthetic** story harness. Keep hosted logs count-only. Reproduce the earlier toaster cut with a fixed candidate.
+- [x] Give recorded candidates a `payoff_end` timestamp grounded in the supplied transcript lines. Add an example of the exact JSON fields. Reject candidates with a missing or invalid payoff, or when a clean end after the declared payoff exceeds the maximum duration. Apply overlap checks to the final bounds.
+- [x] Rerun Bolt once with the final prompt on the same story and replay those proposals offline against the final selector. Verify the toaster cut includes the cookbook reveal. Review the other clips for standalone setup and payoff before judging the model ready for VODs.
+- [x] Verify that the fixed-duration settings retain the existing minimum tolerance, that padding fits inside the maximum, and that recorded fallback and Live retain their original boundary rules.
+
 ## 3. Measure what pilot creators actually choose
 
 **Files** — [saas/web/features/projects/project-detail.tsx](../saas/web/features/projects/project-detail.tsx), [saas/api/jobs.py](../saas/api/jobs.py), [saas/data/jobs.py](../saas/data/jobs.py), and [saas/data/migrations/](../saas/data/migrations/). Check for an existing event store before adding a migration. Keep the OpenAPI contract current.
@@ -42,7 +49,7 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 
 ## 4. Improve the explanation and test additional cues
 
-Use the [five-minute story](../tests/fixtures/clip-selection-story.md) and [text-only selector harness](../scripts/check_clip_selection_story.py) as the first repeatable comparison. Run `python scripts/check_clip_selection_story.py MODEL_ID` in a Studio Python environment with the provider configured. The harness limits the test to one selection call and uses estimated word times, with no audio, transcription, or renders. Grade the words **inside the final bounds** as well as the score and reason. The first run exposed two highly rated cuts whose reasons described payoffs beyond the cut. Replay the case offline with fixed candidates to distinguish model-chosen end times from timestamp snapping, then use an audio fixture before changing boundary rules.
+Use the [five-minute story](../tests/fixtures/clip-selection-story.md) and [text-only selector harness](../scripts/check_clip_selection_story.py) as the first repeatable comparison. Run `python scripts/check_clip_selection_story.py MODEL_ID` in a Studio Python environment with the provider configured. The harness limits the test to one selection call and uses estimated word times, with no audio, transcription, or renders. Grade the words **inside the final bounds** as well as the score and reason. The first run exposed two highly rated cuts whose reasons described payoffs beyond the cut. The [payoff checkpoint](#21-preserve-the-payoff-before-creator-tracking) covers the timestamp fix and repeatable story replay. Carry the remaining standalone setup and payoff misses into the review rubric below.
 
 - [ ] Review fixture clips with a versioned rubric for **Opening** (what happens in the first few seconds), **Standalone Flow** (whether strangers can follow it), and **Payoff** (what makes the clip worth finishing). Keep the existing on-video headline as a separate field.
 - [ ] Keep the existing one-line `reason` field. Try a prompt revision that grounds the reason in the clip and identifies a concrete strength or weakness. Verify the existing project view handles new, older, missing, and fallback reasons in grid, list, and dialog. Preserve the baseline ranking algorithm while comparing the revised prompt.

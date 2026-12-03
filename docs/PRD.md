@@ -90,7 +90,7 @@ Record which selection configuration a job was admitted with so a change applies
 
 Studio's shared recorded selector ranks candidate clips with a model score from 0 to 100 and a short reason. The score reflects the model's judgment about the clip. Measure whether creators choose it through pilot impressions and explicit download requests. Compare original recommendation rank with the position the creator saw in the existing project view.
 
-Track model and prompt version, candidate counts, rejection reasons, and fallback by job attempt. Test changes to clip reasons and transcript cues on comparable sources before promoting them. The [AI virality scoring plan](AI-VIRALITY-SCORING.md) owns implementation order and acceptance checks.
+Track model and prompt version, candidate counts, rejection reasons, and fallback by job attempt. Recorded AI candidates identify a payoff timestamp and must reach a clean end at or after it within the maximum duration. Apply overlap checks after boundary adjustment. Test changes to clip reasons and transcript cues on comparable sources before promoting them. The [AI virality scoring plan](AI-VIRALITY-SCORING.md) owns implementation order and acceptance checks.
 
 ## Engineering sequence
 

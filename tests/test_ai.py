@@ -29,7 +29,7 @@ class Reply:
         return self._data
 
 
-CLIP = {"start": 1, "end": 20, "score": 80, "hook": "WOW", "title": "t", "description": "d", "hashtags": ["a"], "reason": "r"}
+CLIP = {"start": 1, "end": 20, "payoff_end": 19.9, "score": 80, "hook": "WOW", "title": "t", "description": "d", "hashtags": ["a"], "reason": "r"}
 seen = []
 
 
@@ -102,7 +102,7 @@ config._kept.clear()
 # ---- the whole path: a call is made for a user and shows up in their usage, and only theirs
 u1, _ = auth._create("ai-one@example.com", "One", password_hash="x")
 u2, _ = auth._create("ai-two@example.com", "Two", password_hash="x")
-words = [{"w": f"word{i}", "s": i * 0.5, "e": i * 0.5 + 0.4} for i in range(120)]
+words = [{"w": f"word{i}" + ("." if i % 10 == 9 else ""), "s": i * 0.5, "e": i * 0.5 + 0.4} for i in range(120)]
 with ctx.as_user(u1.id):
     usage.set_context(None, "A test video")
     import numpy as np

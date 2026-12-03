@@ -60,6 +60,7 @@ def main() -> int:
                 ("recorded engine entry point", ["tests/test_recorded_engine.py"]),
                 ("recorded clip overlap", ["tests/test_clip_overlap.py"]),
                 ("recorded clip selection diagnostics", ["tests/test_clip_selection_diagnostics.py"]),
+                ("recorded clip payoff", ["tests/test_clip_payoff.py"]),
                 ("reusing the words of a video", ["tests/test_transcript_cache.py"]),
                 ("connecting YouTube, Instagram, Facebook and TikTok", ["tests/test_connect.py"]),
                 ("the new-version notice", ["tests/test_updates.py"]),

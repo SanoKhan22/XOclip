@@ -51,11 +51,11 @@ class ClipSelectionDiagnosticsTests(unittest.TestCase):
 
     def test_rejections_include_bad_timestamps_duration_and_overlap(self):
         answers = [[{"start": "private detail", "end": 10, "score": 99},
-                    {"start": 80, "end": 90, "score": 98},
-                    {"start": 12, "end": 11, "score": 97},
-                    {"start": 0, "end": 8, "score": 95},
-                    {"start": 2, "end": 9, "score": 90},
-                    {"start": 22, "end": 28, "score": 80}]]
+                    {"start": 80, "end": 90, "payoff_end": 85, "score": 98},
+                    {"start": 12, "end": 11, "payoff_end": 12.25, "score": 97},
+                    {"start": 0, "end": 8, "payoff_end": 0.25, "score": 95},
+                    {"start": 2, "end": 9, "payoff_end": 2.25, "score": 90},
+                    {"start": 22, "end": 28, "payoff_end": 22.25, "score": 80}]]
         clips, counts, _ = self.select([(answer, "fixture-model", 12) for answer in answers], max_clips=2)
         self.assertEqual(counts["ai_proposed"], 6)
         self.assertEqual(counts["accepted"], 2)
@@ -66,8 +66,8 @@ class ClipSelectionDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("private detail", str(counts))
 
     def test_clip_limit_leaves_other_proposals_unevaluated(self):
-        clips, counts, _ = self.select([([{"start": 0, "end": 8, "score": 80},
-                                           {"start": 22, "end": 28, "score": 90}], "fixture-model", 12)])
+        clips, counts, _ = self.select([([{"start": 0, "end": 8, "payoff_end": 0.25, "score": 80},
+                                           {"start": 22, "end": 28, "payoff_end": 22.25, "score": 90}], "fixture-model", 12)])
         self.assertEqual([clip["score"] for clip in clips], [90])
         self.assertEqual(counts["ai_not_evaluated"], 1)
         self.assertEqual(counts["rejected"], {})
@@ -75,7 +75,7 @@ class ClipSelectionDiagnosticsTests(unittest.TestCase):
     def test_one_empty_window_does_not_hide_another_windows_candidates(self):
         with patch.multiple(brain, WINDOW_SEC=24, OVERLAP_SEC=8):
             clips, counts, calls = self.select([([], "fixture-model", 7),
-                                                ([{"start": 24, "end": 30, "score": 90}], "fixture-model", 12),
+                                                ([{"start": 24, "end": 30, "payoff_end": 24.25, "score": 90}], "fixture-model", 12),
                                                 ([], "fixture-model", 7)])
         self.assertEqual(calls, 3)
         self.assertEqual(counts["windows_empty"], 2)

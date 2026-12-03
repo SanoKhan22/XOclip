@@ -9,10 +9,10 @@ from collections import Counter
 import numpy as np
 
 from . import ai, config, games, usage, roman
-from .clip_schema import SCHEMA
+from .clip_schema import RECORDED_SCHEMA, SCHEMA
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
-RECORDED_PROMPT_VERSION = "recorded-v1"
+RECORDED_PROMPT_VERSION = "recorded-v2"
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)
@@ -61,6 +61,18 @@ Never put links, @handles, phone numbers, or "visit / buy / subscribe" calls in 
 """
 
 
+RECORDED_BOUNDARIES = """
+Each recorded transcript line gives its start and end in seconds. First find the line that actually
+delivers the reveal, answer, joke, or reaction. Set payoff_end to that line's end timestamp.
+Choose start early enough for the setup and end at or after payoff_end. Skip a moment if the setup
+and payoff cannot both fit. Base the score, title, and reason on what happens between start and end.
+Use these exact JSON keys and numeric seconds. Example clip object (invented times and content):
+{"start":10.0,"end":32.5,"payoff_end":32.5,"score":84,"category":"story","hook":"THE SURPRISE",
+ "title":"The surprise","description":"The last line reveals what happened.","hashtags":["story"],
+ "highlight_words":["surprise"],"reason":"The reveal pays off the setup."}
+Copy the field names only. Use times and content from the transcript.
+"""
+
 CATEGORIES = {"funny", "fail", "clutch", "rage", "shock", "take", "story", "other"}
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 
@@ -96,9 +108,14 @@ def _num(v, default=0.0):
     return f if math.isfinite(f) else default
 
 
-def _fmt(lines):
-    return "\n".join(f"[{l['s']:.1f}] {'(LOUD) ' if l['loud'] else ''}{'(CHAT) ' if l.get('chat') else ''}{_safe(l['text'], 2000)}"
-                     for l in lines)
+def _fmt(lines, *, include_end=False):
+    formatted = []
+    for line in lines:
+        end = f" [end={line['e']:.2f}]" if include_end else ""
+        loud = "(LOUD) " if line["loud"] else ""
+        chat = "(CHAT) " if line.get("chat") else ""
+        formatted.append(f"[{line['s']:.1f}]{end} {loud}{chat}{_safe(line['text'], 2000)}")
+    return "\n".join(formatted)
 
 
 def _tidy(c, s, e, game=None):
@@ -199,18 +216,31 @@ def sentence_ends(words) -> list:
     return out
 
 
-def _snap(clip, lines, words, min_len, max_len, duration):
+def _snap(clip, lines, words, min_len, max_len, duration, *, payoff=None):
     """Start at the beginning of a line and end where a sentence ends, inside the allowed length. A clip that stops
     in the middle of a sentence feels cut off, so the sentence being said at the chosen end is finished; if that
-    would take too long, the clip ends at the sentence before."""
+    would take too long, use the previous sentence for ordinary clips. Recorded AI clips with a
+    payoff must end at or after it and fit inside the maximum duration."""
     s, e = _num(clip.get("start"), -1), _num(clip.get("end"), -1)
     if s < 0 or e <= s:
         return 0.0, 0.0          # not a usable answer: callers drop it on the minimum-length check
     starts = [l["s"] for l in lines if abs(l["s"] - s) <= 4]
     if starts:
         s = min(starts, key=lambda x: abs(x - s))
+    start = round(max(0.0, s - 0.15), 2)
     lo, hi = s + min_len, min(s + max_len, duration)
-    stops = [x for x in sentence_ends(words) if lo <= x <= hi]
+    if payoff is not None:
+        if s >= payoff:
+            return 0.0, 0.0
+        lo, hi = max(start + min_len, payoff), min(start + max_len, duration)
+        e = max(e, payoff)
+    sentence_stops = sentence_ends(words)
+    stops = [x for x in sentence_stops if lo <= x <= hi]
+    if payoff is not None and not stops:
+        # Keep the existing one-second lower tolerance when a clean end is near the minimum.
+        stops = [x for x in sentence_stops if max(start + min_len - 1, payoff) <= x <= hi]
+        if not stops:
+            return 0.0, 0.0
     if stops:
         after = [x for x in stops if x >= e - 1.0]
         e = after[0] if after and after[0] - e <= 12 else min(stops, key=lambda x: abs(x - e))
@@ -218,12 +248,13 @@ def _snap(clip, lines, words, min_len, max_len, duration):
         ends = [w["e"] for w in words if lo <= w["e"] <= hi and abs(w["e"] - e) <= 4]
         if ends:
             e = min(ends, key=lambda x: abs(x - e))
-    e = max(e, s + min_len)
-    e = min(e, s + max_len, duration)
-    # a short breath after the last word, but never into the next sentence
+    if payoff is None:
+        e = min(max(e, s + min_len), hi)
+    # Leave a short breath after the last word.
     nxt = next((w["s"] for w in words if w["s"] > e - 0.01), None)
-    tail = 0.35 if nxt is None else min(0.35, max(0.08, nxt - e - 0.05))
-    return round(max(0.0, s - 0.15), 2), round(min(duration, e + tail), 2)
+    minimum_tail = 0 if payoff is not None else 0.08
+    tail = 0.35 if nxt is None else min(0.35, max(minimum_tail, nxt - e - 0.05))
+    return start, round(min(hi if payoff is not None else duration, e + tail), 2)
 
 
 def _loud_candidates(z, words, max_len, duration):
@@ -276,9 +307,10 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
         diagnostics["windows_attempted"] += 1
         prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=per_window)
                   + extra
-                  + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(chunk)))
+                  + RECORDED_BOUNDARIES
+                  + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(chunk, include_end=True)))
         try:
-            out, used_model, spent = ask_ai(prompt, purpose="Video: finding clips")
+            out, used_model, spent = ask_ai(prompt, schema=RECORDED_SCHEMA, purpose="Video: finding clips")
             tokens += spent
         except ai.InvalidAIResponse:
             diagnostics["windows_malformed"] += 1
@@ -305,7 +337,11 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             elif not a - 5 <= start < b:
                 rejected["outside_window"] += 1
             else:
-                found.append(candidate)
+                payoff = _num(candidate.get("payoff_end"), math.nan)
+                if start < payoff <= b:
+                    found.append({**candidate, "payoff_end": payoff})
+                else:
+                    rejected["invalid_payoff"] += 1
     note = ""
     if used_model:
         diagnostics["method"] = "ai"
@@ -320,10 +356,13 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
     for index, c in enumerate(ranked, 1):
         if not used_model:
             diagnostics["fallback_evaluated"] += 1
-        s, e = _snap(c, lines, words, min_len, max_len, duration)
+        s, e = _snap(c, lines, words, min_len, max_len, duration, payoff=c.get("payoff_end"))
         start, end = round(s * 100), round(e * 100)
         if end <= start or e - s < min(min_len, duration) - 1:
-            rejected["bounds_or_duration"] += 1
+            if "payoff_end" in c and _num(c["end"]) > _num(c["start"]):
+                rejected["payoff_outside_clip"] += 1
+            else:
+                rejected["bounds_or_duration"] += 1
             continue
         if any(100 * (min(end, b) - max(start, a)) > 35 * min(end - start, b - a)
                for a, b in accepted if b > a):

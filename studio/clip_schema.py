@@ -19,3 +19,14 @@ SCHEMA = {
         "required": ["start", "end", "score", "hook", "title", "description", "hashtags", "reason"],
     },
 }
+
+
+# Recorded clips must identify the line that contains the moment's payoff.
+RECORDED_SCHEMA = {
+    **SCHEMA,
+    "items": {
+        **SCHEMA["items"],
+        "properties": {**SCHEMA["items"]["properties"], "payoff_end": {"type": "NUMBER"}},
+        "required": [*SCHEMA["items"]["required"], "payoff_end"],
+    },
+}

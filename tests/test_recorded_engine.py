@@ -29,7 +29,7 @@ def run(directory):
         "creator": None,
     }
     words = [{"w": "hello", "s": float(i), "e": i + 0.2} for i in range(12)]
-    candidate = {"start": 0, "end": 12, "title": "Clip", "description": "", "hashtags": [], "hook": "", "score": 90}
+    candidate = {"start": 0, "end": 12, "payoff_end": 11.2, "title": "Clip", "description": "", "hashtags": [], "hook": "", "score": 90}
     stages, ready, messages, selections = [], [], [], []
 
     def checkpoint(state):

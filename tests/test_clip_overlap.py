@@ -13,12 +13,12 @@ WORDS = [{"w": "hello", "s": float(i), "e": i + 0.5} for i in range(0, 40, 2)]
 
 
 def candidate(title, start, end, score):
-    return {"title": title, "start": start, "end": end, "score": score}
+    return {"title": title, "start": start, "end": end, "payoff_end": start + 0.25, "score": score}
 
 
 def select(answers, **kwargs):
     with (patch.object(brain, "ask_ai", side_effect=[(answer, "test-model", 1) for answer in answers]),
-          patch.object(brain, "_snap", side_effect=lambda c, *_: (c["start"], c["end"]))):
+          patch.object(brain, "_snap", side_effect=lambda c, *_, **_options: (c["start"], c["end"]))):
         clips, _ = brain.find_clips(WORDS, np.zeros(40), 40, min_len=1, **kwargs)
     return [c["title"] for c in clips]
 
@@ -64,13 +64,14 @@ class ClipOverlapTests(unittest.TestCase):
         db = np.zeros(30)
         db[6], db[12], db[13], db[23] = 100, 90, 80, 70
         with (patch.object(brain, "ask_ai", side_effect=RuntimeError("AI unavailable")),
-              patch.object(brain, "_snap", side_effect=lambda c, *_: (c["start"], c["end"]))):
+              patch.object(brain, "_snap", side_effect=lambda c, *_, **_options: (c["start"], c["end"]))):
             clips, _ = brain.find_clips(WORDS, db, 30, max_clips=2, min_len=1, max_len=10, log=lambda _: None)
         self.assertEqual([(c["start"], c["end"]) for c in clips], [(0, 10), (7, 17)])
         print("PASS loudness selection applies the same cutoff in peak order")
 
     def test_snap_keeps_candidates_on_their_side_of_block_boundary(self):
         block_words = [{"w": "hello", "s": float(i), "e": i + 0.5} for i in range(0, 20, 2)]
+        block_words.append({"w": "finished.", "s": 19.5, "e": 20.0})
         answers = [[candidate("end of first block", 16, 25, 90)],
                    [candidate("start of next block", 0, 6, 90)]]
         with patch.object(brain, "ask_ai", side_effect=[(a, "test-model", 1) for a in answers]):
