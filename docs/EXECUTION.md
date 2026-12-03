@@ -301,7 +301,7 @@ Complete the active [recorded AI scoring checkpoint](#recorded-ai-scoring-checkp
 - [ ] Connect the existing AI Settings controls to the hosted contract. Preserve provider and model selection, discovery, save and connection testing. The hosted screen must read and test the configuration the recorded worker actually uses. Verify operator authorization and keep provider keys out of browser responses and logs.
   - [ ] Apply the [dashboard component goals](PRD.md#dashboard-component-and-design-goals) to the existing AI form. Reuse the shared button and use shared shadcn/ui primitives for fields, feedback and loading states wherever they cover the interaction. Use Lucide and display clear text for connection outcomes.
   - [ ] Review desktop and mobile on 8769. Verify keyboard use and loading, unconfigured, testing, success and failure states. With 8768 stopped, verify that each supported action works and the screen makes zero Studio requests. Remove its Studio calls and any proxy entries with no remaining callers.
-- [ ] Run one short, budgeted cloud MP4 through Studio's shared selector. Correlate `ai.call_completed` and `ai.selection_finished` by job and attempt. Verify the configured model, clip scores and reasons. Use the [recorded AI scoring checklist](AI-VIRALITY-SCORING.md) to verify selection diagnostics and preserve the current ranked behavior.
+- [x] Run one short, budgeted cloud MP4 through Studio's shared selector. Correlated the v24 selection calls and delivery by job and attempt, and verified the configured Bolt model, score, reason, and rank. [Hosted evidence](PROGRESS.md#recorded-scoring-verification)
 - [ ] Persist AI usage for hosted processing and show it on the existing dashboard. Capture model, purpose, input/output token counts when reported, and selection method for the job. Display AI tokens separately from processing minutes. Verify workspace isolation and stable totals after retries. Verify the same behavior on an authorized Twitch VOD once link intake is available.
 
 ##### Recorded AI scoring checkpoint
@@ -323,7 +323,7 @@ Complete the active [recorded AI scoring checkpoint](#recorded-ai-scoring-checkp
 - [x] Release model-test timings as Modal v20 with the matching 8769 export. The live NVIDIA sample timed out after 12,014 ms, confirming the deployed timeout measurement. Both preview fixtures passed and confirmed display of successful timings.
 - [x] Apply migration `0018_recorded_ai_defaults.sql` to the pilot, verify restricted runtime grants, and deploy API and worker v19 with the matching dashboard on 8769. The save endpoint returned 401 unsigned and 403 off-origin. Both preview browser fixtures passed. The deployed worker rejected an unknown model through the live catalog and safely skipped a missing job.
 - [x] Verify signed-in saving on 8769. The owner saved `nvidia/nemotron-3.5-bolt-e4b`, and the active Supabase record confirmed the change.
-- [ ] Run a short MP4 with the operator-selected model. Verify the pinned model and correlate the job and attempt logs with clip scores and selection reasons.
+- [x] Run a short MP4 with the operator-selected model. The same v24 attempt verified pinned NVIDIA Bolt in the worker, score 85, and the saved AI reason. [Hosted evidence](PROGRESS.md#recorded-scoring-verification)
 - [ ] Extend the saved model selection to multiple provisioned providers. Pin the provider connection alongside the model and expose previous selections for rollback. Rollback changes the default for new jobs.
 - [ ] Verify on disposable PostgreSQL and fixture providers that an operator can switch from NVIDIA to a second provider without redeploying, one already-queued job keeps its selection, and a new job uses the saved default. Verify a failed or unauthorized switch changes nothing. After the fixture passes, review on 8769 before testing a second real provider.
 
@@ -466,7 +466,8 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 - [x] Persist word-level source timestamps from the completed worker attempt, with a private R2 object and a scoped Supabase reference. Verify a completed zero-clip job can read its transcript, a second workspace cannot, and a deleted project or a job without a saved transcript returns 404.
 - [x] Verify desktop and phone can open the transcript on demand and seek the source from a timestamp even when the project has zero clips.
 - [x] Apply migration `0020_recorded_transcripts.sql` and verify the split read and write policies. Release Modal v23 and the matching 8769 dashboard. The transcript route returned 401 without a session both directly and through 8769. Preserve the additive migration during rollback.
-- [ ] Verify one signed-in hosted job publishes its transcript, that the video seeks using the private source URL, and that unauthorized users receive 404. Combine this with the next budgeted media test after the [scoring check](AI-VIRALITY-SCORING.md#5-verify-the-hosted-workflow-and-return-to-the-pilot-plan).
+- [x] Verify one signed-in hosted job publishes its transcript and that the video seeks using the private source URL. The v24 job saved 122 words and a transcript cue moved the source preview to 13.78 seconds. [Hosted evidence](PROGRESS.md#recorded-transcript-verification)
+- [ ] Verify that a signed-in user from another workspace receives 404 for the same hosted transcript. Use the v24 smoke job without submitting more media. Workspace isolation passed in the disposable Postgres suite.
 
 #### Recorded clip trim and remake
 
