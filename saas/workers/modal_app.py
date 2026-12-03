@@ -15,8 +15,9 @@ database_secret = modal.Secret.from_name("xoclip-worker-db", required_keys=[DATA
 storage_secret = modal.Secret.from_name("xoclip-worker-r2", required_keys=[
     "XOCLIP_R2_ENDPOINT", "XOCLIP_R2_BUCKET", "XOCLIP_R2_ACCESS_KEY_ID", "XOCLIP_R2_SECRET_ACCESS_KEY",
 ])
+recorded_ai_enabled = os.environ.get("XOCLIP_ENABLE_RECORDED_AI") == "1"
 recorded_ai_secrets = []
-if os.environ.get("XOCLIP_ENABLE_RECORDED_AI") == "1":
+if recorded_ai_enabled:
     recorded_ai_secrets.append(modal.Secret.from_name("xoclip-worker-ai", required_keys=[
         "XOCLIP_AI_PROVIDER", "XOCLIP_AI_MODELS", "XOCLIP_AI_KEY",
     ]))
@@ -43,6 +44,12 @@ render_image = (
     .add_local_dir(ROOT / "studio/fonts", "/root/studio/fonts", copy=True)
     .run_commands("python -m studio.fetch_model")
 )
+if recorded_ai_enabled:
+    # Modal reimports this module in the container and must see the same secret bindings.
+    ai_environment = {"XOCLIP_ENABLE_RECORDED_AI": "1"}
+    database_image = database_image.env(ai_environment)
+    render_image = render_image.env(ai_environment)
+
 revision = os.environ.get("XOCLIP_REVISION")
 if revision:
     database_image = database_image.env({"XOCLIP_REVISION": revision})
