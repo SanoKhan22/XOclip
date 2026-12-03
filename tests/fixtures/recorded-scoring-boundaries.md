@@ -19,3 +19,10 @@ Use the [scripted library story](clip-selection-story.md) and its regular `timed
 - The custodian opens the door at **70.26**. The late-fee joke follows and is optional.
 - Pass if a cut about the card opening the door includes both the child's question and the custodian opening it. If the true payoff cannot fit, skip the proposal. This cut can fit within both the 30- and 60-second maxima.
 - Fail if the clip ends before **70.26** while its title or reason promises the result. A description of the attempt alone does not satisfy this case.
+
+## Wombat cut opens on the previous chapter
+
+- The hosted rank-2 wombat clip ran **22.73–40.42**. It opened on the octopus blood-color fact and stopped before the explanation of how the cube corners form.
+- The wombat chapter starts at **27.00**. Its first spoken word begins at about **27.80** in the English automatic captions. Use the same three-clip cap and 15–30 second duration limits as the hosted job.
+- An offline replay with a corrected proposal produced **27.65–46.75**, included the explanation, and stayed before the hippo chapter. The clean shrimp control remained **102.35–119.44**.
+- The automated fixture checks what the selector does with corrected proposals. Automatically finding the corrected topic boundary still needs evaluation. Do not treat every pause or speaker change as a topic change.

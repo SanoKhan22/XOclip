@@ -45,6 +45,32 @@ class ClipPayoffTests(unittest.TestCase):
         self.assertIn("He found the note and opened the door.", spoken)
         self.assertLessEqual(round(clip["end"] - clip["start"], 2), 30)
 
+    def test_corrected_topic_opening_keeps_its_payoff_and_clean_clip(self):
+        sentences = [
+            (22.8, 26.5, "The octopus has blue blood."),
+            (27.8, 31.9, "Wombats leave cube shaped droppings."),
+            (32.4, 37.6, "Their intestines have stiff and stretchy sections."),
+            (38.2, 43.8, "The stiff sections form the corners."),
+            (102.5, 105.5, "This shrimp stuns prey with a bubble."),
+            (106.2, 111.5, "Its claw closes fast enough to make one."),
+            (112.0, 119.4, "The bubble collapses and sends out a shock wave."),
+        ]
+        words = [{"s": start, "e": end, "w": sentence} for start, end, sentence in sentences]
+        proposals = [
+            {"start": 27.8, "end": 43.8, "payoff_end": 43.8, "score": 88},
+            {"start": 102.5, "end": 119.4, "payoff_end": 119.4, "score": 90},
+        ]
+        with patch.object(brain, "ask_ai", return_value=(proposals, "fixture-model", 0)):
+            clips, _ = brain.find_clips(words, [], 125, max_clips=3, min_len=15, max_len=30)
+        self.assertEqual(len(clips), 2)
+        wombat, shrimp = clips
+        self.assertGreaterEqual(wombat["start"], 26.5)
+        self.assertLessEqual(wombat["start"], 27.8)
+        self.assertGreaterEqual(wombat["end"], 43.8)
+        self.assertEqual((shrimp["start"], shrimp["end"]), (102.35, 119.75))
+        for clip in clips:
+            self.assertTrue(15 <= clip["end"] - clip["start"] <= 30)
+
     def test_invalid_payoffs_are_counted_by_reason(self):
         cases = [
             ({"start": 90, "end": 106, "score": 85}, "payoff_missing"),

@@ -138,7 +138,9 @@ Keep the current production prompt. The next comparison needs to validate the pr
 - [ ] Pass both editorial fixtures in a text-only selection test without giving the model the expected timestamps.
 - [x] Prototype a separate payoff evidence check on the saved proposals. Bolt picked numbered transcript lines without receiving their timestamps. The existing selector replayed the octopus at 4.05–22.95 seconds and the library door at 44.85–70.26 seconds. The wombat control stayed eligible at 27.65–43.85 seconds. An unsupported claim about the card touching the latch returned no result. [Probe evidence](https://modal.com/apps/sanokhan22/main/ap-uTWgcC8EXAliHs8erpURvq)
 - [x] Run the evidence check behind full selection against the original inputs at three clips and 15–30 seconds. Replay the same proposals with and without the check. The prototype mapped evidence to ordered source lines, rejected unknown line IDs and duplicate decisions, and kept the declared payoff inside every returned cut. It made one selection call and one batched review call per transcript. [Full-pipeline comparison](#full-pipeline-payoff-check)
-- [ ] After the gate passes, run the authorized animal-facts MP4 once through 8769 with a cap of three clips and 15–30 seconds per clip. Check cut content, scores, transcript, and playback before closing the checkpoint.
+- [x] Review the owner-run animal-facts MP4 with the stable selector, using a cap of three clips and 15–30 seconds per clip. Verified all three published clips, scores, and the 303-word transcript. The wombat opening and shrimp captions exposed separate issues. [Hosted evidence](PROGRESS.md#recorded-scoring-verification)
+- [x] Release the caption-label fix as Modal v25. The Studio suite and local FFmpeg replay passed, and the deployed API returned healthy.
+- [ ] Remake the existing shrimp clip once through 8769 and verify the numbered labels are gone in hosted playback. Browser access was unavailable during rollout. Reuse the existing upload.
 
 #### Full-pipeline payoff check
 
@@ -168,3 +170,5 @@ The octopus audit found the actual payoff at 22.70 seconds but began the setup a
 - [x] Verify that the new scored MP4 publishes a clip with its AI score, reason, and rank. On v24 the 42-second source produced a 19.50-second cut with score 85 and rank 1, plus the AI reason in the existing clip dialog. Supabase confirmed the stored metadata and the associated timestamped transcript. [Hosted evidence](PROGRESS.md#recorded-scoring-verification)
 - [ ] Record fixture and hosted results, pilot evidence available so far, rollback instructions, and any deferred experiments in [PROGRESS.md](PROGRESS.md). Keep a failed or blocked required check open with its next action.
 - [ ] Mark the [scoring checkpoint](EXECUTION.md#recorded-ai-scoring-checkpoint) and its progress item complete once the required checks pass. Resume the next unchecked item in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). Continue observing creator choices through normal pilot use.
+
+The stable pilot scorer can continue while automatic topic repair stays in the offline backlog. Recorded-job recovery can proceed independently of the pending dashboard remake check.
