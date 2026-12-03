@@ -63,6 +63,26 @@ class Clip(BaseModel):
     layout: str | None = None
     hook: str | None = None
     captions: bool | None = None
+    recommendation_rank: int | None = None
+    media_revision: str | None = None
+
+
+class ChoiceFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    score: Literal["60", "70", "80"] | None = None
+    len: Literal["15", "30", "60"] | None = None
+    caps: Literal["on", "off"] | None = None
+
+
+class ClipChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    clip_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,48}$")]
+    media_revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+    kind: Literal["impression", "download_requested"]
+    surface: Literal["grid", "list", "dialog"]
+    position: Annotated[int | None, Field(ge=1, le=20)] = None
+    sort: Literal["score", "new", "longest", "title"]
+    filters: ChoiceFilters = Field(default_factory=ChoiceFilters)
 
 
 class ClipDetails(BaseModel):
@@ -217,6 +237,21 @@ def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: Us
     _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
     return _clip_cards(conn, store, workspace_id, job_id, user_id)
+
+
+@router.post("/{job_id}/clip-choices", status_code=204)
+def record_clip_choices(workspace_id: UUID, job_id: UUID,
+                        choices: Annotated[list[ClipChoice], Field(min_length=1, max_length=20)],
+                        user_id: UserId, conn: Database):
+    metadata = artifacts.choice_metadata(conn, workspace_id, job_id, user_id,
+                                         sorted({choice.clip_id for choice in choices}))
+    if any(choice.clip_id not in metadata for choice in choices):
+        raise HTTPException(404, "Clip not found.")
+    if any(choice.media_revision != metadata[choice.clip_id]["media_revision"] for choice in choices):
+        raise HTTPException(409, "Clip media has changed.")
+    events = [choice.model_dump() | {"filters": choice.filters.model_dump(exclude_none=True)} for choice in choices]
+    artifacts.record_choices(conn, workspace_id, job_id, user_id, events, metadata)
+    return Response(status_code=204)
 
 
 @router.delete("/{job_id}")

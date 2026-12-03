@@ -62,6 +62,7 @@ def engine(state, *, update, checkpoint, log, clip_ready):
         path.with_suffix(".jpg").write_bytes(b"cover")
         clips.append({"id": clip_id, "file": path.name, "status": "done",
                       "title": "private creator title", "score": 84, "reason": "Complete idea",
+                      "selection_model": "fixture-model", "selection_prompt": "recorded-fixture",
                       "description": "Post body", "hashtags": ["sample"], "style": "bounce", "layout": "blur", "start": float(i), "end": float(i + 8)})
     update(state, status="done", stage="Done", progress=1.0, clips=clips)
 
@@ -352,6 +353,38 @@ def main():
 
         check_remake_requests(client, workspace, other_workspace, job["id"], other_headers,
                               signed.json(), settings.database_url, storage, first)
+
+        choice_path = prefix.removesuffix("/clips") + "/clip-choices"
+        assert [c["recommendation_rank"] for c in clips] == [1, 2]
+        shown = {"clip_id": "clip01", "media_revision": clips[0]["media_revision"],
+                 "kind": "impression", "surface": "grid", "position": 1, "sort": "score",
+                 "filters": {"score": "80"}}
+        assert client.post(choice_path, headers=other_headers, json=[shown]).status_code == 404
+        assert client.post(choice_path, json=[shown | {"clip_id": "unknown"}, shown]).status_code == 404
+        assert client.post(choice_path, json=[shown | {"actor": str(first)}]).status_code == 422
+        assert client.post(choice_path, json=[shown | {"position": 0}]).status_code == 422
+        # A previous revision is never attributed to the newly rendered media.
+        assert client.post(choice_path, json=[shown]).status_code == 409
+        revised, original = client.get(prefix).json()
+        assert revised["media_revision"] != clips[0]["media_revision"] and revised["recommendation_rank"] == 1
+        shown |= {"media_revision": revised["media_revision"]}
+        choice = shown | {"kind": "download_requested", "surface": "dialog"}
+        assert client.post(choice_path, json=[shown, choice, choice]).status_code == 204
+        assert client.post(choice_path, json=[shown, choice | {"position": 2}]).status_code == 204
+        assert client.post(choice_path, json=[shown | {"position": 2}, shown | {"clip_id": original["id"],
+                           "media_revision": original["media_revision"]}]).status_code == 204
+        with workspaces.open_database(settings.database_url) as conn:
+            observed = conn.execute("""SELECT kind, position, recommendation_rank, score, model, prompt_version,
+                              is_remake, user_id FROM xoclip.clip_choice_events WHERE job_id = %s
+                              ORDER BY kind, position, recommendation_rank""", (job["id"],)).fetchall()
+        assert len(observed) == 4 and all(e["user_id"] == first for e in observed)
+        assert observed[0] == {"kind": "download_requested", "position": 1, "recommendation_rank": 1,
+                               "score": 84, "model": "fixture-model", "prompt_version": "recorded-fixture",
+                               "is_remake": True, "user_id": first}
+        assert any(e["recommendation_rank"] == 2 and not e["is_remake"] for e in observed)
+        assert client.get("/openapi.json").json()["paths"][
+            "/v1/workspaces/{workspace_id}/jobs/{job_id}/clip-choices"]["post"]["security"]
+        print("PASS clip choices are private, deduplicated and attributed to their original rank and media revision")
 
         check_remake_account_limit(client, settings.database_url, limited, admin)
 

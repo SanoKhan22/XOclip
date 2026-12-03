@@ -33,7 +33,8 @@ def upload_clips(store, claim, directory, clips, check_active):
         thumbnail_key = key[:-4] + ".jpg"
         put_with_retry(store, thumbnail_key, path.with_suffix(".jpg"), check_active, retry_delivery)
         metadata = {name: clip.get(name) for name in
-                    ("score", "reason", "description", "hashtags", "style", "layout", "hook", "captions")}
+                    ("score", "reason", "description", "hashtags", "style", "layout", "hook", "captions",
+                     "selection_model", "selection_prompt")}
         published.append({**metadata, "id": clip_id, "key": key, "etag": etag, "size": size,
                           "thumbnail_key": thumbnail_key, "title": clip.get("title") or "Clip",
                           "start": clip["start"], "end": clip["end"]})

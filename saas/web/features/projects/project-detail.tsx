@@ -8,7 +8,7 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-marks";
 import { type HostedRemake } from "@/features/staging/hosted-remake";
 import { useHostedJob } from "@/features/staging/hosted-library";
-import { request, type Links } from "@/features/staging/staging-client";
+import { request, type ClipChoice, type Links, type TrackChoices } from "@/features/staging/staging-client";
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
@@ -29,7 +29,8 @@ function useClipView() {
   return [view, setView] as const;
 }
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices }: {
+  trackChoices?: TrackChoices;
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
@@ -75,7 +76,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   const [selecting, setSelecting] = useState(false);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
   const [clipFilters, setClipFilters] = useState({ score: "", len: "", posted: "", caps: "" });
-  const [clipSort, setClipSort] = useState("score");
+  const [clipSort, setClipSort] = useState<ClipChoice["sort"]>("score");
   const [selection, setSelection] = useState<Selection>(() => new Set());
   const [library, setLibrary] = useState<{ favourites: string[]; collections: { id: string; name: string; clips: string[] }[] }>(
     { favourites: [], collections: [] },
@@ -101,7 +102,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
     if (clipSort === "longest") return Number(b.local?.end ?? 0) - Number(b.local?.start ?? 0) - (Number(a.local?.end ?? 0) - Number(a.local?.start ?? 0));
     if (clipSort === "title") return a.title.localeCompare(b.title);
     if (clipSort === "new") return 0;
-    return (b.score ?? 0) - (a.score ?? 0);
+    return (b.score ?? 0) - (a.score ?? 0) ||
+      (a.recommendationRank ?? Infinity) - (b.recommendationRank ?? Infinity) || 0;
   });
   const activeClipFilters = Object.values(clipFilters).filter(Boolean).length;
 
@@ -132,6 +134,48 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   }, [localId]);
 
   const marked = (key: string) => !hiddenKeys.has(key);
+  const displayedClips = shownClips.filter((clip) => marked(clip.id));
+  const clipList = useRef<HTMLUListElement>(null);
+  const { score: choiceScore, len: choiceLength, caps: choiceCaptions } = clipFilters;
+  const choiceFor = useCallback((clipId: string, revision: string, position: number | null,
+    surface: ClipChoice["surface"], kind: ClipChoice["kind"]): ClipChoice => ({
+    clip_id: clipId, media_revision: revision, kind, surface, position, sort: clipSort,
+    filters: { score: choiceScore || undefined, len: choiceLength || undefined, caps: choiceCaptions || undefined },
+  }), [clipSort, choiceScore, choiceLength, choiceCaptions]);
+  const placements = trackChoices ? JSON.stringify(displayedClips.map((clip) => [clip.id, clip.mediaRevision])) : "";
+  const selectedPosition = displayedClips.findIndex((clip) => clip.id === selectedId) + 1 || null;
+  const selectedRevision = selected?.mediaRevision;
+
+  useEffect(() => {
+    const list = clipList.current;
+    if (!trackChoices || !list || selectedId || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver((entries) => {
+      const impressions: ClipChoice[] = [];
+      for (const entry of entries) {
+        if (entry.intersectionRatio < 0.25) continue;
+        const { clipChoiceId, clipChoiceRevision, clipChoicePosition } = (entry.target as HTMLElement).dataset;
+        if (clipChoiceId && clipChoiceRevision && clipChoicePosition) {
+          impressions.push(choiceFor(clipChoiceId, clipChoiceRevision, Number(clipChoicePosition), view, "impression"));
+          observer.unobserve(entry.target);
+        }
+      }
+      if (impressions.length) trackChoices(impressions);
+    }, { threshold: 0.25 });
+    list.querySelectorAll("[data-clip-choice-revision]").forEach((card) => observer.observe(card));
+    return () => observer.disconnect();
+  }, [choiceFor, placements, selectedId, trackChoices, view]);
+
+  useEffect(() => {
+    if (trackChoices && selectedId && selectedRevision) {
+      trackChoices([choiceFor(selectedId, selectedRevision, selectedPosition, "dialog", "impression")]);
+    }
+  }, [choiceFor, selectedId, selectedPosition, selectedRevision, trackChoices]);
+
+  function trackDownload(clip: Clip, surface: ClipChoice["surface"]) {
+    if (!trackChoices || !clip.mediaRevision) return;
+    const position = displayedClips.findIndex((item) => item.id === clip.id) + 1 || null;
+    trackChoices([choiceFor(clip.id, clip.mediaRevision, position, surface, "download_requested")]);
+  }
 
   const needsRefresh = clips.some((clip) => clip.local && (
     ["queued", "rendering"].includes(clip.local.status) ||
@@ -201,12 +245,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           anchor.href = links.download;
           anchor.download = `xoclip-${clip.id}.mp4`;
           anchor.click();
+          trackDownload(clip, view);
         } catch { setMessage("Couldn’t download the clip. Try again."); }
       }}><Download size={15} aria-hidden="true" /></button>
     );
     if (hostedMedia && !selectedMedia) return null;
     return (
       <a className={inDialog ? buttonClass("secondary") : "clip-action"} title="Download" aria-label={hostedMedia ? "Download clip" : "Download"}
+        onClick={() => trackDownload(clip, inDialog ? "dialog" : view)}
         href={selectedMedia?.download ?? clip.assets?.download ?? clipAsset(clip, "mp4")} download={clip.assets ? true : `xoclip-${clip.id}.mp4`}>
         <Download size={15} aria-hidden="true" />{inDialog && "Download"}
       </a>
@@ -278,9 +324,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             onClick={() => { setClipSort(value); setPanel(null); }}>{name}</Button>)}
         </div>}
         {clips.length === 0 && <p>No finished clips in this video.</p>}
-        <ul className={view === "grid" ? "clip-grid" : "clip-list"}>
-          {shownClips.filter((clip) => marked(clip.id)).map((clip) => (
-            <li key={clip.id}>
+        <ul ref={clipList} className={view === "grid" ? "clip-grid" : "clip-list"}>
+          {displayedClips.map((clip, index) => (
+            <li key={clip.id} data-clip-choice-id={clip.id} data-clip-choice-revision={clip.mediaRevision}
+              data-clip-choice-position={index + 1}>
               <article className="clip-card">
                 {selecting && clip.local && clip.local.status === "done" && (
                   <SelectBox label="Select this clip" checked={selection.has(clipKey(localId!, clip.id))}
@@ -501,6 +548,11 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
   }, [path, token, clipRevision]);
+  const trackChoices: TrackChoices = useCallback((choices) => {
+    void request<void>(`${path}/clip-choices`, token, {
+      method: "POST", body: JSON.stringify(choices), keepalive: true,
+    }).catch(() => { /* An analytics failure must never interrupt clip review. */ });
+  }, [path, token]);
   const region = useRef<HTMLElement>(null);
   useEffect(() => { region.current?.focus(); }, [id]);
   const job = current?.job;
@@ -510,6 +562,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   if (job?.status === "done" && current?.clips) {
     const clips = current.clips.map(c => ({
       id: c.id, title: c.title, duration: formatTime(c.end - c.start), score: c.score ?? undefined,
+      mediaRevision: c.media_revision ?? undefined, recommendationRank: c.recommendation_rank ?? undefined,
       thumbnail: c.thumbnail_url ?? undefined, description: c.description ?? undefined, hashtags: c.hashtags ?? undefined,
       hook: c.hook ?? undefined,
       local: { id: c.id, title: c.title, start: c.start, end: c.end, description: c.description ?? undefined,
@@ -533,7 +586,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
-          hostedMedia={media} hostedMarks={marks} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
+          hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: async (clipId) => {
             await deleteClip(clipId);
             marks.retry();
@@ -575,7 +628,8 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
   </div>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction }: {
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices }: {
+  trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;
   project?: Project | null; localId?: string | null; localLink?: string | null; updateJob?: (job: LocalJob) => void;
@@ -615,7 +669,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
               )}
             </div>
           </div>
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>

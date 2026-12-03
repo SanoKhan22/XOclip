@@ -9,7 +9,18 @@ export type Job = { cancel_requested?: boolean; creator_id?: string | null; file
 export type RecentJob = Job & { filename: string };
 export type Clip = { id: string; title: string; start: number; end: number;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
-  hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null };
+  hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null;
+  recommendation_rank?: number | null; media_revision?: string | null };
+export type ClipChoice = {
+  clip_id: string;
+  media_revision: string;
+  kind: "impression" | "download_requested";
+  surface: "grid" | "list" | "dialog";
+  position: number | null;
+  sort: "score" | "new" | "longest" | "title";
+  filters: { score?: string; len?: string; caps?: string };
+};
+export type TrackChoices = (choices: ClipChoice[]) => void;
 export type ClipDetails = { title: string; description: string };
 export type Links = { preview_url: string; download_url: string };
 
@@ -28,6 +39,7 @@ export async function request<T>(path: string, token: string, init?: RequestInit
     const body = await response.json().catch(() => null);
     throw new StagingError(typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}).`, response.status);
   }
+  if (response.status === 204) return undefined as T;
   return response.json();
 }
 

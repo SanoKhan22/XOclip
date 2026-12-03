@@ -414,6 +414,8 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_sel
             report_selection(block=bi + 1, model=ai["model"], static_rejected=diagnostics["accepted"] - len(found),
                              queued=len(found), **diagnostics)
         for c in found:
+            if ai["model"]:
+                c.update(selection_model=ai["model"], selection_prompt=brain.RECORDED_PROMPT_VERSION)
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
                      captions=o.get("captions", True), status="queued", version=0)

@@ -1,17 +1,28 @@
 """Private clip metadata committed with the completed worker attempt."""
 
+from psycopg.types.json import Jsonb
+
 
 def publish(conn, attempt_id, clips):
+    recommended = sorted(
+        (clip for clip in clips if clip.get("selection_model") and clip.get("selection_prompt")
+         and clip.get("score") is not None),
+        key=lambda clip: (-clip["score"], clip["start"], clip["id"]),
+    )
+    ranks = {clip["id"]: rank for rank, clip in enumerate(recommended, 1)}
     with conn.cursor() as cursor:
         cursor.executemany(
             """INSERT INTO xoclip.clip_artifacts
             (attempt_id, clip_id, object_key, object_etag, size_bytes, title, start_seconds, end_seconds,
-             thumbnail_key, score, reason, description, hashtags, style, layout, hook, captions)
+             thumbnail_key, score, reason, description, hashtags, style, layout, hook, captions,
+             selection_model, selection_prompt, recommendation_rank)
             VALUES (%(attempt)s, %(id)s, %(key)s, %(etag)s, %(size)s, %(title)s, %(start)s, %(end)s,
                     %(thumbnail_key)s, %(score)s, %(reason)s, %(description)s, %(hashtags)s, %(style)s,
-                    %(layout)s, %(hook)s, %(captions)s)""",
+                    %(layout)s, %(hook)s, %(captions)s,
+                    %(selection_model)s, %(selection_prompt)s, %(recommendation_rank)s)""",
             [dict.fromkeys(("thumbnail_key", "score", "reason", "description", "hashtags", "style",
-                            "layout", "hook", "captions")) | c | {"attempt": attempt_id} for c in clips],
+                            "layout", "hook", "captions", "selection_model", "selection_prompt")) | c |
+             {"attempt": attempt_id, "recommendation_rank": ranks.get(c["id"])} for c in clips],
         )
 
 
@@ -27,7 +38,8 @@ def list_for_member(conn, workspace_id, job_id, user_id):
     return conn.execute(
         f"""SELECT clips.clip_id AS id, clips.title, clips.start_seconds AS start,
         clips.end_seconds AS end, clips.size_bytes AS size, clips.thumbnail_key, clips.score, clips.reason, clips.description,
-        clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions
+        clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions,
+        clips.recommendation_rank, md5(clips.object_key) AS media_revision
         {_VISIBLE} ORDER BY clips.start_seconds, clips.clip_id""",
         (workspace_id, job_id, user_id),
     ).fetchall()
@@ -36,6 +48,35 @@ def list_for_member(conn, workspace_id, job_id, user_id):
 def get_for_member(conn, workspace_id, job_id, user_id, clip_id):
     return conn.execute(f"SELECT clips.* {_VISIBLE} AND clips.clip_id = %s",
                         (workspace_id, job_id, user_id, clip_id)).fetchone()
+
+
+def choice_metadata(conn, workspace_id, job_id, user_id, ids):
+    rows = conn.execute(
+        f"""SELECT clips.clip_id, clips.attempt_id, md5(clips.object_key) AS media_revision,
+        clips.score, clips.selection_model, clips.selection_prompt, clips.recommendation_rank,
+        EXISTS (SELECT 1 FROM xoclip.clip_remakes AS remake
+                WHERE remake.attempt_id = clips.attempt_id AND remake.clip_id = clips.clip_id
+                  AND remake.status = 'done') AS is_remake
+        {_VISIBLE} AND clips.clip_id = ANY(%s)""",
+        (workspace_id, job_id, user_id, ids),
+    ).fetchall()
+    return {row["clip_id"]: row for row in rows}
+
+
+def record_choices(conn, workspace_id, job_id, user_id, events, metadata):
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO xoclip.clip_choice_events
+            (workspace_id, job_id, user_id, attempt_id, clip_id, media_revision,
+             kind, surface, position, sort, filters, score, model, prompt_version, recommendation_rank, is_remake)
+            VALUES (%(workspace_id)s, %(job_id)s, %(user_id)s, %(attempt_id)s, %(clip_id)s, %(media_revision)s,
+                    %(kind)s, %(surface)s, %(position)s, %(sort)s, %(filters)s, %(score)s, %(selection_model)s,
+                    %(selection_prompt)s, %(recommendation_rank)s, %(is_remake)s)
+            ON CONFLICT DO NOTHING""",
+            [event | metadata[event["clip_id"]] | {
+                "workspace_id": workspace_id, "job_id": job_id, "user_id": user_id, "filters": Jsonb(event["filters"]),
+            } for event in events],
+        )
 
 
 def update_details(conn, attempt_id, clip_id, title, description):

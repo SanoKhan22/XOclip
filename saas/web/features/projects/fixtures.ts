@@ -1,6 +1,6 @@
 import type { LocalClip } from "./local-project";
 
-export type Clip = { thumbnail?: string; local?: LocalClip; id: string; title: string; media?: string; assets?: { cover: string; video: string; download: string }; duration: string; hook?: string; score?: number; description?: string; hashtags?: string[] };
+export type Clip = { mediaRevision?: string; recommendationRank?: number; thumbnail?: string; local?: LocalClip; id: string; title: string; media?: string; assets?: { cover: string; video: string; download: string }; duration: string; hook?: string; score?: number; description?: string; hashtags?: string[] };
 
 type ProjectSummary = { id: string; title: string; filename: string; date: string; dateTime: string; sourceCover?: string; sourceDuration?: string; sourceDetails?: string };
 

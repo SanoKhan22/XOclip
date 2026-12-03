@@ -39,13 +39,21 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 
 ## 3. Measure what pilot creators actually choose
 
-**Files** — [saas/web/features/projects/project-detail.tsx](../saas/web/features/projects/project-detail.tsx), [saas/api/jobs.py](../saas/api/jobs.py), [saas/data/jobs.py](../saas/data/jobs.py), and [saas/data/migrations/](../saas/data/migrations/). Check for an existing event store before adding a migration. Keep the OpenAPI contract current.
+**Files** — [saas/web/features/projects/project-detail.tsx](../saas/web/features/projects/project-detail.tsx), [saas/api/jobs.py](../saas/api/jobs.py), [saas/data/artifacts.py](../saas/data/artifacts.py), and [saas/data/migrations/](../saas/data/migrations/). Check for an existing event store before adding a migration. Keep the OpenAPI contract current.
 
-- [ ] Define the persisted measurement contract with stable clip and job IDs, score and model provenance, original recommendation rank for the published result set, and displayed position when a clip comes into view. Capture sort and filter context. Use the existing default score order with a deterministic tie-breaker. Leave provenance absent when unknown for older or manually created clips.
-- [ ] Add workspace-authorized impression and download-request events. Derive identity from the session and verify clip ownership in FastAPI. Make retries idempotent and distinguish a clone or remake from the original recommendation. Define an observation window and count unique clip choices so repeated clicks cannot inflate the comparison.
-- [ ] Wire the existing grid, list, and clip dialog to report impressions and explicit download actions. A preview or signed URL issued during prefetch must leave the download count at zero. Verify that an analytics failure still lets the creator play and download clips.
-- [ ] Test cross-workspace denial, duplicate submissions, changed sort and filter, old clips, and grid, list, and dialog downloads. Run hosted API tests against disposable Postgres, plus web type checking and targeted Playwright project-view checks with Studio blocked.
+- [x] Define the persisted measurement contract with stable clip and job IDs, score and model provenance, original recommendation rank for the published result set, and displayed position when a clip comes into view. Capture sort and filter context. Use the existing default score order with a deterministic tie-breaker. Leave provenance absent when unknown for older or manually created clips.
+- [x] Add workspace-authorized impression and download-request events. Derive identity from the session and verify clip ownership in FastAPI. Make retries idempotent and distinguish a clone or remake from the original recommendation. Define an observation window and count unique clip choices so repeated clicks cannot inflate the comparison.
+- [x] Wire the existing grid, list, and clip dialog to report impressions and explicit download actions. A preview or signed URL issued during prefetch must leave the download count at zero. Verify that an analytics failure still lets the creator play and download clips.
+- [x] Test cross-workspace denial, duplicate submissions, changed sort and filter, old clips, and grid, list, and dialog downloads. Run hosted API tests against disposable Postgres, plus web type checking and targeted Playwright project-view checks with Studio blocked.
 - [ ] Produce a pilot summary with the number of eligible projects and shown clips, unique download requests by original rank and displayed position, and examples where lower-ranked clips were picked. Treat small samples as qualitative evidence and compare clips within the same project and model where possible.
+
+
+### Read and release the pilot measurement
+
+- An impression means 25% of a card entered the viewport or the creator opened the clip dialog. Position is the one-based index after sort and filters. A dialog with no matching card has no position. A download request is an explicit action after a download link is available. Link prefetch and playback do not count.
+- Postgres records at most one impression per account, clip media revision and view context per UTC day. It records the first download request per account and media revision that day. Original rank is fixed at publication for scored clips with a known AI model and prompt. Legacy and fallback clips have an unknown rank. A remake has a different opaque media revision and gets its own choice records.
+- Run the [operator report](../scripts/report_clip_choices.sql) for a workspace and an explicit UTC date range. Review eligible projects, clips with impressions, and unique requests by rank, shown position and surface. The report excludes remakes and unknown provenance. A download request measures creator choice. Export completion and audience outcomes remain outside this report.
+- Apply migration `0019_clip_choices.sql` before updating the Modal deployment. The API runtime needs INSERT and a role-specific INSERT policy on the new table. Keep reads with the operator connection and direct authenticated users and the worker outside the table grants. Retain the additive migration during rollback and restore the previous worker, API and dashboard build together.
 
 ## 4. Improve the explanation and test additional cues
 
