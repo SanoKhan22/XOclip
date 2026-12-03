@@ -78,6 +78,19 @@ def main():
         assert request.url.path == "/helix/videos"
         if request.headers["authorization"] == "Bearer app-token-1":
             return httpx.Response(401)
+        if "user_id" in request.url.params:
+            expected = {"user_id": "42", "type": "archive", "sort": "time", "first": "10"}
+            cursor = request.url.params.get("after")
+            if cursor:
+                expected["after"] = cursor
+            assert dict(request.url.params) == expected
+            if cursor == "unavailable":
+                return httpx.Response(503)
+            rows = [
+                {"id": "13" if cursor else "12", "title": "Fixture archive", "user_id": "42",
+                 "type": "archive", "created_at": "2026-12-01T10:00:00Z", "duration": "1h2m3s"},
+            ]
+            return httpx.Response(200, json={"data": rows, "pagination": {} if cursor else {"cursor": "page+2=="}})
         video = request.url.params["id"]
         if video == "504":
             return httpx.Response(504)
@@ -146,6 +159,10 @@ def main():
         creator = created.json()
         assert creator["name"] == "Creator A" and creator["defaults"]["min_len"] == 15
         item = creator_url + "/" + creator["id"]
+        recordings = item + "/twitch-vods"
+        assert client.get(recordings).status_code == 401
+        assert client.get(recordings, headers=bearer("second")).status_code == 404
+        assert client.get(recordings, headers=owner).status_code == 409
         assert client.get(item, headers=bearer("second")).status_code == 404
         assert client.patch(item, headers=bearer("second"), json={"name": "Other"}).status_code == 404
         assert client.post(creator_url, headers=owner, json={"name": "Creator A"}).json()["id"] != creator["id"]
@@ -182,10 +199,20 @@ def main():
         for video, status_code in (("99", 422), ("404", 404), ("504", 503)):
             assert client.post(preview, headers=owner, json={"url": f"https://twitch.tv/videos/{video}"}).status_code == status_code
         assert token_requests == 2
+        page = client.get(recordings, headers=bearer("second"))
+        assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
+        assert page.json() == {"items": [{"video_id": "12", "title": "Fixture archive",
+                                          "broadcaster_login": "fixture", "duration_seconds": 3723,
+                                          "created_at": "2026-12-01T10:00:00Z"}], "next_cursor": "page+2=="}
+        more = client.get(recordings, headers=owner, params={"cursor": page.json()["next_cursor"]})
+        assert more.json()["items"][0]["video_id"] == "13" and more.json()["next_cursor"] is None
+        assert client.get(recordings, headers=owner, params={"cursor": "x" * 513}).status_code == 422
+        assert client.get(recordings, headers=owner, params={"cursor": "unavailable"}).status_code == 503
         assert client.post(preview, headers=owner, json={"url": "https://127.0.0.1/videos/12"}).status_code == 422
         assert client.delete(channel, headers=bearer("second")).status_code == 403
         assert client.delete(channel, headers=owner).json()["twitch_channel"] is None
         print("PASS Twitch channel ownership, VOD preview, token refresh and provider errors")
+        print("PASS Twitch recording pages enforce workspace access, preserve opaque cursors and report provider failure")
         print("PASS creator profiles persist defaults, validate updates and enforce workspace roles")
         print("PASS workspace lookup and listing depend on membership and hide foreign workspaces")
 

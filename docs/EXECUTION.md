@@ -285,7 +285,9 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 - [ ] Run consenting creator sessions on the existing MP4 path. Record which clips creators keep, which moments they say were missed, time to playback, repeat usage, and cost per usable export. Use the [recorded pilot runbook](RECORDED-PILOT.md#weekly-measurement).
 - [x] Implement and fixture-test [Twitch VOD preview](RECORDED-PILOT.md#first-hosted-recorded-link-slice) in the shared composer. Verify provider identity, creator linkage and metadata errors.
-- [ ] Apply migration 0017 and configure the Twitch server credentials. Verify the live linked-channel and VOD preview flow before enabling a media importer.
+- [x] Apply migration 0017 and configure the Twitch server credentials. Direct metadata and signed-in channel linkage were verified.
+- [x] Add `GET /v1/workspaces/{workspace_id}/creators/{creator_id}/twitch-vods` and the matching Creator Clips picker. Verify authorization, linked broadcaster scoping, opaque cursor handling, provider failures and preview without clip admission. See the [recorded pilot checks](RECORDED-PILOT.md#first-hosted-recorded-link-slice).
+- [ ] Deploy the picker API and Next.js export together and verify the signed-in flow on 8769. If browsing fails, check the picker request first. A 409 means the creator needs a linked channel. A 503 indicates the Twitch provider or its configuration could not serve the page.
 - [ ] After confirming an authorized media path, admit one supported link format into the existing R2 and FastAPI flow. Verify workspace access, source duration, request replay and finished playback. Keep platform enablement independent so an import failure can be rolled back separately.
 
 ### C. Hosted Live

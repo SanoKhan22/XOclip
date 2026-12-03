@@ -1,12 +1,13 @@
 """Public Twitch metadata for workspace-owned creator profiles."""
 
+from datetime import datetime
 from threading import Lock
 from time import monotonic
 import re
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from saas.data import creators
@@ -34,6 +35,15 @@ class VODPreview(BaseModel):
     duration_seconds: int
 
 
+class Recording(VODPreview):
+    created_at: datetime
+
+
+class RecordingsPage(BaseModel):
+    items: list[Recording]
+    next_cursor: str | None
+
+
 class TwitchMetadata:
     def __init__(self, client, client_id, secret):
         self.client = client
@@ -55,9 +65,9 @@ class TwitchMetadata:
                 self.refresh_at = monotonic() + max(0, int(payload["expires_in"]) - 60)
             return self.token
 
-    def lookup(self, resource, parameter, value):
+    def page(self, resource, params):
         def read(token):
-            return self.client.get(f"https://api.twitch.tv/helix/{resource}", params={parameter: value},
+            return self.client.get(f"https://api.twitch.tv/helix/{resource}", params=params,
                                    headers={"Client-Id": self.client_id, "Authorization": f"Bearer {token}"})
 
         try:
@@ -66,11 +76,19 @@ class TwitchMetadata:
             if response.status_code == 401:
                 response = read(self._token(rejected=token))
             response.raise_for_status()
-            rows = response.json()["data"]
+            payload = response.json()
+            rows = payload["data"]
+            cursor = payload.get("pagination", {}).get("cursor")
+            if cursor is not None and (not isinstance(cursor, str) or not 1 <= len(cursor) <= 512):
+                raise ValueError("Malformed provider cursor")
             if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
                 raise ValueError("Malformed provider response")
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError):
             raise HTTPException(503, "Twitch metadata is temporarily unavailable.") from None
+        return rows, cursor
+
+    def lookup(self, resource, parameter, value):
+        rows, _ = self.page(resource, {parameter: value})
         return rows[0] if rows else None
 
 
@@ -106,6 +124,43 @@ def disconnect_channel(workspace_id: UUID, creator_id: UUID, response: Response,
     return creators.set_twitch_channel(conn, workspace_id, creator_id, None)
 
 
+def duration_seconds(value):
+    duration = DURATION.fullmatch(str(value))
+    if duration is None:
+        raise HTTPException(503, "Twitch returned invalid video metadata.")
+    hours, minutes, seconds = (int(part or 0) for part in duration.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+@router.get("/twitch-vods", response_model=RecordingsPage)
+def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
+                    response: Response, user_id: UserId, conn: Database,
+                    cursor: str | None = Query(default=None, min_length=1, max_length=512)):
+    authorize(conn, workspace_id, user_id, response)
+    channel = find(conn, workspace_id, creator_id)["twitch_channel"]
+    if channel is None:
+        raise HTTPException(409, "Connect a Twitch channel in Creator Setup first.")
+    params = {"user_id": channel["id"], "type": "archive", "sort": "time", "first": "10"}
+    if cursor:
+        params["after"] = cursor
+    rows, next_cursor = metadata(request).page("videos", params)
+    items = []
+    try:
+        for row in rows:
+            video_id = row.get("id")
+            if (row.get("user_id") != channel["id"] or row.get("type") != "archive"
+                    or not isinstance(video_id, str) or not re.fullmatch(r"[0-9]{1,24}", video_id)):
+                raise HTTPException(503, "Twitch returned invalid video metadata.")
+            total = duration_seconds(row.get("duration"))
+            if total > 0:
+                items.append(Recording(video_id=video_id, title=row.get("title"),
+                                       broadcaster_login=channel["login"], duration_seconds=total,
+                                       created_at=row.get("created_at")))
+    except ValidationError:
+        raise HTTPException(503, "Twitch returned invalid video metadata.") from None
+    return RecordingsPage(items=items, next_cursor=next_cursor)
+
+
 @router.post("/twitch-vod/preview", response_model=VODPreview)
 def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Request,
             response: Response, user_id: UserId, conn: Database):
@@ -121,11 +176,9 @@ def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Requ
         raise HTTPException(404, "Twitch video not found.")
     if row.get("user_id") != channel["id"]:
         raise HTTPException(422, "This video belongs to a different Twitch channel.")
-    duration = DURATION.fullmatch(str(row.get("duration", "")))
-    if row.get("id") != url[1] or not duration:
+    if row.get("id") != url[1]:
         raise HTTPException(503, "Twitch returned invalid video metadata.")
-    hours, minutes, seconds = (int(value or 0) for value in duration.groups())
-    total = hours * 3600 + minutes * 60 + seconds
+    total = duration_seconds(row.get("duration"))
     if total < 1:
         raise HTTPException(422, "This video does not have a recorded duration yet.")
     try:

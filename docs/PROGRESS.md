@@ -11,12 +11,14 @@ steps, verification, debugging, and agent handoffs.
 
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
-- [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch preview slice](EXECUTION.md#b-recorded-pilot-and-links) after provider credentials and migration 0017 are configured. Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
+- [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch recordings picker](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
 ## Cloud cutover verification
+
+- 2026-12-03 — Added on-demand Twitch archive browsing in Creator Clips. `python tests/test_hosted_identity.py` passed against disposable PostgreSQL 17 with the limited API role and fixture providers. An isolated Next.js production export passed all 22 hosted dashboard browser checks, including two-page browsing, metadata preview and zero clip submissions on desktop and mobile. The development server issued four project-detail requests where the existing fixture expected two. The production export issued two. TypeScript and nginx configuration checks passed. The release and signed-in smoke remain open. No Modal jobs ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
 
 - 2026-12-03 — Reused the Studio media helpers in an isolated HLS transfer check. Fetching the full audio and one six-second video range transferred about 67% fewer bytes than the full 60-second fixture. Verified the expected output duration and that audio-only fetched zero video segments. No provider or Modal calls ran. A broadcaster-authorized Twitch recording is still needed for a real-media import check. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
 

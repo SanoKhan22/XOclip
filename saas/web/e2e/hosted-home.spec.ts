@@ -446,6 +446,17 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
     if (route.request().method() === "POST") submissions++;
     return route.fulfill({ json: [] });
   });
+  let pages = 0;
+  await page.route(`**${base}/creator-fixture/twitch-vods**`, (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    expect(cursor).toBe(pages++ === 0 ? null : "page+2==");
+    return route.fulfill({ json: {
+      items: [{ video_id: cursor ? "12" : "10", title: cursor ? "Older archive" : "Latest archive",
+        broadcaster_login: "fixture", created_at: "2026-12-01T10:00:00Z", duration_seconds: 300 }],
+      next_cursor: cursor ? null : "page+2==",
+    } });
+  });
   await page.route(`**${base}/creator-fixture/twitch-vod/preview`, (route) => {
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
     return route.request().postDataJSON().url.endsWith("/99")
@@ -465,6 +476,17 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await linkField.fill("https://www.twitch.tv/videos/12");
   await linkField.press("Enter");
   await expect(page.getByText("Fixture replay", { exact: true })).toBeVisible();
+  expect(pages).toBe(0);
+  await page.getByRole("button", { name: "Browse Twitch recordings" }).click();
+  await expect(page.getByText("Latest archive", { exact: true })).toBeVisible();
+  await expect(page.locator("time[datetime]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Load more recordings" }).click();
+  await expect(page.getByText("Latest archive", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Older archive/ }).click();
+  await expect(linkField).toHaveValue("https://www.twitch.tv/videos/12");
+  await expect(page.getByText("Fixture replay", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more recordings" })).toHaveCount(0);
+  expect(pages).toBe(2);
   await expect(page.getByRole("button", { name: "Make clips" })).toBeDisabled();
   expect(submissions).toBe(0);
   await page.getByRole("link", { name: "Setup", exact: true }).click();
