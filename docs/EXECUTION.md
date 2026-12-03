@@ -241,7 +241,7 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 
 ## Pilot delivery plan
 
-Start with **A1**. A2 can follow once the job state and log evidence in A1 are stable. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
+Complete the active [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint), then resume the next unchecked pilot task. The regular delivery plan starts with **A1**. A2 can follow once the job state and log evidence in A1 are stable. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
 
 ### A1. Automatic recorded-job recovery
 
@@ -301,8 +301,12 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [ ] Connect the existing AI Settings controls to the hosted contract. Preserve provider and model selection, discovery, save and connection testing. The hosted screen must read and test the configuration the recorded worker actually uses. Verify operator authorization and keep provider keys out of browser responses and logs.
   - [ ] Apply the [dashboard component goals](PRD.md#dashboard-component-and-design-goals) to the existing AI form. Reuse the shared button and use shared shadcn/ui primitives for fields, feedback and loading states wherever they cover the interaction. Use Lucide and display clear text for connection outcomes.
   - [ ] Review desktop and mobile on 8769. Verify keyboard use and loading, unconfigured, testing, success and failure states. With 8768 stopped, verify that each supported action works and the screen makes zero Studio requests. Remove its Studio calls and any proxy entries with no remaining callers.
-- [ ] Run one short, budgeted cloud MP4 through Studio's shared selector. Correlate `ai.call_completed` and `ai.selection_finished` by job and attempt. Verify the configured model, clip scores and reasons. Confirm the recorded score cutoff with the owner before changing ranked selection behavior.
+- [ ] Run one short, budgeted cloud MP4 through Studio's shared selector. Correlate `ai.call_completed` and `ai.selection_finished` by job and attempt. Verify the configured model, clip scores and reasons. Use the [recorded AI scoring checklist](AI-VIRALITY-SCORING.md) to verify selection diagnostics and preserve the current ranked behavior.
 - [ ] Persist AI usage for hosted processing and show it on the existing dashboard. Capture model, purpose, input/output token counts when reported, and selection method for the job. Display AI tokens separately from processing minutes. Verify workspace isolation and stable totals after retries. Verify the same behavior on an authorized Twitch VOD once link intake is available.
+
+##### Recorded AI scoring checkpoint
+
+- [ ] Complete the ordered [AI virality scoring implementation plan](AI-VIRALITY-SCORING.md). Verify selection diagnostics, creator-choice tracking, explanation and pause-cue experiments, and the hosted workflow before returning to regular pilot work. Record completed checks in the scoring plan and evidence in the progress log.
 
 ##### Switching AI providers and models
 

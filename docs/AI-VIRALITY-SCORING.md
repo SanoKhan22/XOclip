@@ -1,0 +1,55 @@
+# AI virality scoring implementation plan
+
+**Goal** — Explain why a recorded job produced its results, give creators useful reasons for each recommendation, and measure which clips they choose.
+
+**Architecture** — Keep one recorded selector in Studio for local regression tests and hosted Modal processing. FastAPI and Supabase handle authenticated pilot analytics. The existing Next.js project view shows clip reasons and records review actions.
+
+**Tech stack** — Python, FastAPI, Modal, Supabase Postgres, Cloudflare R2, Next.js, TypeScript, and Playwright.
+
+Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-scoring), [AI selection and usage parity](EXECUTION.md#b1-ai-selection-and-usage-parity), and the [capacity runbook](CAPACITY.md#verification-sequence) before implementing. Execute the tasks below in order. Mark each box only after observing the expected result. Record the command, environment, result, and relevant job and attempt IDs in [PROGRESS.md](PROGRESS.md). Commit each verified slice with checks and any open items.
+
+## Scope and guardrails
+
+- Use the existing pipeline from [recorded selection](../studio/brain.py) through [rendering](../studio/recorded.py), [hosted processing](../saas/workers/runner.py), and [clip delivery](../saas/workers/delivery.py). Use the existing dashboard at port 8769 for UI checks.
+- During instrumentation, preserve score ordering, timestamp snapping, the 35% overlap limit measured against the shorter clip, and current fallback behavior. A valid empty model response may give zero clips. A loudness fallback score of 50 identifies a different selection method. Keep the existing recorded score range of 0–100 and leave thresholds and weights outside this milestone.
+- Treat score as a model judgment about the clip. Use creator actions to measure what creators choose. Measuring audience performance requires later publishing and platform data. [Quso export benchmark and methodology](https://quso.ai/research/short-form-benchmarks-2026)
+- Use synthetic or consented fixtures. Keep transcripts, prompts, raw model responses, media URLs, and credentials out of operational events. Start offline and check remaining Modal and provider spend before hosted verification. Keep Live judging, Twitch intake, trend scoring, and automated prompt tuning on their existing roadmap.
+
+## 1. Capture the current behavior
+
+- [ ] Trace `studio.brain.find_clips` through the worker's `ai.selection_finished` event and final delivery. Record the distinction between candidates accepted for rendering and clips delivered.
+- [ ] Record the operator-selected model, duration settings, and safe event counts from the previous Bolt job references in the progress log. Keep the historical zero-clip cause unresolved unless the available evidence identifies it.
+- [ ] Run `python tests/test_clip_overlap.py` and `python tests/run.py` before editing Studio. Save candidate ordering, selected timestamps, and fallback outputs from deterministic fixtures for parity checks.
+
+## 2. Make zero-clip results explainable
+
+**Files** — [studio/brain.py](../studio/brain.py), [studio/recorded.py](../studio/recorded.py), [saas/workers/runner.py](../saas/workers/runner.py), and [tests/test_hosted_worker.py](../tests/test_hosted_worker.py). Reuse the existing worker event and register the selector regression fixture with the Studio suite.
+
+- [ ] Add failing fixtures for no speech, too few lines to call AI, a valid empty reply, a malformed reply, provider failure with loudness fallback, and a valid candidate. Include candidates rejected for invalid timestamp or window, bounds or duration, overlap, and the clip limit.
+- [ ] Return aggregate diagnostics alongside the selector's existing model, token count, and note. Capture a prompt version, the effective model or fallback method, attempted and successful windows, AI and fallback candidates separately, accepted count, and rejection counts with stable reason codes. Count remaining candidates after the clip limit separately from rejected candidates. Keep successful empty replies distinct from malformed replies and provider failures.
+- [ ] Add the summary to `ai.selection_finished` with its existing job and attempt context. Record final delivery independently so a render or publish failure can be traced after selection succeeds. Cover multiple selection windows or blocks and avoid double-counting a retried attempt in job-level reporting.
+- [ ] Rerun the overlap and Studio suites and worker fixtures. Assert identical selected timestamps, scores, order, and fallback for baseline cases. Assert that an operator can trace a zero-clip fixture to its first failing stage using counts and event IDs alone.
+
+## 3. Measure what pilot creators actually choose
+
+**Files** — [saas/web/features/projects/project-detail.tsx](../saas/web/features/projects/project-detail.tsx), [saas/api/jobs.py](../saas/api/jobs.py), [saas/data/jobs.py](../saas/data/jobs.py), and [saas/data/migrations/](../saas/data/migrations/). Check for an existing event store before adding a migration. Keep the OpenAPI contract current.
+
+- [ ] Define the persisted measurement contract with stable clip and job IDs, score and model provenance, original recommendation rank for the published result set, and displayed position when a clip comes into view. Capture sort and filter context. Use the existing default score order with a deterministic tie-breaker. Leave provenance absent when unknown for older or manually created clips.
+- [ ] Add workspace-authorized impression and download-request events. Derive identity from the session and verify clip ownership in FastAPI. Make retries idempotent and distinguish a clone or remake from the original recommendation. Define an observation window and count unique clip choices so repeated clicks cannot inflate the comparison.
+- [ ] Wire the existing grid, list, and clip dialog to report impressions and explicit download actions. A preview or signed URL issued during prefetch must leave the download count at zero. Verify that an analytics failure still lets the creator play and download clips.
+- [ ] Test cross-workspace denial, duplicate submissions, changed sort and filter, old clips, and grid, list, and dialog downloads. Run hosted API tests against disposable Postgres, plus web type checking and targeted Playwright project-view checks with Studio blocked.
+- [ ] Produce a pilot summary with the number of eligible projects and shown clips, unique download requests by original rank and displayed position, and examples where lower-ranked clips were picked. Treat small samples as qualitative evidence and compare clips within the same project and model where possible.
+
+## 4. Improve the explanation and test additional cues
+
+- [ ] Review fixture clips with a versioned rubric for **Opening** (what happens in the first few seconds), **Standalone Flow** (whether strangers can follow it), and **Payoff** (what makes the clip worth finishing). Keep the existing on-video headline as a separate field.
+- [ ] Keep the existing one-line `reason` field. Try a prompt revision that grounds the reason in the clip and identifies a concrete strength or weakness. Verify the existing project view handles new, older, missing, and fallback reasons in grid, list, and dialog. Preserve the baseline ranking algorithm while comparing the revised prompt.
+- [ ] Test explicit pause cues derived from the gap between timestamped words. Compare the same sources and settings against the baseline. Use a short set with dialogue, a deliberate pause, and ordinary speech. Record selection quality, candidate yield, token use, latency, and boundary accuracy. Check that the added cues stay in the selector input and never appear in captions.
+- [ ] Record a ship or defer decision for each prompt change, based on the paired results. Version accepted changes and document how to restore the previous prompt for new jobs. Document speaker-turn labels and numeric sub-scores as later experiments, with reliable speaker identification and evidence that creators benefit as their respective prerequisites.
+
+## 5. Verify the hosted workflow and return to the pilot plan
+
+- [ ] Review the remaining Modal and provider budget under the [capacity runbook](CAPACITY.md#verification-sequence). Use one short, known clip-worthy MP4 through the existing 8769 workflow. Keep extra model comparisons offline or record the cost and reason before running them.
+- [ ] Verify on the hosted attempt that the pinned model and prompt version match the job, candidate counts explain the outcome, and a published clip has a score and reason. Verify an explicit download produces one authorized event with the displayed position. Record the job ID, attempt ID, elapsed time, token counts, and known cost or estimate.
+- [ ] Record fixture and hosted results, pilot evidence available so far, rollback instructions, and any deferred experiments in [PROGRESS.md](PROGRESS.md). Keep a failed or blocked required check open with its next action.
+- [ ] Mark the [scoring checkpoint](EXECUTION.md#recorded-ai-scoring-checkpoint) and its progress item complete once the required checks pass. Resume the next unchecked item in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). Continue observing creator choices through normal pilot use.

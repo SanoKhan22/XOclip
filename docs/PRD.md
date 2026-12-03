@@ -86,6 +86,12 @@ Keep provider credentials in Modal and store the active provider and model as no
 
 Record which selection configuration a job was admitted with so a change applies only to new jobs. Use that configuration for retries and record which model actually generated candidates, or whether the existing loudness fallback was used. A failed model test leaves the active default in place. A switch between paid providers requires an explicit operator choice. [Provider switching checks](EXECUTION.md#switching-ai-providers-and-models)
 
+### Recorded clip scoring
+
+Studio's shared recorded selector ranks candidate clips with a model score from 0 to 100 and a short reason. The score reflects the model's judgment about the clip. Measure whether creators choose it through pilot impressions and explicit download requests. Compare original recommendation rank with the position the creator saw in the existing project view.
+
+Track model and prompt version, candidate counts, rejection reasons, and fallback by job attempt. Test changes to clip reasons and transcript cues on comparable sources before promoting them. The [AI virality scoring plan](AI-VIRALITY-SCORING.md) owns implementation order and acceptance checks.
+
 ## Engineering sequence
 
 Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the initial release runnable as a reference. Separate code by responsibility in small changes and verify each change on the branch before starting the next one. Use a short-lived branch when a change spans several independent components or needs separate review. Keep the engine MIT-licensed and record the licensing scope of new hosted modules.
