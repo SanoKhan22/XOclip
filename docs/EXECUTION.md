@@ -290,6 +290,12 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 - [ ] Deploy the picker API and Next.js export together and verify the signed-in flow on 8769. If browsing fails, check the picker request first. A 409 means the creator needs a linked channel. A 503 indicates the Twitch provider or its configuration could not serve the page.
 - [ ] After confirming an authorized media path, admit one supported link format into the existing R2 and FastAPI flow. Verify workspace access, source duration, request replay and finished playback. Keep platform enablement independent so an import failure can be rolled back separately.
 
+#### B1. AI selection and usage parity
+
+- [ ] Connect the existing AI Settings controls to the hosted contract. Inventory Studio provider/model selection, model discovery and connection tests. Start with one pilot provider and a server-side credential. Verify authorization and keep provider keys out of browser responses and logs.
+- [ ] Run one short, budgeted cloud MP4 through Studio's shared selector. Verify the selected model, clip score and reason. Use a provider fixture to verify AI success and loudness fallback independently. Confirm the recorded score cutoff with the owner before changing the current ranked selection behavior.
+- [ ] Persist AI usage for hosted processing and show it on the existing dashboard. Capture model, purpose, input/output token counts when reported, and selection method for the job. Verify workspace isolation and stable totals after retries. Verify the same behavior on an authorized Twitch VOD once link intake is available.
+
 ### C. Hosted Live
 
 - [ ] Define a persisted session, ownership, allowance reservation and deadline in the PRD before enabling capture. Verify 600-second accounting across simultaneous starts, reconnects and worker restarts with simulated input first.
@@ -300,7 +306,13 @@ Start with **A1**. A2 can follow once the job state and log evidence in A1 are s
 
 - [ ] Complete verified email, recovery and account lifecycle checks before expanding invites. Follow the cutover checklist for selective Studio import and retirement.
 - [ ] Draft pricing from measured costs. Test the append-only credit ledger, payment replay, refunds and reconciliation before enabling paid purchases.
-- [ ] Use cohort evidence to order brand kits, asset libraries, publishing, analytics, teams and advanced editing. Use the same versioned API contracts for future mobile, public REST and MCP. Review and verify each workflow as a separate release.
+- [ ] Use cohort evidence to order brand kits, asset libraries, teams and advanced editing. Use the same versioned API contracts for future mobile, public REST and MCP. Review and verify each workflow as a separate release.
+
+### E. Operator, analytics and publishing parity
+
+- [ ] Extend the existing operator view from queue and attempt lookup to account creation, job and clip activity, email delivery status when mail is enabled, and aggregate usage. Verify regular accounts cannot read operator data and drill-down uses safe job or attempt identifiers.
+- [ ] Connect the existing creator activity and analytics surfaces to hosted job, clip and publish records. Verify date ranges and workspace totals with a fixture containing successful, failed and cancelled jobs. Verify provider metrics once one publishing integration is available.
+- [ ] Connect the existing Connected Apps and clip Post controls to one hosted provider. Verify connect and disconnect, post status, safe retry without duplicate publishing, and persistence after refresh. Use the existing [posting endpoint backlog](#batch-2-and-batch-3-fastapi-contract) and verify with an authorized account before adding scheduling and additional providers.
 
 ## Cloud dashboard cutover
 

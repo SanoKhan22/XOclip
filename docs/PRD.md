@@ -49,6 +49,8 @@ The first product milestone is reliable recorded clipping for a small invited co
 3. **Hosted Live.** Start with one platform and the existing Creator Live tab. Ship start, stop, reconnect and manual clips under the separate 600-second daily allowance. Add automatic clipping after verifying session recovery and allowance enforcement.
 4. **Account lifecycle and expansion.** Finish verified email, recovery, account deletion, and selected Studio import as required for wider rollout and cutover. Add paid credits after measuring cost per usable output. Sequence brand kits and asset libraries, publishing and analytics, team access, mobile, public API and MCP by user demand and the readiness of their backend contracts.
 
+Studio workflows remain part of the cloud migration. The existing Next.js dashboard should carry forward AI provider settings and usage, operator account and job activity, creator activity and publishing analytics, and social connections and posting. Reuse shared Studio behavior where it fits. Store hosted state and audit events by workspace or operator role as appropriate. Show XOclip activity from hosted job and clip records. Show social engagement from provider-reported metrics and preserve the distinction between an unavailable metric and a measured zero. Release publishing one provider at a time after a controlled end-to-end post.
+
 The current rollout order and acceptance checks live in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). The [capacity runbook](CAPACITY.md) separates estimated scenarios from measured cloud performance.
 
 ## Engineering sequence
