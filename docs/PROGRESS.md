@@ -12,7 +12,7 @@ steps, verification, debugging, and agent handoffs.
 Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to trace what to reuse and which hosted acceptance checks are still open.
 
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] **Recorded AI follow-up.** The stable scorer generated three clips on the real upload. Modal v25 has the caption-label fix and the local FFmpeg replay showed no numbering in the sampled output. Verify the signed-in shrimp remake when browser access is available. The [wombat fixture](../tests/fixtures/recorded-scoring-boundaries.md#wombat-cut-opens-on-the-previous-chapter) covers a corrected proposal. Automatic topic repair remains experimental.
+- [x] **Recorded AI scoring milestone closed.** On 2026-12-04 the owner accepted the real-upload verification and the v25 caption fix. Keep the signed-in shrimp remake and automatic topic repair as follow-ups in the [scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
 - [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch recordings picker](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
 - [ ] Connect the existing AI Settings screen using shared UI components and verify [hosted AI selection and usage parity](EXECUTION.md#b1-ai-selection-and-usage-parity) on an MP4 before treating Twitch link clipping as complete.

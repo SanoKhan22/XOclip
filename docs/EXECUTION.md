@@ -306,7 +306,7 @@ Complete the active [recorded AI scoring checkpoint](#recorded-ai-scoring-checkp
 
 ##### Recorded AI scoring checkpoint
 
-- [ ] Complete the ordered [AI virality scoring implementation plan](AI-VIRALITY-SCORING.md). Verify selection diagnostics, creator-choice tracking, explanation and pause-cue experiments, and the hosted workflow before returning to regular pilot work. Record completed checks in the scoring plan and evidence in the progress log.
+- [x] Close the recorded scoring milestone with the owner’s acceptance on 2026-12-04. The real upload, selection diagnostics, creator-choice tracking, and caption fix are documented in the [scoring plan](AI-VIRALITY-SCORING.md). The hosted remake remains an unchecked follow-up. Resume the recorded recovery rollout.
 
 ##### Switching AI providers and models
 
