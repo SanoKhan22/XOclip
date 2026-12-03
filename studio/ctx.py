@@ -41,15 +41,11 @@ def as_user(u):
 
 
 def bind(fn):
-    """Wrap fn so it runs as the current user, even on another thread (threads do not inherit this)."""
-    u = _uid.get()
+    """Run fn with the caller's context, including its user, on another thread."""
+    context = contextvars.copy_context()
 
     def run(*a, **k):
-        token = _uid.set(u)
-        try:
-            return fn(*a, **k)
-        finally:
-            _uid.reset(token)
+        return context.copy().run(fn, *a, **k)
 
     return run
 

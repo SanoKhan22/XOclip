@@ -79,7 +79,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
     phase = "staging"
     try:
         # Keep engine initialization inside the attempt so Modal's dispatcher can stay lightweight.
-        from studio import ctx, recorded, render
+        from studio import ctx, recorded, render, usage
 
         render.install_fonts()
         with TemporaryDirectory(prefix="xoclip-attempt-") as directory, ctx.as_user(str(claim.workspace_id)):
@@ -93,8 +93,15 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
             state = {"id": str(job_id), "dir": str(directory), "kind": "video", "creator": None,
                      "title": claim.filename, "uploader": "", "options": {**recorded.DEFAULTS, **claim.clip_options},
                      "source": {"type": "file", "path": str(source), "name": claim.filename}}
-            (engine or recorded.run)(state, update=update, checkpoint=checkpoint,
-                                     log=lambda _message: None, clip_ready=lambda job, _clip: checkpoint(job))
+            def report_ai_call(tokens_in, tokens_out, purpose):
+                event("ai.call_completed", tokens_in=tokens_in, tokens_out=tokens_out, purpose=purpose)
+
+            with usage.report_to(report_ai_call):
+                (engine or recorded.run)(state, update=update, checkpoint=checkpoint,
+                                         log=lambda _message: None, clip_ready=lambda job, _clip: checkpoint(job))
+            if selection := state.get("ai"):
+                event("ai.selection_finished", model=selection.get("model") or None,
+                      selection_tokens=selection["tokens"], loudness_only=bool(selection.get("note")))
             clips = [clip for clip in state["clips"] if clip.get("status") == "done"]
             if state["clips"] and not clips:
                 raise RuntimeError("no clips rendered")

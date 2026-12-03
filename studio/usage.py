@@ -2,6 +2,8 @@
 
 Nothing is charged for and nothing is limited here. The AI key belongs to whoever runs this server, and their AI
 service bills them directly; this is only so they (and each user) can see where the tokens went."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 import threading
 import time
 from collections import defaultdict
@@ -12,6 +14,17 @@ from . import ai, config, ctx, db
 
 _where = threading.local()
 _brief: dict = {}    # user -> (when, summary). Dropped the moment they make another AI call.
+_reporter = ContextVar("xoclip_ai_usage_reporter", default=None)
+
+
+@contextmanager
+def report_to(reporter):
+    """Give the caller ownership of usage reporting for this engine run."""
+    token = _reporter.set(reporter)
+    try:
+        yield
+    finally:
+        _reporter.reset(token)
 
 
 def set_context(creator=None, where=None):
@@ -20,6 +33,10 @@ def set_context(creator=None, where=None):
 
 
 def record(tokens_in: int, tokens_out: int, purpose: str):
+    reporter = _reporter.get()
+    if reporter is not None:
+        reporter(tokens_in, tokens_out, purpose)
+        return
     uid = ctx.uid_or_none()
     if not uid:
         return

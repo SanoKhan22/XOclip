@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 os.environ["XOCLIP_DATA"] = tempfile.mkdtemp(prefix="pc-ai-")
 os.environ["DATABASE_URL"] = ""
@@ -112,6 +113,29 @@ with ctx.as_user(u1.id):
     check("usage says which AI is set", s["ready"] and s["provider"] == "Gemini" and s["model"] == "model-a")
 with ctx.as_user(u2.id):
     check("another user sees none of it", usage.summary({})["calls_total"] == 0)
+
+# Hosted attempts have no Studio user row or usage database.
+reported = []
+with ctx.as_user("hosted-workspace"), usage.report_to(lambda *call: reported.append(call)):
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        clips, info = pool.submit(ctx.bind(brain.find_clips), words, np.zeros(60), 60.0).result()
+check("hosted selection reports usage from a bound worker thread",
+      info["model"] == "model-a" and clips[0]["score"] == 80
+      and reported == [(100, 30, "Video: finding clips")])
+with ctx.as_user(u1.id):
+    check("hosted usage sink does not leak to subsequent Studio work",
+          usage.summary({})["calls_total"] == 1)
+    brain.ask_ai("test legacy usage after hosted scope")
+    check("Studio still writes its own usage after the hosted scope",
+          usage.summary({})["calls_total"] == 2 and len(reported) == 1)
+
+os.environ["XOCLIP_AI_KEY"] = ""
+config._kept.clear()
+with ctx.as_user("hosted-workspace"), usage.report_to(lambda *call: reported.append(call)):
+    clips, info = brain.find_clips(words, np.ones(60), 60.0)
+check("missing credentials use loudness with an explicit reason and no reported AI call",
+      not info["model"] and bool(clips) and all(clip["score"] == 50 and
+      "loudness" in clip["reason"] for clip in clips) and len(reported) == 1)
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil  # noqa: E402

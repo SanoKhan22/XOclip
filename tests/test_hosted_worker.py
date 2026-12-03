@@ -6,10 +6,12 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, ".")
 from saas.data import attempts, jobs, workspaces
+from saas.events import emit
 from saas.workers.runner import run_attempt
 
 
@@ -119,9 +121,11 @@ def main():
             return '"artifact-etag"', path.stat().st_size
 
     def fake_engine(state, *, update, checkpoint, log, clip_ready):
-        from studio import ctx
+        from studio import ctx, usage
         assert ctx.uid() == str(prepared["workspace_id"])
         assert Path(state["source"]["path"]).stat().st_size == 100
+        usage.record(100, 30, "Video: finding clips")
+        state["ai"] = {"model": "fixture-model", "tokens": 130, "note": ""}
         update(state, status="running", stage="Writing the transcript", progress=0.4, done_blocks=1)
         path = Path(state["dir"]) / "clips" / "sample.mp4"
         path.write_bytes(b"fixture")
@@ -145,8 +149,18 @@ def main():
                            check=True, timeout=30)
         observed.append(path)
 
-    outcome = run_attempt(database_url, StoreFixture(), prepared["id"], prepared["attempt_id"],
-                          engine=None if source_file else fake_engine, rendered=verify_rendered)
+    with patch("saas.workers.runner.emit", wraps=emit) as events:
+        outcome = run_attempt(database_url, StoreFixture(), prepared["id"], prepared["attempt_id"],
+                              engine=None if source_file else fake_engine, rendered=verify_rendered)
+    if not source_file:
+        ai_events = {call.args[0]: call.kwargs for call in events.call_args_list if call.args[0].startswith("ai.")}
+        reported = ai_events["ai.call_completed"]
+        assert reported["job_id"] == prepared["id"] and reported["attempt_id"] == prepared["attempt_id"]
+        assert (reported["tokens_in"], reported["tokens_out"]) == (100, 30)
+        selection = ai_events["ai.selection_finished"]
+        assert selection["model"] == "fixture-model" and selection["selection_tokens"] == 130
+        assert selection["loudness_only"] is False
+        print("PASS AI selection and usage events correlate with the hosted job and attempt")
     assert outcome == {"status": "done", "clips_rendered": 1}
     assert observed and not observed[0].exists()
     assert get(prepared)["progress"] == 1

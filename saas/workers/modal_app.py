@@ -15,6 +15,11 @@ database_secret = modal.Secret.from_name("xoclip-worker-db", required_keys=[DATA
 storage_secret = modal.Secret.from_name("xoclip-worker-r2", required_keys=[
     "XOCLIP_R2_ENDPOINT", "XOCLIP_R2_BUCKET", "XOCLIP_R2_ACCESS_KEY_ID", "XOCLIP_R2_SECRET_ACCESS_KEY",
 ])
+recorded_secrets = [database_secret, storage_secret]
+if os.environ.get("XOCLIP_ENABLE_RECORDED_AI") == "1":
+    recorded_secrets.append(modal.Secret.from_name("xoclip-worker-ai", required_keys=[
+        "XOCLIP_AI_PROVIDER", "XOCLIP_AI_MODELS", "XOCLIP_AI_KEY",
+    ]))
 
 database_image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -44,7 +49,7 @@ if revision:
     render_image = render_image.env({"XOCLIP_REVISION": revision})
 
 
-@app.function(image=render_image, secrets=[database_secret, storage_secret],
+@app.function(image=render_image, secrets=recorded_secrets,
               cpu=2, memory=4096, timeout=1800, max_containers=2)
 def render_attempt(job_id: str, attempt_id: str) -> dict:
     from saas.storage.r2 import R2Store
