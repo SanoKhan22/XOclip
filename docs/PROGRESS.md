@@ -24,6 +24,8 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 
 ## Recorded transcript verification
 
+- 2026-12-03 — Released `17dc546` as Modal v23 and switched 8769 to the verified matching export. Applied migration `0020_recorded_transcripts.sql`. Supabase confirmed RLS, API SELECT only, worker INSERT only, and no direct anonymous or authenticated access. API health and OpenAPI passed, both transcript route checks returned 401 unsigned, and the dashboard HTML hash matched the verified export. The table was empty after rollout. No video or model call was submitted. Retain the migration and restore the previous dashboard export and v22 source `f69f273` if rollback is needed. The first signed-in transcript and R2 seek check remains scheduled with the next budgeted media test after the scoring gate. [Hosted deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-cloud-api)
+
 - 2026-12-03 — Implemented private transcript delivery from completed attempts, including zero clips. The hosted worker and artifact suites passed against disposable PostgreSQL 17 with storage fixtures. Verified word timestamps, workspace isolation, the legacy missing state and access revocation on project deletion. TypeScript, the static export, nginx syntax and desktop and phone Chromium transcript checks passed. The browser test loaded the transcript only after opening it and sought the source video to 1.25 seconds. Hosted migration and the signed-in R2 playback check remain open. No Modal jobs or provider calls ran. [Transcript checks](EXECUTION.md#hosted-recorded-transcripts)
 
 ## Recorded scoring verification

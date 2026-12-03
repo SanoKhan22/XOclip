@@ -465,7 +465,7 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 
 - [x] Persist word-level source timestamps from the completed worker attempt, with a private R2 object and a scoped Supabase reference. Verify a completed zero-clip job can read its transcript, a second workspace cannot, and a deleted project or a job without a saved transcript returns 404.
 - [x] Verify desktop and phone can open the transcript on demand and seek the source from a timestamp even when the project has zero clips.
-- [ ] Apply migration `0020_recorded_transcripts.sql` before deploying. Grant SELECT with a SELECT policy to `xoclip_stage_api` and INSERT with an INSERT policy to `xoclip_stage_worker` on `xoclip.recorded_transcripts`. Verify direct roles cannot read the table. Preserve the additive migration during rollback.
+- [x] Apply migration `0020_recorded_transcripts.sql` and verify the split read and write policies. Release Modal v23 and the matching 8769 dashboard. The transcript route returned 401 without a session both directly and through 8769. Preserve the additive migration during rollback.
 - [ ] Verify one signed-in hosted job publishes its transcript, that the video seeks using the private source URL, and that unauthorized users receive 404. Combine this with the next budgeted media test after the [scoring check](AI-VIRALITY-SCORING.md#5-verify-the-hosted-workflow-and-return-to-the-pilot-plan).
 
 #### Recorded clip trim and remake
