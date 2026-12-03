@@ -140,6 +140,13 @@ def _tidy(c, s, e, game=None):
     }
 
 
+_CAPTION_TIMING = re.compile(
+    r"(?<!\w)\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?!\d)"
+    r"|\[\s*(?:end\s*=\s*)?\d+(?:\.\d+)?\s*\]|^\d{1,3}:\s*(?!\d)",
+    re.IGNORECASE,
+)
+
+
 def _same_word(old, new):
     """A caption fix may respell a word or turn it into digits. It may not swap in different words."""
     a, b = re.sub(r"[^a-z0-9]", "", old.lower()), re.sub(r"[^a-z0-9]", "", new.lower())
@@ -666,6 +673,8 @@ def _fix_caption_words(words: list, title: str = "", lang: str = "") -> list:
     fixed = []
     for w, new in zip(words, out):
         new = _CTRL.sub(" ", str(new or "")).strip()
+        if set(_CAPTION_TIMING.findall(new)) - set(_CAPTION_TIMING.findall(w["w"])):
+            new = w["w"]
         if roman.needs_roman(w["w"]) and new and not roman.needs_roman(new):
             # Hindi or Urdu spelled in Roman letters. Checked against the rule-made spelling where there is one, so a
             # translation ("lime" for चूना) is not taken for a spelling.

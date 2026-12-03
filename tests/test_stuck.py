@@ -59,6 +59,10 @@ check("an English video's captions are tidied without the Hindi rule", "Hinglish
 brain.ask_ai = lambda prompt, schema=None, purpose="": (seen.append(prompt), (["jo", "usko", "laga"], "m", 5))[1]
 brain.fix_caption_words(ws("जो उसको लगा"), "", "hi")
 check("a Hindi video's captions get it", "Hinglish" in seen[-1], True)
+brain.ask_ai = lambda *args, **kwargs: (["00:12", "[12.34]", "2: friend", "11", "2:30"], "m", 5)
+cleaned = brain.fix_caption_words(ws("hello there friend eleven 2:30"), lang="en")
+check("caption cleanup keeps spoken numbers and rejects added timing labels",
+      [word["w"] for word in cleaned], ["hello", "there", "friend", "11", "2:30"])
 
 # ---- one clip that hangs
 job = {"id": "job-12345678", "dir": os.environ["XOCLIP_DATA"], "creator": None, "user": "u_test01", "clips": []}
