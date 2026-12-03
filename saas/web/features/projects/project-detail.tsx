@@ -11,6 +11,7 @@ import { useHostedJob } from "@/features/staging/hosted-library";
 import { request, type ClipChoice, type Links, type TrackChoices } from "@/features/staging/staging-client";
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
+import { RecordedTranscript } from "./recorded-transcript";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
@@ -583,6 +584,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
       project ? <>
         <CloudProjectBack onBack={onBack} />
         <ProjectView project={project}
+          transcript={project.status === "ready" ? <RecordedTranscript key={path} path={path} token={token} /> : undefined}
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
@@ -628,7 +630,8 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
   </div>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices }: {
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript }: {
+  transcript?: ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;
@@ -669,6 +672,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
               )}
             </div>
           </div>
+          {transcript}
           {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">

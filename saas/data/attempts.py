@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from psycopg.types.json import Jsonb
 
 from . import artifacts as clip_artifacts
+from . import transcripts
 
 
 class LeaseLost(Exception):
@@ -100,13 +101,16 @@ def checkpoint(conn, claim, stage, progress, summary):
     )
 
 
-def finish(conn, claim, status, stage, *, artifacts=()):
+def finish(conn, claim, status, stage, *, artifacts=(), transcript=None):
     job = _lock_running(conn, claim)
     if job["cancel_requested_at"] is not None:
         status, stage = "cancelled", "Cancelled"
     _change_live_attempt(conn, claim, "status = %s, lease_token = NULL, lease_expires_at = NULL", (status,))
-    if status == "done" and artifacts:
-        clip_artifacts.publish(conn, claim.attempt_id, artifacts)
+    if status == "done":
+        if artifacts:
+            clip_artifacts.publish(conn, claim.attempt_id, artifacts)
+        if transcript is not None:
+            transcripts.publish(conn, claim.attempt_id, transcript)
     conn.execute(
         """UPDATE xoclip.jobs SET status = %s, stage = %s,
         progress = CASE WHEN %s = 'done' THEN 1 ELSE progress END WHERE id = %s""",

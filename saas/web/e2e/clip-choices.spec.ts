@@ -9,6 +9,8 @@ test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cl
 
 test("tracks visible position and explicit downloads without delaying media", async ({ page }) => {
   const events: Array<Record<string, unknown>> = [];
+  const transcriptJob = { ...job, id: "transcript-job", filename: "Transcript source.mp4", stage: "No clips found" };
+  let transcriptReads = 0;
   const studioCalls: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -31,7 +33,14 @@ test("tracks visible position and explicit downloads without delaying media", as
     const path = new URL(request.url()).pathname;
     expect(request.headers().authorization).toBe("Bearer fixture-token");
     if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: "fixture-space" } });
-    if (path === base) return route.fulfill({ json: [job] });
+    if (path === base) return route.fulfill({ json: [job, transcriptJob] });
+    if (path === base + "/transcript-job/detail") return route.fulfill({ json: { job: transcriptJob, clips: [] } });
+    if (path === base + "/transcript-job/transcript") {
+      transcriptReads += 1;
+      return route.fulfill({ json: { source_preview_url: sample, word_count: 2, coverage_start: 1.25,
+        coverage_end: 1.9, model: "fixture", language: null,
+        words: [{ w: "A", s: 1.25, e: 1.4 }, { w: "payoff.", s: 1.5, e: 1.9 }] } });
+    }
     if (path === base + "/fixture-job/detail") return route.fulfill({ json: { job, clips: [
       { id: "top", title: "Zebra", start: 0, end: 24, score: 90, media_revision: "a".repeat(32), recommendation_rank: 1 },
       { id: "second", title: "Apple", start: 24, end: 44, score: 72, media_revision: "b".repeat(32), recommendation_rank: 2 },
@@ -93,5 +102,16 @@ test("tracks visible position and explicit downloads without delaying media", as
   await expect.poll(() => events).toContainEqual(expect.objectContaining({
     clip_id: "top", position: 1, surface: "dialog", kind: "download_requested",
   }));
+  await page.goto("/videos/");
+  await page.getByRole("button", { name: /Transcript source/ }).click();
+  await expect(page.getByText("No finished clips in this video.")).toBeVisible();
+  expect(transcriptReads).toBe(0);
+  await page.getByRole("button", { name: "View transcript", exact: true }).click();
+  const line = page.getByRole("button", { name: /A payoff/ });
+  await expect(line).toBeVisible();
+  await line.click();
+  const source = page.getByLabel("Source video", { exact: true });
+  await expect.poll(() => source.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeCloseTo(1.25);
+  expect(transcriptReads).toBeGreaterThan(0);
   expect(studioCalls).toEqual([]);
 });

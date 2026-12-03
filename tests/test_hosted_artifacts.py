@@ -28,7 +28,7 @@ class StorageFixture:
     def stage(self, key, etag, size, path, check_active):
         if self.fail_stage:
             raise StorageUnavailable
-        path.write_bytes(b"source")
+        path.write_bytes(self.objects.get(key, b"source"))
 
     def put_artifact(self, key, path):
         data = path.read_bytes()
@@ -39,6 +39,10 @@ class StorageFixture:
                 raise StorageUnavailable  # R2 committed the first object but the response was lost.
         assert self.objects[key] == data
         return '"verified-etag"', len(data)
+
+    def sign_source_preview(self, key, expires):
+        assert expires == 300
+        return "https://example.test/source.mp4"
 
     def sign_thumbnail(self, key, expires):
         assert key in self.objects and key.endswith(".jpg")
@@ -411,6 +415,27 @@ def main():
         old = client.get(f"/v1/workspaces/{workspace}/jobs/{legacy['id']}/clips").json()[0]
         assert old["title"] == "Original title" and old["thumbnail_url"] is None and old["score"] is None
         print("PASS library covers and clip counts round-trip, and legacy metadata remains unknown")
+
+        def transcript_only(state, *, update, **callbacks):
+            words = [{"w": "Private", "s": 0.25, "e": 0.6}, {"w": "payoff.", "s": 0.7, "e": 1.1}]
+            (Path(state["dir"]) / "words.json").write_text(json.dumps(words))
+            update(state, status="done", stage="Done", progress=1.0, done_blocks=1, clips=[])
+
+        recorded = transaction(seed, workspace, first)
+        transcript_path = f"/v1/workspaces/{workspace}/jobs/{recorded['id']}/transcript"
+        assert client.get(transcript_path).status_code == 404
+        assert run_attempt(settings.database_url, storage, recorded["id"], recorded["attempt_id"],
+                           engine=transcript_only) == {"status": "done", "clips_rendered": 0}
+        transcript = client.get(transcript_path)
+        assert transcript.status_code == 200 and transcript.headers["cache-control"] == "no-store"
+        assert transcript.json()["words"][1] == {"w": "payoff.", "s": 0.7, "e": 1.1}
+        assert transcript.json()["coverage_end"] == 1.1 and transcript.json()["word_count"] == 2
+        assert client.get(transcript_path, headers={"Authorization": "Bearer limited"}).status_code == 404
+        assert client.get(f"/v1/workspaces/{workspace}/jobs/{legacy['id']}/transcript").status_code == 404
+        assert "Private" not in json.dumps(events) and "payoff." not in json.dumps(events)
+        assert client.delete(transcript_path.removesuffix("/transcript")).status_code == 200
+        assert client.get(transcript_path).status_code == 404
+        print("PASS a zero-clip job saves a private timestamped transcript and deleted jobs lose access")
 
         clip_delete = prefix + "/clip01"
         favourite = f"/v1/workspaces/{workspace}/favourites/clip/{job['id']}.clip01"

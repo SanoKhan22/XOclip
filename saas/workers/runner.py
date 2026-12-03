@@ -12,7 +12,7 @@ import psycopg
 from saas.data import attempts, workspaces
 from saas.events import configure, emit
 
-from .delivery import upload_clips
+from .delivery import upload_clips, upload_transcript
 
 LEASE_SECONDS = 120
 HEARTBEAT_SECONDS = 30
@@ -80,7 +80,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
     phase = "staging"
     try:
         # Keep engine initialization inside the attempt so Modal's dispatcher can stay lightweight.
-        from studio import ai, ctx, recorded, render, usage
+        from studio import ai, config, ctx, recorded, render, usage
 
         render.install_fonts()
         with TemporaryDirectory(prefix="xoclip-attempt-") as directory, ctx.as_user(str(claim.workspace_id)):
@@ -116,8 +116,12 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
             phase = "delivery"
             event("delivery.started", clips_rendered=len(clips))
             artifacts = upload_clips(store, claim, directory, clips, check_active)
+            transcript = upload_transcript(store, claim, directory, state, asr_model=config.ASR_MODEL_NAME,
+                                           check_active=check_active)
             status = transaction(attempts.finish, claim, "done", "Ready" if clips else "No clips found",
-                                 artifacts=artifacts)
+                                 artifacts=artifacts, transcript=transcript)
+            if status == "done" and transcript is not None:
+                event("transcript.published", word_count=transcript["word_count"])
             if status == "done":
                 event("delivery.published", clips_published=len(artifacts))
     except attempts.LeaseLost:

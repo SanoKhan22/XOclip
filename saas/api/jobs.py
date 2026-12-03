@@ -1,6 +1,9 @@
 """Admit an authenticated workspace's ready uploads into the durable job queue."""
 
+import json
 import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from datetime import datetime, timezone
 from math import ceil
 from typing import Annotated, Literal
@@ -9,8 +12,9 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, Field, field_validator
 
-from saas.data import artifacts, creators, jobs, ops, remakes, workspaces
+from saas.data import artifacts, creators, jobs, ops, remakes, transcripts, workspaces
 from saas.events import emit
+from saas.storage.r2 import StorageUnavailable
 
 from .auth import has_job_quota_exemption
 from .creators import ClipDefaults
@@ -101,6 +105,22 @@ class ClipDetails(BaseModel):
 class ProjectDetail(BaseModel):
     job: Job
     clips: list[Clip]
+
+
+class TranscriptWord(BaseModel):
+    w: str
+    s: float
+    e: float
+
+
+class RecordedTranscript(BaseModel):
+    words: list[TranscriptWord]
+    word_count: int
+    model: str | None
+    language: str | None
+    coverage_start: float | None
+    coverage_end: float | None
+    source_preview_url: str
 
 
 class ClipLinks(BaseModel):
@@ -230,6 +250,28 @@ def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id
     response.headers["Cache-Control"] = "no-store"
     clips = _clip_cards(conn, store, workspace_id, job_id, user_id) if job["status"] == "done" else []
     return {"job": _view(job), "clips": clips}
+
+
+@router.get("/{job_id}/transcript", response_model=RecordedTranscript)
+def read_transcript(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId,
+                    conn: Database, store: Storage):
+    row = transcripts.for_member(conn, workspace_id, job_id, user_id)
+    if row is None:
+        raise HTTPException(404, "Transcript not available for this video.", headers={"Cache-Control": "no-store"})
+    with TemporaryDirectory(prefix="xoclip-transcript-") as directory:
+        path = Path(directory) / "words.json"
+        store.stage(row["object_key"], row["object_etag"], row["size_bytes"], path, lambda: None)
+        try:
+            words = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(words, list) or len(words) != row["word_count"]:
+                raise ValueError
+            transcript = RecordedTranscript.model_validate({
+                **row, "words": words, "source_preview_url": store.sign_source_preview(row["source_key"], MEDIA_LINK_SECONDS),
+            })
+        except (ValueError, UnicodeError):
+            raise StorageUnavailable from None
+    response.headers["Cache-Control"] = "no-store"
+    return transcript
 
 
 @router.get("/{job_id}/clips", response_model=list[Clip])

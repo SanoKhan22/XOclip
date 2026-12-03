@@ -93,7 +93,8 @@ jobs:
           twitch_channel=saas/data/migrations/0017_creator_twitch_channel.sql
           ai_defaults=saas/data/migrations/0018_recorded_ai_defaults.sql
           clip_choices=saas/data/migrations/0019_clip_choices.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices"; do
+          transcripts=saas/data/migrations/0020_recorded_transcripts.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices" "$transcripts"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -119,7 +120,10 @@ jobs:
             GRANT UPDATE (activated_at) ON xoclip.recorded_ai_model_checks TO xoclip_api_test;
             GRANT SELECT, INSERT ON xoclip.clip_choice_events TO xoclip_api_test;
             CREATE POLICY clip_choices_test_insert ON xoclip.clip_choice_events FOR INSERT TO xoclip_api_test WITH CHECK (true);
-            CREATE POLICY clip_choices_test_read ON xoclip.clip_choice_events FOR SELECT TO xoclip_api_test USING (true);"
+            CREATE POLICY clip_choices_test_read ON xoclip.clip_choice_events FOR SELECT TO xoclip_api_test USING (true);
+            GRANT SELECT, INSERT ON xoclip.recorded_transcripts TO xoclip_api_test;
+            CREATE POLICY transcript_test_insert ON xoclip.recorded_transcripts FOR INSERT TO xoclip_api_test WITH CHECK (true);
+            CREATE POLICY transcript_test_read ON xoclip.recorded_transcripts FOR SELECT TO xoclip_api_test USING (true);"
           docker exec "$POSTGRES_CONTAINER" createdb -U postgres xoclip_identity_upgrade
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_upgrade \
             -c "CREATE TABLE public.existing_data (note text); INSERT INTO public.existing_data VALUES ('preserve me');"
@@ -156,6 +160,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$twitch_channel"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$ai_defaults"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$clip_choices"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$transcripts"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

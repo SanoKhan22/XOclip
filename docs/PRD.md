@@ -191,6 +191,10 @@ A workspace owner can remove one published clip. The editor offers an eight-seco
 
 Save details updates the published clip title and description in Supabase for zero processing seconds. It keeps the same clip, video, cover, timing and rendered settings. Clip timing, layout, captions and on-video text still use the remake action.
 
+### Hosted recorded transcripts
+
+Save the timestamped words once for each completed recorded job, including jobs with zero clips. Keep the JSON in private R2 and store its verified reference, recognized speech coverage, word count, model, and language when available in Supabase. Timestamps use the source timeline. Publish the reference with the successful attempt under its lease. The existing project view loads the transcript on request through a workspace-scoped FastAPI route and uses a short-lived source-video link for seeking. Deleting a project removes access to its transcript. Older jobs can show an unavailable state.
+
 ### Hosted clip remakes
 
 A remake queues a revision of a published clip in the same workspace. The saved clip ID and current media stay available while the remake is queued, runs or fails. The worker must publish the replacement video, cover and metadata together. Edits use original source timestamps and the 3–180-second editor range. Each clip allows one queued or running remake.

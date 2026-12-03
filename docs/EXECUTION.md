@@ -461,6 +461,13 @@ All paths below start with `/v1/workspaces/{workspace_id}`. Read the user from t
 | 3 | POST /sources/links/preview · POST /sources/links | Validate a supported recorded link, preview it and import a durable source. Enforce duration and workspace limits. |
 | 3 | POST /jobs (extend existing route) | Admit an upload or imported source with optional creator ID and validated per-job options. Persist effective options for the worker. |
 
+#### Hosted recorded transcripts
+
+- [x] Persist word-level source timestamps from the completed worker attempt, with a private R2 object and a scoped Supabase reference. Verify a completed zero-clip job can read its transcript, a second workspace cannot, and a deleted project or a job without a saved transcript returns 404.
+- [x] Verify desktop and phone can open the transcript on demand and seek the source from a timestamp even when the project has zero clips.
+- [ ] Apply migration `0020_recorded_transcripts.sql` before deploying. Grant SELECT with a SELECT policy to `xoclip_stage_api` and INSERT with an INSERT policy to `xoclip_stage_worker` on `xoclip.recorded_transcripts`. Verify direct roles cannot read the table. Preserve the additive migration during rollback.
+- [ ] Verify one signed-in hosted job publishes its transcript, that the video seeks using the private source URL, and that unauthorized users receive 404. Combine this with the next budgeted media test after the [scoring check](AI-VIRALITY-SCORING.md#5-verify-the-hosted-workflow-and-return-to-the-pilot-plan).
+
 #### Recorded clip trim and remake
 
 - [x] Validate an edit at centisecond precision using the existing editor limits of 3–180 seconds, 60 hook characters, 100 title characters and 2,000 description characters. Recheck the end against the measured original source duration. Render from the original MP4 into private scratch space with the shared Studio renderer. `python tests/test_hosted_remake.py` rendered five- and three-second outputs with FFmpeg, verified the JPEG cover and timing with fixture speech recognition, and confirmed the input bytes were preserved.

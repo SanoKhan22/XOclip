@@ -1,8 +1,10 @@
 """Copy scratch clips to immutable, attempt-scoped R2 keys."""
 
+import json
 import logging
 import re
 
+from saas.data.transcripts import MAX_BYTES
 from saas.events import emit
 from saas.storage.r2 import StorageUnavailable
 
@@ -41,3 +43,23 @@ def upload_clips(store, claim, directory, clips, check_active):
         emit("clip.stored", job_id=claim.job_id, attempt_id=claim.attempt_id, component="worker",
              clip_id=clip_id, size_bytes=size)
     return published
+
+
+def upload_transcript(store, claim, directory, state, *, asr_model, check_active):
+    path = directory / "words.json"
+    if not path.is_file():
+        return None
+    if path.stat().st_size > MAX_BYTES:
+        raise StorageUnavailable
+    words = json.loads(path.read_text(encoding="utf-8"))
+    key = f"workspaces/{claim.workspace_id}/jobs/{claim.job_id}/attempts/{claim.attempt_id}/transcript.json"
+
+    def retry_delivery():
+        emit("transcript.delivery_retry", job_id=claim.job_id, attempt_id=claim.attempt_id, component="worker")
+
+    etag, size = put_with_retry(store, key, path, check_active, retry_delivery)
+    model = asr_model if state.get("transcript_from") != "youtube" else None
+    return {"key": key, "etag": etag, "size": size, "word_count": len(words),
+            "model": model, "language": state.get("lang") or None,
+            "coverage_start": min((word["s"] for word in words), default=None),
+            "coverage_end": max((word["e"] for word in words), default=None)}

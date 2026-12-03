@@ -22,6 +22,10 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
 - [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
 
+## Recorded transcript verification
+
+- 2026-12-03 — Implemented private transcript delivery from completed attempts, including zero clips. The hosted worker and artifact suites passed against disposable PostgreSQL 17 with storage fixtures. Verified word timestamps, workspace isolation, the legacy missing state and access revocation on project deletion. TypeScript, the static export, nginx syntax and desktop and phone Chromium transcript checks passed. The browser test loaded the transcript only after opening it and sought the source video to 1.25 seconds. Hosted migration and the signed-in R2 playback check remain open. No Modal jobs or provider calls ran. [Transcript checks](EXECUTION.md#hosted-recorded-transcripts)
+
 ## Recorded scoring verification
 
 - 2026-12-03 — Checked the two owner-reported 129-second jobs on v22. At 21:39 CET, job `a43de0c4-15d8-4ce8-b74c-8ba9aa957804`, attempt `a5e72c4b-c44e-430d-8dc5-c6d9bb60fd77`, transcribed 303 words and rejected all eight Bolt proposals as `payoff_missing`. Worker elapsed time was 40.794 seconds. At 21:41 CET, job `99383b37-04c5-4986-ac60-84f434700ad8`, attempt `6ef0d8a5-c5e1-44e7-afd8-bd5ec47c9ac1`, transcribed 303 words and rejected its only proposal for the same reason. Worker elapsed time was 24.422 seconds. Both used `recorded-v3` and rendered and published zero clips. These are elapsed times, with per-job cost unavailable. Verified against existing Supabase rows and correlated worker events. No rerun or provider call was made for this diagnosis.
@@ -313,6 +317,8 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-03 — Keep completed recorded-job transcripts, including zero-clip results. Retain private word timestamps for creator review and later selector replay. The first release handles viewing and seeking, with transcript editing and cross-job reuse left for later. [Transcript checks](EXECUTION.md#hosted-recorded-transcripts)
 
 - 2026-12-03 — Use offline scoring regression and local transcription and rendering for repeat checks. Verify the configured provider on text alone before spending on full hosted video. Use Modal when the result answers a cloud-only question such as actual publication, playback, or delivery. Record the expected evidence and check the budget before submitting a media job. [Scoring gate](AI-VIRALITY-SCORING.md#5-verify-the-hosted-workflow-and-return-to-the-pilot-plan)
 

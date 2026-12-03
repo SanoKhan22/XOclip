@@ -116,11 +116,12 @@ class R2Store:
         size = path.stat().st_size
         if size <= 0:
             raise StorageUnavailable
+        content_type = {".jpg": "image/jpeg", ".json": "application/json"}.get(path.suffix, "video/mp4")
         with path.open("rb") as body:
             digest = file_digest(body, "sha256").hexdigest()
             body.seek(0)
             self._call("put_object", key, missing=("PreconditionFailed", "412"), Body=body,
-                       ContentLength=size, ContentType="image/jpeg" if key.endswith(".jpg") else "video/mp4", CacheControl="private, no-store",
+                       ContentLength=size, ContentType=content_type, CacheControl="private, no-store",
                        IfNoneMatch="*", Metadata={"sha256": digest})
         saved = self._call("head_object", key, missing=("404", "NotFound", "NoSuchKey"))
         if not saved or saved["ContentLength"] != size or saved.get("Metadata", {}).get("sha256") != digest:
@@ -136,6 +137,10 @@ class R2Store:
         return self._sign("get_object", key, expires, ResponseContentType="video/mp4",
                           ResponseContentDisposition=f'{disposition}; filename="xoclip-{clip_id}.mp4"',
                           ResponseCacheControl="private, no-store")
+
+    def sign_source_preview(self, key, expires):
+        return self._sign("get_object", key, expires, ResponseContentType="video/mp4",
+                          ResponseContentDisposition="inline", ResponseCacheControl="private, no-store")
 
     def stage(self, key, etag, size, path, check_active):
         response = self._call("get_object", key, IfMatch=etag)
