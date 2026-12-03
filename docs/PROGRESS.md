@@ -18,6 +18,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Cloud cutover verification
 
+- 2026-12-03 — Reused the Studio media helpers in an isolated HLS transfer check. Fetching the full audio and one six-second video range transferred about 67% fewer bytes than the full 60-second fixture. Verified the expected output duration and that audio-only fetched zero video segments. No provider or Modal calls ran. A broadcaster-authorized Twitch recording is still needed for a real-media import check. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
+
 - 2026-12-03 — Uploaded Twitch credentials to the dedicated Modal secret, applied migration 0017 and verified API role grants. Real Twitch token and metadata reads passed. An initial deploy failed because secret binding differed at runtime. The corrected deploy passed health and OpenAPI checks, and 8769 served the matching Creators export and returned 401 on anonymous preview. Signed-in workspace preview remains open. No clipping job ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
 
 - 2026-12-03 — Implemented Twitch public channel linkage in Creator Setup and recorded VOD preview in Creator Clips. Fixture checks covered workspace roles, broadcaster validation, token renewal, provider errors, and preview without job submission. Verified disposable PostgreSQL clean and upgrade paths. Live rollout requires server-side Twitch credentials, migration 0017, and a real public VOD smoke. No Modal jobs ran. [Recorded pilot checklist](RECORDED-PILOT.md#first-hosted-recorded-link-slice)
