@@ -83,6 +83,60 @@ def run(directory):
     print("PASS a recorded job writes its results and reports progress without the local job store")
 
 
+def check_source_window(directory):
+    from studio import recorded
+
+    work = Path(directory) / "range-job"
+    work.mkdir()
+    (work / "clips").mkdir()
+    source = work / "source.mp4"
+    source.touch()
+    job = {
+        "dir": str(work),
+        "source": {"type": "file", "path": str(source), "name": "Source range"},
+        "options": dict(recorded.DEFAULTS, range_start=10, range_end=30, captions=False),
+        "title": "Source range",
+        "uploader": "",
+        "creator": None,
+    }
+    words = [{"w": f"word{i}.", "s": i, "e": i + 0.2} for i in range(19)]
+    audio = np.zeros(40 * 16000, dtype=np.float32)
+    audio[:10 * 16000] = 1
+    audio[30 * 16000:] = 1
+    proposals = [
+        {"start": 0, "end": 18.2, "payoff_end": 18.2, "score": 85},
+        {"start": 1, "end": 20.2, "payoff_end": 20.2, "score": 99},
+    ]
+    selections = []
+
+    def transcribe_range(samples, *_args, **_kwargs):
+        assert len(samples) == 20 * 16000 and not samples.any()
+        return words
+
+    with (patch.object(recorded.media, "probe", return_value={"width": 640, "height": 360, "duration": 40}),
+          patch.object(recorded.media, "save_thumb", return_value=False),
+          patch.object(recorded.media, "extract_audio"),
+          patch.object(recorded.media, "load_audio", return_value=audio),
+          patch.object(recorded.transcribe, "model_ready", return_value=True),
+          patch.object(recorded.transcribe, "transcribe", side_effect=transcribe_range),
+          patch.object(recorded.brain, "ask_ai", return_value=(proposals, "test", 8)),
+          patch.object(recorded.render, "render_clip", return_value={"file": "clip01.mp4"}) as renderer):
+        recorded.run(job, update=lambda state, **changes: state.update(changes), checkpoint=lambda _: None,
+                     log=lambda _: None, clip_ready=lambda *_: None,
+                     report_selection=lambda **fields: selections.append(fields))
+
+    assert job["status"] == "done" and len(job["clips"]) == 1
+    clip = job["clips"][0]
+    assert clip["score"] == 85 and clip["start"] == 10 and 28.2 <= clip["end"] <= 30
+    renderer.assert_called_once()
+    assert renderer.call_args.args[3]["start"] == 10
+    assert selections[0]["rejected"] == {"payoff_after_window": 1}
+    saved = json.loads((work / "words.json").read_text())
+    assert saved[0]["s"] == 10 and saved[-1]["e"] == 28.2
+    print("PASS the source window bounds transcription and preserves original clip and word timestamps")
+
+
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="xoclip-recorded-") as directory:
         run(directory)
+        check_source_window(directory)

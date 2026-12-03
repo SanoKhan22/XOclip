@@ -69,12 +69,54 @@ The hosted composer already sends **How many**, **Shortest**, and **Longest**. F
 
 - [ ] Record the effective clip cap, minimum and maximum lengths in seconds, and source start/end in each comparison. Use the same transcript, model and settings for paired prompt comparisons.
 - [x] Replay 35, 16, 14, 50 and 22-second fixture proposals with caps of one and three and with 15–30 and 30–60 second windows. Assert that the selected cuts contain their payoffs, report when no clean ending fits the settings, and count proposals left unevaluated after reaching the cap. [Regression](../tests/test_clip_payoff.py)
-- [ ] Exercise the engine's source-window behavior offline using a nonzero start and a known payoff just outside the end. Verify that accepted clips and their published timestamps stay within that source window. Track hosted source-window admission, validation against verified source duration, and quota behavior as an open integration before offering the controls on 8769.
+- [x] Exercise the engine's source-window behavior offline using a nonzero start and a known payoff just outside the end. The recorded engine transcribed only source seconds 10–30, passed the clip to rendering at its original source timestamp, and rejected the outside payoff before rendering. [Engine regression](../tests/test_recorded_engine.py)
+- [ ] Before offering source start/end on 8769, validate the hosted request against the verified source duration and decide how source windows count toward quota.
 
-- [ ] Review fixture clips with a versioned rubric for **Opening** (what happens in the first few seconds), **Standalone Flow** (whether strangers can follow it), and **Payoff** (what makes the clip worth finishing). Keep the existing on-video headline as a separate field.
-- [ ] Keep the existing one-line `reason` field. Try a prompt revision that grounds the reason in the clip and identifies a concrete strength or weakness. Verify the existing project view handles new, older, missing, and fallback reasons in grid, list, and dialog. Preserve the baseline ranking algorithm while comparing the revised prompt.
-- [ ] Test explicit pause cues derived from the gap between timestamped words. Compare the same sources and settings against the baseline. Use a short set with dialogue, a deliberate pause, and ordinary speech. Record selection quality, candidate yield, token use, latency, and boundary accuracy. Check that the added cues stay in the selector input and never appear in captions.
-- [ ] Record a ship or defer decision for each prompt change, based on the paired results. Version accepted changes and document how to restore the previous prompt for new jobs. Document speaker-turn labels and numeric sub-scores as later experiments, with reliable speaker identification and evidence that creators benefit as their respective prerequisites.
+- [x] Review the 11 accepted cuts from the strict Bolt text probes using the rubric below. Keep the existing on-video headline as a separate field.
+- [x] Compare the existing one-line `reason` prompt with a concrete-evidence prompt using the same model, settings, and selector for each source. [Paired probe](#paired-text-probe)
+- [x] Compare explicit pause cues against a matching baseline using ordinary speech and dialogue in the scripted library story with a deliberate pause. Record candidate yield, token use, model latency, and boundary examples. The probe inserted markers only into the outgoing selector prompt. [Paired probe](#paired-text-probe)
+- [x] Defer both prompt variants. Keep `recorded-v3` active. If either experiment resumes, verify the existing project view with new, older, missing, and fallback reasons. Check that pause cues stay out of end-to-end caption output before releasing a pause variant. Test speaker labels after establishing reliable speaker identification. Consider numeric sub-scores once pilot evidence shows creators benefit from them.
+
+### Editorial rubric v1
+
+Read only the words inside the final cut. Score each dimension from 0 to 2. A 2 fully meets the criterion, a 1 partially meets it, and a 0 misses it. This transcript review does not grade delivery, visuals, or audience engagement.
+
+- **Opening** checks whether the first three seconds present a clear question, situation, or surprise.
+- **Standalone flow** checks whether someone new can identify the subject and follow the setup through the result without an earlier clip.
+- **Payoff** checks whether the cut contains the result it promises and ends cleanly.
+- Judge **reason grounding** separately. The reason should name a specific element present in the cut. Treat claims about engagement or unseen visuals as unsupported by this review.
+
+| Fixture cut (source seconds) | Opening | Flow | Payoff | Evidence from the cut |
+|---|---:|---:|---:|---|
+| Octopus, 12.85–31.95 | 0 | 1 | 1 | Opens with “But when it jets” after the three-heart setup and ends in the wombat chapter. |
+| Wombat, 27.65–43.85 | 2 | 2 | 2 | The opening names the cube fact and the last line explains how the corners form. |
+| Hippo, 57.45–75.75 | 1 | 2 | 2 | “The red goo” opens without naming the animal. The cut closes with the sunscreen explanation. |
+| Woodpecker, 79.05–94.85 | 2 | 2 | 2 | The shock-absorber question has a complete answer. The title's concussion claim exceeds the spoken finding. |
+| Shrimp, 102.35–119.44 | 2 | 2 | 2 | The first line states the action, and the cut explains how the bubble collapse stuns prey. The reason's visual claim is unverified. |
+| Locked out, 19.38–34.65 | 1 | 2 | 2 | Kettle and biscuits delay the hook. The lockout itself lands as the closing twist. |
+| Library card, 44.85–65.30 | 2 | 2 | 0 | The cut asks whether the card can open the door and ends when the card slides through the slot. The reason promises a resolution the cut omits. |
+| Toaster, 89.85–111.49 | 2 | 2 | 2 | The toaster setup resolves with a cookbook that had been due since 1987. The generic “highly shareable” reason misses that concrete detail. |
+| Thirty years, 111.38–128.19 | 0 | 0 | 1 | “It had been holding” needs the toaster reveal from the previous cut. The repair-fee joke gives a partial payoff. |
+| Blackout, 134.85–159.39 | 2 | 2 | 2 | The lights go out at the start. The children finish the story themselves by the end. |
+| The visitor, 190.04–209.82 | 0 | 1 | 2 | “He pointed at her” refers to the photograph from before the cut. Asking for a card resolves the visitor's part of the story. |
+
+### Paired text probe
+
+Ran one strict NVIDIA Bolt call per source and variant. All three comparisons per source used the same timestamped words, clip settings, schema, and selector. The animal captions used 15–30 seconds and a cap of five. The library used 15–60 seconds and a cap of six. In all three library inputs, timestamps from the cookbook reveal onward included a deliberate 1.8-second delay.
+
+The reason variant asked for one sentence naming a concrete setup, reveal, reaction, or contrast the viewer can hear in the cut and why it helps. The pause variant kept the original reason instruction and added a marker before each line where the gap from the preceding line's end was at least 1.2 seconds. It added three markers to the animal input and one to the library input. The pause text was sent only in the model prompt. The probe made no captions or media. [Run evidence](https://modal.com/apps/sanokhan22/main/ap-TBx8AHOWs2dIZ4b3bnFW6z)
+
+| Input | Prompt | Accepted / proposed | Input / output tokens | Model call |
+|---|---|---:|---:|---:|
+| Animal facts | Baseline | 5 / 8 | 1,708 / 1,205 | 16.336 s |
+| Animal facts | Concrete reason | 5 / 8 | 1,732 / 1,229 | 16.653 s |
+| Animal facts | Pause cues | 4 / 8 | 1,767 / 1,210 | 14.255 s |
+| Library | Baseline | 6 / 8 | 2,770 / 1,200 | 14.244 s |
+| Library | Concrete reason | 6 / 8 | 2,794 / 1,252 | 15.087 s |
+| Library | Pause cues | 6 / 8 | 2,813 / 1,220 | 14.474 s |
+
+- **Defer the reason variant.** It mentioned the actual cube contrast and the shrimp's claw-and-bubble mechanism. It also chose two neighboring chapters in the same cut for both the wombat prize and hippo secretion, and the library-card clip still omitted the door opening.
+- **Defer pause cues.** The library pause run included the reveal and thirty-year explanation, but the cut opened with “He said no” and skipped the toaster arriving. The reason-only run chose the same cut, so this sample cannot credit the pause marker for that change. The animal run still crossed a chapter boundary and accepted four cuts after overlap filtering. One call per variant cannot establish a dependable quality or latency change.
 
 ## 5. Verify the hosted workflow and return to the pilot plan
 
