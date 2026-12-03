@@ -42,6 +42,7 @@ Start with Twitch VOD discovery for a linked creator. Twitch Get Videos supports
 - [x] Add owner-managed creator channel linkage in FastAPI and return the provider’s stable broadcaster ID. Keep channel lookup in Setup and show unavailable and disconnected states.
 - [x] Add a bearer-authenticated recorded-link preview in the existing composer. Parse the provider and video ID, then query the provider by ID. Test unsupported URLs, missing videos, wrong broadcasters, and provider errors.
 - [x] Store the server-only Twitch credentials in the dedicated Modal secret `xoclip-twitch-api`. Apply migration 0017 and verify API role read and update access. Verified direct Twitch token, channel and VOD metadata requests.
+- [x] Verify signed-in Twitch channel linkage on 8769. The owner confirmed Creator Setup connected `alois_nl`.
 - [ ] Verify a signed-in preview in an invited workspace after deploying the API with its dedicated Twitch secret.
 - [ ] With an authorized media path, persist an import associated with the workspace, creator, provider video ID and retry key. Stage media privately in R2, verify bytes and duration, and submit the ready source through existing FastAPI job admission. The current Modal render worker can then use the same path as an upload.
 - [ ] Use a consenting test creator to verify reserved seconds, repeated submission, storage failure, workspace isolation, published clips, and playback. Continue offering the existing MP4 upload while the provider path is being verified.
