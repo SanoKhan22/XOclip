@@ -105,6 +105,34 @@ class ClipPayoffTests(unittest.TestCase):
         duration = round(clips[0]["end"] - clips[0]["start"], 2)
         self.assertTrue(21 <= duration <= 22)
 
+    def test_clip_cap_and_duration_limits_preserve_payoffs(self):
+        words, proposals = [], []
+        for index, (length, score) in enumerate([(35, 99), (16, 86), (14, 80), (50, 95), (22, 90)]):
+            start = index * 60
+            end = start + length
+            words.extend([
+                {"w": "Setup.", "s": start, "e": start + 1},
+                {"w": "Payoff.", "s": end - 1, "e": end},
+            ])
+            proposals.append({"start": start, "end": end, "payoff_end": end, "score": score})
+
+        cases = [
+            (3, 15, 30, [(86, 16.50), (80, 14.50), (90, 22.50)], 2, 0),
+            (1, 15, 30, [(90, 22.50)], 2, 2),
+            (3, 30, 60, [(99, 35.35), (95, 50.50)], 3, 0),
+        ]
+        for cap, minimum, maximum, expected, rejected, unevaluated in cases:
+            with self.subTest(cap=cap, minimum=minimum, maximum=maximum):
+                with patch.object(brain, "ask_ai", return_value=(proposals, "fixture-model", 12)) as gateway:
+                    clips, info = brain.find_clips(words, [], 300, max_clips=cap, min_len=minimum, max_len=maximum)
+                self.assertIn(f"Each clip is {minimum} to {maximum} seconds.", gateway.call_args.args[0])
+                self.assertEqual([(clip["score"], round(clip["end"] - clip["start"], 2)) for clip in clips], expected)
+                self.assertEqual(info["diagnostics"]["rejected"], {"payoff_outside_clip": rejected})
+                self.assertEqual(info["diagnostics"]["ai_not_evaluated"], unevaluated)
+                payoffs = {proposal["score"]: proposal["payoff_end"] for proposal in proposals}
+                for clip in clips:
+                    self.assertLessEqual(payoffs[clip["score"]], clip["end"])
+
 
 if __name__ == "__main__":
     unittest.main()
