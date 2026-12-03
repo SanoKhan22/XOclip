@@ -137,8 +137,17 @@ Keep the current production prompt. The next comparison needs to validate the pr
 
 - [ ] Pass both editorial fixtures in a text-only selection test without giving the model the expected timestamps.
 - [x] Prototype a separate payoff evidence check on the saved proposals. Bolt picked numbered transcript lines without receiving their timestamps. The existing selector replayed the octopus at 4.05–22.95 seconds and the library door at 44.85–70.26 seconds. The wombat control stayed eligible at 27.65–43.85 seconds. An unsupported claim about the card touching the latch returned no result. [Probe evidence](https://modal.com/apps/sanokhan22/main/ap-uTWgcC8EXAliHs8erpURvq)
-- [ ] Before releasing the evidence check, run it behind full selection against the original inputs and the same three-clip, 15–30 second settings planned for the hosted test. Check that evidence can be mapped to real ordered transcript lines, the final cut retains it after snapping, and the added model calls stay bounded. The targeted probe used hand-selected proposals and did not verify full-run yield, failure handling, or job latency.
+- [x] Run the evidence check behind full selection against the original inputs at three clips and 15–30 seconds. Replay the same proposals with and without the check. The prototype mapped evidence to ordered source lines, rejected unknown line IDs and duplicate decisions, and kept the declared payoff inside every returned cut. It made one selection call and one batched review call per transcript. [Full-pipeline comparison](#full-pipeline-payoff-check)
 - [ ] After the gate passes, run the authorized animal-facts MP4 once through 8769 with a cap of three clips and 15–30 seconds per clip. Check cut content, scores, transcript, and playback before closing the checkpoint.
+
+#### Full-pipeline payoff check
+
+| Transcript | Proposed | Current selector | With evidence check | Selection tokens and latency | Added review tokens and latency |
+|---|---:|---:|---:|---|---|
+| Animal facts, 0–125 s | 6 | 3 | 1 | 1,708 in / 935 out, 10.789 s | 1,674 in / 27 out, 0.609 s |
+| Library, 0–300 s | 4 | 3 | 1 | 2,770 in / 625 out, 7.422 s | 1,257 in / 31 out, 0.626 s |
+
+The octopus audit found the actual payoff at 22.70 seconds but began the setup at 13.00 seconds. The selector extended the resulting 9.70-second span to a 19.10-second cut at 12.85–31.95 seconds to meet the minimum. That crossed into the wombat chapter. The library's initial model response contained no door proposal. The audit could not recover it and selected only the toaster cut at 89.85–111.49 seconds. The existing production prompt and selector stay deployed. A future experiment needs to check setup, payoff, and topical limits on the final snapped cut, and test discovery separately when the first pass omits a known moment. [Probe evidence](https://modal.com/apps/sanokhan22/main/ap-bOa6C1OQMRkKqq120kUVZ4)
 
 - [x] Apply migration `0019_clip_choices.sql`, verify the restricted grants, and release the payoff fix and tracking together. Modal v21 and the matching 8769 export passed route and origin checks. [Release evidence](PROGRESS.md#recorded-scoring-verification)
 - [x] Release the centisecond timestamp fix as Modal v22. Confirm API health and the worker revision without rendering. [Release evidence](PROGRESS.md#recorded-scoring-verification)
