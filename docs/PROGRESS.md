@@ -12,7 +12,7 @@ steps, verification, debugging, and agent handoffs.
 - [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
 - [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch recordings picker](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
-- [ ] Verify [hosted AI selection and usage parity](EXECUTION.md#b1-ai-selection-and-usage-parity) on an MP4 before treating Twitch link clipping as complete.
+- [ ] Connect the existing AI Settings screen using shared UI components and verify [hosted AI selection and usage parity](EXECUTION.md#b1-ai-selection-and-usage-parity) on an MP4 before treating Twitch link clipping as complete.
 - [ ] Restore [operator activity, creator analytics and publishing parity](EXECUTION.md#e-operator-analytics-and-publishing-parity) in stages through the existing dashboard.
 - [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
 - [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
@@ -262,6 +262,8 @@ steps, verification, debugging, and agent handoffs.
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-03 — Standardize shared Next.js controls with shadcn/ui primitives, XOclip Tailwind tokens and Lucide. Use motion to communicate state changes and respect reduced-motion preferences. Start with the existing AI Settings workflow so visual consistency and hosted behavior are reviewed together on 8769. [Dashboard component goals](PRD.md#dashboard-component-and-design-goals)
 
 - 2026-12-03 — Continue on the current cloud branch with one Next.js dashboard. Carry forward Studio's AI settings and usage, operator activity, analytics and social publishing as explicit parity work. Verify AI selection on the existing cloud MP4 path, use hosted records for operational and creator metrics, and verify posting one provider at a time. [Pilot delivery plan](EXECUTION.md#pilot-delivery-plan)
 

@@ -2,6 +2,21 @@
 
 XOclip helps creators turn long videos and live streams into captioned short clips. The pilot starts with Google sign-in and adds verified email during the cloud cutover. An invited creator should be able to sign in, upload a video they can use, see meaningful job progress, and download a playable clip. Start with one end-to-end workflow and measure clip quality, time to first playable clip, and cost per usable export.
 
+## Product goals
+
+- **Make the first useful clip easy to reach.** A creator can upload a recording or paste a supported link, confirm the source in the familiar preview card, and open playable clips with captions, scores and selection reasons. Show when the engine used loudness fallback.
+- **Keep the creator workflow in one place.** Preserve creator profiles, saved defaults, Activity, editing, downloads, favourites and collections. Bring Live recording and social publishing into the existing Creator Live, Connected Apps and Post controls. Feed creator analytics from hosted activity and provider-reported engagement.
+- **Make production support practical.** Give operators a view of accounts, job attempts, failures, usage and email delivery as those records become available. Verify admission, retries and recovery under a bounded pilot budget before expanding capacity. Treat 10,000 users as a planning scenario and measure concurrent jobs, queue delay and cost separately.
+- **Build on verified usage.** Bring the XOclip landing page and onboarding into the same Next.js app for the public launch. Add paid credits after measuring cost per useful export. Keep the same versioned API available for future mobile, public REST and MCP workflows.
+
+## Dashboard component and design goals
+
+The existing XOclip dashboard is the visual and interaction baseline. Preserve its layout, typography, palette, preview cards and action placement as screens move to hosted APIs. Use Next.js and TypeScript for the app, Tailwind and existing XOclip tokens for styling, and shadcn/ui primitives for shared controls such as fields, selects, dialogs, tooltips, toasts and loading states. Reuse an existing shared component when one already covers the control. Keep new shared primitives in `saas/web/components/ui/` so fixes carry across screens.
+
+Use Lucide for icons. Reserve motion for meaningful feedback such as a successful connection test or saving a favourite. Prefer simple transitions and consider an animated Lucide component when it provides a clear benefit. Respect reduced-motion preferences and communicate results through visible text and accessible status messages.
+
+Review each slice on desktop and mobile on port 8769 using the existing workflow as the reference. Verify keyboard interaction, loading, empty, success and error states where applicable. A supported workflow reaches parity when its controls complete the hosted action with Studio stopped and no requests to Studio.
+
 ## Repository boundaries
 
 | Component | Location | Responsibility |
@@ -23,7 +38,7 @@ Use the owner-supplied XO-face artwork as the source for the XOclip logo and San
 
 ## Hosted pilot
 
-XOclip is one cloud SaaS. `saas/web/` uses Supabase Auth for Google and verified email sign-in and sends the access token to `saas/api/`. FastAPI owns workspace authorization and durable state in Supabase Postgres. It dispatches processing to Modal and authorizes direct transfers to private Cloudflare R2. Workers reuse the Python clipping engine and publish results to R2.
+XOclip is one cloud SaaS. `saas/web/` uses Supabase Auth for Google sign-in and sends the access token to `saas/api/`. Verified email sign-in and recovery are planned. FastAPI owns workspace authorization and durable state in Supabase Postgres. It dispatches processing to Modal and authorizes direct transfers to private Cloudflare R2. Workers reuse the Python clipping engine and publish results to R2.
 
 Use port 8769 as the sole dashboard origin during development and pilot review. The loopback proxy forwards relative cloud requests to the API-only Modal deployment. The existing Google callback returns to 8769. Supabase Auth and R2 authorize the dashboard callback and upload origin respectively. Remove the Studio proxy and frontend mode switches as their cloud replacements pass verification. Home, All Videos, Creators, Setup, Live, Settings, Profile, Usage and the Clip Dialog remain in the single dashboard.
 
