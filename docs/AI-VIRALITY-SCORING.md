@@ -47,7 +47,7 @@ Read [AGENTS.md](../AGENTS.md), the [scoring requirements](PRD.md#recorded-clip-
 - [x] Add workspace-authorized impression and download-request events. Derive identity from the session and verify clip ownership in FastAPI. Make retries idempotent and distinguish a clone or remake from the original recommendation. Define an observation window and count unique clip choices so repeated clicks cannot inflate the comparison.
 - [x] Wire the existing grid, list, and clip dialog to report impressions and explicit download actions. A preview or signed URL issued during prefetch must leave the download count at zero. Verify that an analytics failure still lets the creator play and download clips.
 - [x] Test cross-workspace denial, duplicate submissions, changed sort and filter, old clips, and grid, list, and dialog downloads. Run hosted API tests against disposable Postgres, plus web type checking and targeted Playwright project-view checks with Studio blocked.
-- [ ] Produce a pilot summary with the number of eligible projects and shown clips, unique download requests by original rank and displayed position, and examples where lower-ranked clips were picked. Treat small samples as qualitative evidence and compare clips within the same project and model where possible.
+- [x] Produce the initial pilot summary. In the pilot workspace on December 1–3 UTC, one scored project had one shown clip and one unique download request, at original rank 1 and displayed position 1. No lower-ranked choice met the comparison criteria. This is the known smoke result. Collect more observations through normal pilot use before drawing conclusions about rank.
 
 
 ### Read and release the pilot measurement
@@ -67,7 +67,7 @@ The hosted composer already sends **How many**, **Shortest**, and **Longest**. F
 
 **Part of the video** controls the portion of the source to search. Those start/end controls exist in the legacy composer path but are hidden in hosted mode. The shared engine supports a source window and emits timestamps relative to the original source. Hosted inputs and source-minute accounting need a separate contract before enabling the controls. The clip editor's start/end fields describe the bounds of an individual remake. [Composer options](../saas/web/features/projects/local-clip-options.tsx) · [Job admission](../saas/api/jobs.py)
 
-- [ ] Record the effective clip cap, minimum and maximum lengths in seconds, and source start/end in each comparison. Use the same transcript, model and settings for paired prompt comparisons.
+- [x] Record the effective clip cap, minimum and maximum lengths, and source window for the paired comparisons. Both variants in each pair used the same transcript, model, and settings. The probes used the complete prepared transcript with no source-window override. [Boundary gate](#real-video-release-gate)
 - [x] Replay 35, 16, 14, 50 and 22-second fixture proposals with caps of one and three and with 15–30 and 30–60 second windows. Assert that the selected cuts contain their payoffs, report when no clean ending fits the settings, and count proposals left unevaluated after reaching the cap. [Regression](../tests/test_clip_payoff.py)
 - [x] Exercise the engine's source-window behavior offline using a nonzero start and a known payoff just outside the end. The recorded engine transcribed only source seconds 10–30, passed the clip to rendering at its original source timestamp, and rejected the outside payoff before rendering. [Engine regression](../tests/test_recorded_engine.py)
 - [ ] Before offering source start/end on 8769, validate the hosted request against the verified source duration and decide how source windows count toward quota.
@@ -121,6 +121,22 @@ The reason variant asked for one sentence naming a concrete setup, reveal, react
 - **Defer pause cues.** The library pause run included the reveal and thirty-year explanation, but the cut opened with “He said no” and skipped the toaster arriving. The reason-only run chose the same cut, so this sample cannot credit the pause marker for that change. The animal run still crossed a chapter boundary and accepted four cuts after overlap filtering. One call per variant cannot establish a dependable quality or latency change.
 
 ## 5. Verify the hosted workflow and return to the pilot plan
+
+### Real-video release gate
+
+The existing synthetic MP4 passed on Modal v24. The real-video test remains gated on a text-only comparison using the [boundary fixtures](../tests/fixtures/recorded-scoring-boundaries.md). The animal input used source seconds 0–125, up to five clips, and 15–30 seconds per clip. The library used source seconds 0–300, up to six clips, and 15–60 seconds per clip. Both variants used strict Bolt responses and the existing selector. The experimental prompt asked the model to identify the sentence containing the actual result and keep the cut within one topic.
+
+| Input | Prompt | Accepted / proposed | Input / output tokens | Model call | Gate result |
+|---|---|---:|---:|---:|---|
+| Animal facts | Current | 5 / 8 | 1,708 / 1,166 | 13.861 s | Octopus passes at 4.05–22.95 s. Later cuts still cross topics. |
+| Animal facts | Boundary instruction | 5 / 8 | 1,827 / 1,184 | 13.355 s | Same clean octopus cut. A woodpecker cut extends into the shrimp segment. |
+| Library | Current | 6 / 7 | 2,770 / 1,094 | 12.654 s | Library card ends at 65.30 s, before the door opens at 70.26 s. |
+| Library | Boundary instruction | 6 / 8 | 2,889 / 1,256 | 14.344 s | Same premature ending. |
+
+Keep the current production prompt. The next comparison needs to validate the proposed payoff against the promise in the title or reason and allow a corrected timestamp, or drop that proposal if the real payoff does not fit. The existing selector replay already verifies that 70.26 seconds fits the library case. [Text probe](https://modal.com/apps/sanokhan22/main/ap-R53T8rvdz5H7ABDETRNuP8)
+
+- [ ] Pass both editorial fixtures in a text-only selection test without giving the model the expected timestamps.
+- [ ] After the gate passes, run the authorized animal-facts MP4 once through 8769 with a cap of three clips and 15–30 seconds per clip. Check cut content, scores, transcript, and playback before closing the checkpoint.
 
 - [x] Apply migration `0019_clip_choices.sql`, verify the restricted grants, and release the payoff fix and tracking together. Modal v21 and the matching 8769 export passed route and origin checks. [Release evidence](PROGRESS.md#recorded-scoring-verification)
 - [x] Release the centisecond timestamp fix as Modal v22. Confirm API health and the worker revision without rendering. [Release evidence](PROGRESS.md#recorded-scoring-verification)
