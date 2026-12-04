@@ -9,6 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import perf_counter
+from unittest.mock import patch
 
 
 def run(argv):
@@ -31,6 +32,7 @@ def fixture(root):
 
 def main():
     from studio import media
+    from saas.workers import twitch_source
 
     received = Counter()
 
@@ -77,28 +79,46 @@ def main():
                 match = next(line.rsplit("All:", 1)[1] for line in output.stderr.splitlines() if " All:" in line)
                 return float(match.split()[0])
 
+            def prepare_hosted(target):
+                download = twitch_source._download
+
+                def fetch_fixture(command, timeout):
+                    assert command[-1] == "https://www.twitch.tv/videos/12"
+                    download([*command[:-1], url], timeout)
+
+                with patch.object(twitch_source, "_download", side_effect=fetch_fixture):
+                    path, seconds = twitch_source.prepare_twitch_source(
+                        "12", target, expected_seconds=60, max_seconds=20,
+                        start_seconds=40, end_seconds=46,
+                    )
+                assert seconds == 6 and list(target.iterdir()) == [path]
+                return path
+
             try:
                 full = measure("full", lambda dest: media.download(url, dest))
                 audio = measure("audio", lambda dest: media.download_audio(url, dest))
                 clip = measure("range", lambda dest: media.download_section(url, dest, "clip", 40, 46, exact=True))
                 late = measure("late_range", lambda dest: media.download_section(url, dest, "clip", 53, 59, exact=True))
+                hosted = measure("hosted_range", prepare_hosted)
                 source = next((root / "full").glob("*.mp4"))
                 for offset, result, folder in [(40, clip, "range"), (53, late, "late_range")]:
                     sample = root / folder / "clip.mp4"
                     result["aligned_frame_ssim"] = alignment(source, offset, sample)
                     result["wrong_offset_ssim"] = alignment(source, 0, sample)
+                hosted["aligned_frame_ssim"] = alignment(source, 40, root / "hosted_range" / "source.mp4")
+                hosted["wrong_offset_ssim"] = alignment(source, 0, root / "hosted_range" / "source.mp4")
 
             finally:
                 server.shutdown()
                 thread.join()
 
     assert audio["streams"] == ["audio"] and audio["video_segments"] == 0
-    for result in (clip, late):
+    for result in (clip, late, hosted):
         assert set(result["streams"]) == {"audio", "video"} and abs(result["duration"] - 6) < 0.3
         assert result["video_segments"] < full["video_segments"] and result["bytes"] < full["bytes"]
         assert result["aligned_frame_ssim"] > 0.95
         assert result["aligned_frame_ssim"] > result["wrong_offset_ssim"] + 0.03
-    print(json.dumps({"full": full, "audio": audio, "range": clip, "late_range": late,
+    print(json.dumps({"full": full, "audio": audio, "range": clip, "late_range": late, "hosted_range": hosted,
                       "audio_first_bytes": audio["bytes"] + clip["bytes"]}, indent=2))
 
 
