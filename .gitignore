@@ -21,6 +21,14 @@ storage.json
 # tooling state, not source. Keeping it out also stops `git add -A` from carrying
 # the linked-project identifiers into commits.
 supabase/.temp/
+
+# Review captures taken while signed in. These three render the owner's email
+# address in the page header, and AGENTS.md forbids a real address in a tracked
+# file, so they stay local. The remaining reference captures carry no personal
+# data and are tracked.
+docs/screenshots/current_video_section.png
+docs/screenshots/image copy.png
+docs/screenshots/image copy 2.png
 .claude/
 CLAUDE.local.md
 .vscode/
