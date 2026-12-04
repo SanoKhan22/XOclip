@@ -19,6 +19,7 @@ from saas.storage.r2 import StorageUnavailable
 from .auth import has_job_quota_exemption
 from .creators import ClipDefaults
 from .dependencies import Database, UserId
+from .timing import measure
 from .uploads import Storage, upload_store
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs", tags=["Jobs"])
@@ -218,7 +219,8 @@ def recent(workspace_id: UUID, request: Request, response: Response, user_id: Us
     for row in rows:
         key = row.pop("thumbnail_key")
         if key:
-            row["thumbnail_url"] = upload_store(request).sign_thumbnail(key, MEDIA_LINK_SECONDS)
+            with measure("signing"):
+                row["thumbnail_url"] = upload_store(request).sign_thumbnail(key, MEDIA_LINK_SECONDS)
     return [_view(row) for row in rows]
 
 
@@ -241,7 +243,8 @@ def _clip_cards(conn, store, workspace_id, job_id, user_id):
     rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
     for row in rows:
         key = row.pop("thumbnail_key")
-        row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
+        with measure("signing"):
+            row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
     return rows
 
 
@@ -353,8 +356,9 @@ def clip_links(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     if clip is None:
         raise HTTPException(404, "Clip not found.")
     key = clip["object_key"]
-    preview = store.sign_artifact(key, clip_id, download=False, expires=MEDIA_LINK_SECONDS)
-    download = store.sign_artifact(key, clip_id, download=True, expires=MEDIA_LINK_SECONDS)
+    with measure("signing"):
+        preview = store.sign_artifact(key, clip_id, download=False, expires=MEDIA_LINK_SECONDS)
+        download = store.sign_artifact(key, clip_id, download=True, expires=MEDIA_LINK_SECONDS)
     response.headers["Cache-Control"] = "no-store"
     emit("clip.links_issued", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
     return {"preview_url": preview, "download_url": download, "expires_in": MEDIA_LINK_SECONDS}

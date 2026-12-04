@@ -23,6 +23,21 @@ Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move ve
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
 
+## Responsiveness Milestone 1 canary
+
+- 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
+- 2026-12-04 — Ran the seven hosted backend test scripts on Python 3.11 in the XOclip Docker image with FFmpeg and disposable PostgreSQL 17. Identity, performance, uploads, jobs, worker, artifacts and remakes passed. A separate clean database passed identity, uploads, jobs, artifacts and remakes with the two-connection interactive pool and prepared statements disabled. The new test checks local ES256 verification, role and invite enforcement, separation from a slow unknown-key refresh, fresh operator Auth, timing headers and connection reuse after rollback.
+- 2026-12-04 — The invited Chromium session made eight paired read requests per route and origin from port 8769, alternating origin order. All 64 paired requests returned 200. Times below are milliseconds. Request totals include response bodies. The old API supplied no `Server-Timing` header.
+
+| Route | US East median TTFB | EU median TTFB | EU p95 total | EU median Server-Timing |
+|---|---:|---:|---:|---|
+| Profile | 617.25 | 93.55 | 196.1 | API 2.52, JWT 0.62 |
+| Recent jobs | 802.75 | 179.65 | 218.0 | API 86.31, JWT 0.60, pool 0.03, SQL 40.78, signing 1.65 |
+| Job detail | 817.35 | 177.05 | 179.8 | API 85.30, JWT 0.62, pool 0.02, SQL 40.43, signing 1.46 |
+| Clip links | 763.95 | 157.30 | 173.8 | API 65.14, JWT 0.71, pool 0.02, SQL 20.39, signing 1.08 |
+
+The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms, JWT including JWKS at 184.56 ms, live Auth at 67.32 ms and total API time at 259.93 ms. The first EU detail took 374.5 ms to first byte. API time includes its subphases and transaction setup and completion. SQL measures client-side `Connection.execute` and includes its database round-trip. Eight samples are smoke evidence. The larger comparative sample, live write/dispatch smoke and sustained promotion gate remain open. After the benchmark the canary stayed deployed with its live warm floor set to zero to preserve the pilot budget. The code defines a warm floor of one for a funded rollout. Modal reported $0.65 metered and $0.00 billed at the end of the comparison. See [the deployment runbook](HOSTED-STAGING.md#eu-api-canary).
+
 ## Twitch recording preview verification
 
 - 2026-12-04 — Pasted Twitch links and picked archives use the existing composer card layout in Creator Clips. Paste starts the metadata lookup after a 300 ms pause. Selecting an archive reuses its authorized list metadata. Clearing or replacing a link cancels the previous lookup. Both API routes return a validated optional 320×180 thumbnail URL following Twitch Helix's video thumbnail format.

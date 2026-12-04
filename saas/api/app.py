@@ -1,6 +1,6 @@
 """FastAPI entry point for the hosted XOclip application."""
 
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import datetime
 from typing import Callable, Literal
 from uuid import UUID
@@ -14,7 +14,8 @@ from saas.data import jobs, workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
-from .auth import has_job_quota_exemption
+from .auth import CreatorSessions, has_job_quota_exemption
+from .db_pool import make_pool
 from .creators import router as creators_router
 from .dependencies import Database, UserId
 from .jobs import router as jobs_router
@@ -22,6 +23,7 @@ from .library import router as library_router
 from .ops import router as ops_router
 from .remakes import router as remakes_router
 from .settings import Settings
+from .timing import RequestTiming
 from .twitch import TwitchMetadata, router as twitch_router
 from .uploads import router as upload_router
 
@@ -62,8 +64,15 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
         configure()
         with httpx.Client(base_url=settings.supabase_url, headers={"apikey": settings.supabase_publishable_key},
                           timeout=5.0, transport=auth_transport, trust_env=False) as client, httpx.Client(
-                          timeout=5.0, transport=twitch_transport, trust_env=False) as twitch_client:
+                          timeout=5.0, transport=twitch_transport, trust_env=False) as twitch_client, ExitStack() as resources:
             app.state.auth_client = client
+            app.state.creator_sessions = CreatorSessions(client, settings) if settings.local_jwt else None
+            app.state.db_pool = app.state.upload_pool = None
+            if settings.pool_size:
+                app.state.db_pool = resources.enter_context(
+                    make_pool(settings, size=settings.pool_size, name="interactive", warm=True))
+                app.state.upload_pool = resources.enter_context(
+                    make_pool(settings, size=1, name="upload", warm=False))
             app.state.twitch_metadata = (
                 TwitchMetadata(twitch_client, settings.twitch_client_id, settings.twitch_client_secret)
                 if settings.twitch_client_id and settings.twitch_client_secret else None
@@ -77,6 +86,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
                     store.close()
 
     app = FastAPI(title="XOclip Hosted API", version="1", lifespan=lifespan)
+    app.add_middleware(RequestTiming)
     app.state.settings = settings
     app.state.job_dispatch = job_dispatch
     app.state.remake_dispatch = remake_dispatch

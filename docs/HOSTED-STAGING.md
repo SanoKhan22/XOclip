@@ -13,6 +13,15 @@ Keep the bucket private and the database URL in the scoped Modal secrets.
 
 For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Keep signed URLs and tokens out of logs.
 
+## EU API canary
+
+The EU API deployment is `xoclip-cloud-api-eu`. It reuses the scoped API, database and R2 settings and references the existing `xoclip-cloud-api` worker functions by name. Both its web ingress and compute region are `eu-west`. Keep the old API deployed while verifying the canary. The 8769 proxy accepts `X-XOclip-API-Canary: eu` on GET and HEAD for comparison. Writes and requests without the header use the current dashboard upstream.
+
+1. Check the pilot budget and live worker function availability. Set `XOCLIP_HOSTED_DB_CA_FILE` and `XOCLIP_REVISION` for the verified checkout. Set `XOCLIP_HOSTED_TRANSACTION_POOLER=1` when using shared transaction pooling so psycopg disables automatic prepared statements.
+2. Run `modal deploy --strategy rolling -m saas.workers.modal_api_eu`. If the runtime budget supports only a short warm verification, set `XOCLIP_EU_API_MIN_CONTAINERS=0` for deployment and enable one warm container for the agreed measurement window. Run `modal function info xoclip-cloud-api-eu/api` to verify both regions and current configuration.
+3. Validate nginx with `docker exec xoclip-creator-local nginx -t` before reload. Verify anonymous denial, off-origin write denial, and invited Profile, jobs, detail and signed preview links. Compare repeated requests in one browser session via port 8769, using `PerformanceResourceTiming` for first byte and total and the `Server-Timing` response header for the API phases. Keep bearer tokens and signed links out of logs. Run hosted write and dispatch smoke tests only in a budgeted test workspace.
+4. To end a bounded warm run, use `modal function autoscaler update xoclip-cloud-api-eu/api --min-containers 0` and verify the setting. The current dashboard keeps its original upstream. Promote only after the release gate and a confirmed ongoing budget. If promotion needs rollback, restore the previous proxy route. Keep jobs, worker functions and media in place.
+
 ## Historical pilot verification
 
 [Hosted dashboard](https://sanokhan22--xoclip-staging.us-east.modal.run/) · [Modal deployment](https://modal.com/apps/sanokhan22/main/deployed/xoclip-hosted-staging) · [Progress and run IDs](PROGRESS.md#hosted-staging)

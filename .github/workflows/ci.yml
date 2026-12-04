@@ -172,6 +172,7 @@ jobs:
           XOCLIP_HOSTED_DATABASE_URL: postgresql://xoclip_api_test:local_ci_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/xoclip_identity_test
         run: |
           python tests/test_hosted_identity.py
+          python tests/test_hosted_performance.py
           python tests/test_hosted_uploads.py
           python tests/test_hosted_jobs.py
           python tests/test_hosted_worker.py

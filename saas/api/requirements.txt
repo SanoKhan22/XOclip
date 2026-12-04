@@ -4,3 +4,6 @@ psycopg==3.3.9
 psycopg-binary==3.3.9
 uvicorn==0.54.0
 boto3==1.43.89
+PyJWT==2.15.1
+cryptography==50.0.2
+psycopg-pool==3.3.1

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from saas.data import uploads, workspaces
 
-from .dependencies import Database, UserId
+from .dependencies import UploadDatabase, UserId
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}/uploads", tags=["Uploads"])
 
@@ -85,7 +85,7 @@ def _part_length(row, number):
 
 
 @router.post("", response_model=UploadSession, status_code=201)
-def start(workspace_id: UUID, body: NewUpload, user_id: UserId, conn: Database, store: Storage):
+def start(workspace_id: UUID, body: NewUpload, user_id: UserId, conn: UploadDatabase, store: Storage):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     if not body.filename.lower().endswith(".mp4") or any(c in body.filename for c in "/\\\0"):
@@ -98,7 +98,7 @@ def start(workspace_id: UUID, body: NewUpload, user_id: UserId, conn: Database, 
 
 
 @router.get("/{upload_id}", response_model=UploadSession)
-def status(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database, store: Storage):
+def status(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadDatabase, store: Storage):
     row = _session(conn, workspace_id, upload_id, user_id)
     received = ()
     if row["status"] == "pending" and _remaining(row) > 0:
@@ -109,7 +109,7 @@ def status(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database,
 
 @router.post("/{upload_id}/parts/{number}", response_model=PartURL)
 def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Response,
-             user_id: UserId, conn: Database, store: Storage):
+             user_id: UserId, conn: UploadDatabase, store: Storage):
     row = _session(conn, workspace_id, upload_id, user_id)
     remaining = _require_pending(row)
     length = _part_length(row, number) if number >= 1 else 0
@@ -122,7 +122,7 @@ def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Respons
 
 
 @router.post("/{upload_id}/finalize", response_model=UploadSession)
-def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: Database, store: Storage):
+def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadDatabase, store: Storage):
     row = _session(conn, workspace_id, upload_id, user_id, lock=True)
     if row["status"] == "ready":
         if row["source_seconds"] is not None:

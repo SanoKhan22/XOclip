@@ -16,6 +16,9 @@ class Settings:
     max_daily_jobs_per_workspace: int | None = None
     job_quota_exempt_email: str | None = field(default=None, repr=False)
     max_daily_source_seconds: int | None = None
+    local_jwt: bool = False
+    pool_size: int = 0
+    transaction_pooler: bool = False
     twitch_client_id: str = ""
     twitch_client_secret: str = field(default="", repr=False)
 
@@ -26,6 +29,8 @@ class Settings:
             raise ValueError("XOCLIP_SUPABASE_URL must be the HTTPS origin of the Supabase project.")
         if not self.database_url or not self.supabase_publishable_key:
             raise ValueError("The hosted database URL and Supabase publishable key are required.")
+        if not 0 <= self.pool_size <= 4:
+            raise ValueError("XOCLIP_HOSTED_POOL_SIZE must be between 0 and 4.")
         if self.max_active_jobs_per_workspace < 1:
             raise ValueError("XOCLIP_HOSTED_MAX_ACTIVE_JOBS must be positive.")
         if self.max_daily_jobs_per_workspace is not None and self.max_daily_jobs_per_workspace < 1:
@@ -54,6 +59,9 @@ class Settings:
             max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
             job_quota_exempt_email=os.environ.get("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL", "").strip().casefold() or None,
             max_daily_source_seconds=int(daily_source) if daily_source is not None else None,
+            local_jwt=os.environ.get("XOCLIP_HOSTED_LOCAL_JWT") == "1",
+            pool_size=int(os.environ.get("XOCLIP_HOSTED_POOL_SIZE", "0")),
+            transaction_pooler=os.environ.get("XOCLIP_HOSTED_TRANSACTION_POOLER") == "1",
             twitch_client_id=os.environ.get("XOCLIP_TWITCH_CLIENT_ID", ""),
             twitch_client_secret=os.environ.get("XOCLIP_TWITCH_CLIENT_SECRET", ""),
         )
