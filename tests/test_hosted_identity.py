@@ -101,7 +101,7 @@ def main():
                                             if video == "12" else "https://unrelated.example.test/thumb.jpg"}]
         return httpx.Response(200, json={"data": rows})
 
-    twitch_settings = replace(settings, twitch_client_id="fixture-id", twitch_client_secret="fixture-secret")
+    twitch_settings = replace(settings, twitch_client_id="fixture-id", twitch_client_secret="fixture-secret", max_daily_source_seconds=1200)
     with TestClient(create_app(twitch_settings, auth_transport=httpx.MockTransport(supabase),
                                twitch_transport=httpx.MockTransport(twitch))) as client:
         assert client.get("/healthz").json() == {"ok": True}
@@ -200,6 +200,22 @@ def main():
         assert found.json() == {"video_id": "12", "title": "Fixture replay",
                                 "broadcaster_login": "fixture", "duration_seconds": 3723,
                                 "thumbnail_url": "https://static-cdn.jtvnw.net/fixture/thumb-320x180.jpg"}
+        valid_range = {"start_seconds": 3650, "end_seconds": 3723}
+        checked = client.post(preview, headers=owner, json={**link, "source_range": valid_range})
+        assert checked.status_code == 200 and checked.json()["source_range"] == {
+            **valid_range, "source_seconds": 73,
+        }, checked.text
+        for start, end in [(3723, 3724), (30, 30), (30, 29), (-1, 25), (True, 25), (1.25, 30)]:
+            outside = client.post(preview, headers=owner, json={
+                **link, "source_range": {"start_seconds": start, "end_seconds": end},
+            })
+            assert outside.status_code == 422, (start, end, outside.text)
+        over_limit = client.post(preview, headers=owner, json={
+            **link, "source_range": {"start_seconds": 0, "end_seconds": 1201},
+        })
+        assert over_limit.status_code == 429, over_limit.text
+        usage = client.get("/v1/me/processing-usage", headers=owner).json()
+        assert usage["used_seconds"] == 0 and usage["remaining_seconds"] == 1200
         missing_cover = client.post(preview, headers=owner, json={"url": "https://twitch.tv/videos/13"})
         assert missing_cover.status_code == 200 and missing_cover.json()["thumbnail_url"] is None
         for video, status_code in (("99", 422), ("404", 404), ("504", 503)):

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { request } from "@/features/staging/staging-client";
 import { formatTime } from "./local-project";
+import { TwitchSourceRange } from "./twitch-source-range";
 import { VideoSourceDetails } from "./video-source-details";
 
 type Preview = {
@@ -118,6 +119,8 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
         <Button type="button" className="px-2" variant="quiet" aria-label="Remove Twitch recording"
           onClick={() => { changeDraft({ url: "" }); input.current?.focus(); }}><X size={16} aria-hidden="true" /></Button>
       </div>
+      <TwitchSourceRange key={`${preview.video_id}:${Boolean(draft.recording)}`} path={`${creatorPath}/twitch-vod/preview`}
+        token={token} url={draft.url.trim()} duration={preview.duration_seconds} />
       <p className="settings-note">Upload the MP4 to make clips.</p>
     </section>}
     {!recordings && <Button type="button" variant="secondary" disabled={browsing} onClick={() => void browse()}>

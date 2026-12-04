@@ -449,6 +449,7 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   const thumbnail = "https://static-cdn.jtvnw.net/fixture/thumbnail-320x180.jpg";
   let pages = 0;
   let metadataReads = 0;
+  let rangeReads = 0;
   let finishSlowPreview: () => void = () => {};
   const slowPreview = new Promise<void>((resolve) => { finishSlowPreview = resolve; });
   await page.route("https://static-cdn.jtvnw.net/fixture/**", (route) =>
@@ -465,8 +466,14 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   });
   await page.route(`**${base}/creator-fixture/twitch-vod/preview`, async (route) => {
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    const { url, source_range } = route.request().postDataJSON();
+    if (source_range) {
+      rangeReads++;
+      expect(source_range).toEqual({ start_seconds: 45, end_seconds: 120 });
+      return route.fulfill({ json: { video_id: "12", title: "Fixture replay", broadcaster_login: "fixture",
+        duration_seconds: 300, source_range: { ...source_range, source_seconds: 75 } } });
+    }
     metadataReads++;
-    const url = route.request().postDataJSON().url;
     if (url.endsWith("/13")) {
       await slowPreview;
       return route.fulfill({ json: { video_id: "13", title: "Obsolete recording", broadcaster_login: "fixture", duration_seconds: 300 } });
@@ -495,9 +502,19 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await expect(card.locator("img")).toHaveAttribute("src", thumbnail);
   await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 320);
   await expect(card.getByText("@fixture")).toBeVisible();
-  await expect(card.getByText("5:00")).toBeVisible();
+  await expect(card.getByText("05:00", { exact: true })).toBeVisible();
   expect(metadataReads).toBe(2);
   expect(pages).toBe(0);
+  await card.getByLabel("Start time").fill("0:45");
+  await card.getByLabel("End time").fill("5:01");
+  await card.getByRole("button", { name: "Check range" }).click();
+  await expect(card.getByRole("alert")).toContainText("End time must be within the recording");
+  expect(rangeReads).toBe(0);
+  await card.getByLabel("End time").fill("2:00");
+  await card.getByRole("button", { name: "Check range" }).click();
+  await expect(card.getByRole("status")).toContainText("Range checked. 1:15 selected.");
+  expect(rangeReads).toBe(1);
+  expect(submissions).toBe(0);
   await page.getByRole("button", { name: "Browse Twitch recordings" }).click();
   await expect(page.getByText("Latest archive", { exact: true })).toBeVisible();
   await expect(page.locator("time[datetime]")).toHaveCount(1);
@@ -506,6 +523,8 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await page.getByRole("button", { name: /Older archive/ }).click();
   await expect(linkField).toHaveValue("https://www.twitch.tv/videos/12");
   await expect(card.getByText("Older archive", { exact: true })).toBeVisible();
+  await expect(card.getByLabel("Start time")).toHaveValue("0:00");
+  await expect(card.getByText("Range checked", { exact: false })).toHaveCount(0);
   await expect(card.locator("img")).toHaveAttribute("src", thumbnail);
   expect(metadataReads).toBe(2);
   await page.getByRole("button", { name: "Remove Twitch recording" }).click();

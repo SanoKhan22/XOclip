@@ -11,7 +11,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
-from saas.data import creators
+from saas.data import creators, jobs
+from .auth import has_job_quota_exemption
 from .creators import Creator, authorize, find
 from .dependencies import Database, UserId
 
@@ -25,8 +26,18 @@ class ChannelInput(BaseModel):
     channel: str = Field(max_length=200)
 
 
+class SourceRange(BaseModel):
+    start_seconds: int = Field(strict=True, ge=0)
+    end_seconds: int = Field(strict=True, gt=0)
+
+
+class CheckedRange(SourceRange):
+    source_seconds: int
+
+
 class LinkInput(BaseModel):
     url: str = Field(max_length=500)
+    source_range: SourceRange | None = None
 
 
 class VODPreview(BaseModel):
@@ -35,6 +46,10 @@ class VODPreview(BaseModel):
     broadcaster_login: str
     duration_seconds: int
     thumbnail_url: str | None = None
+
+
+class LinkPreview(VODPreview):
+    source_range: CheckedRange | None = None
 
 
 class Recording(VODPreview):
@@ -177,7 +192,7 @@ def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
     return RecordingsPage(items=items, next_cursor=next_cursor)
 
 
-@router.post("/twitch-vod/preview", response_model=VODPreview)
+@router.post("/twitch-vod/preview", response_model=LinkPreview, response_model_exclude_unset=True)
 def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Request,
             response: Response, user_id: UserId, conn: Database):
     authorize(conn, workspace_id, user_id, response)
@@ -197,9 +212,20 @@ def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Requ
     total = duration_seconds(row.get("duration"))
     if total < 1:
         raise HTTPException(422, "This video does not have a recorded duration yet.")
+    fields = {}
+    if selected := body.source_range:
+        if not selected.start_seconds < selected.end_seconds <= total:
+            raise HTTPException(422, "Choose an end time after the start and within the recording.")
+        source_seconds = selected.end_seconds - selected.start_seconds
+        limit = request.app.state.settings.max_daily_source_seconds
+        if limit is not None and not has_job_quota_exemption(request):
+            used = jobs.processing_usage(conn, user_id)["used_seconds"]
+            if source_seconds > max(0, limit - used):
+                raise HTTPException(429, "This range exceeds your remaining recorded processing time. Choose a shorter section.")
+        fields["source_range"] = CheckedRange(**selected.model_dump(), source_seconds=source_seconds)
     try:
-        return VODPreview(video_id=url[1], title=row.get("title"),
+        return LinkPreview(video_id=url[1], title=row.get("title"),
                           broadcaster_login=channel["login"], duration_seconds=total,
-                          thumbnail_url=video_thumbnail(row.get("thumbnail_url")))
+                          thumbnail_url=video_thumbnail(row.get("thumbnail_url")), **fields)
     except ValidationError:
         raise HTTPException(503, "Twitch returned invalid video metadata.") from None

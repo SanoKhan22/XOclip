@@ -29,6 +29,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — The owner reported that Khan's Twitch Setup looked like plain text. A browser check on 8769 found the input in the page with a computed border width of 0 px and no placeholder. Added a 44 px minimum height, visible border and example channel URL, then deployed the static build on 8769. Typecheck and the build passed. Desktop and mobile Playwright cases against 8769 confirmed the field styling and exercised connect, preview and disconnect with fixture responses.
 
+- 2026-12-04 — Added the Twitch recording range check to the existing preview card. It defaults to the first 20 minutes or the recording duration, whichever is shorter. FastAPI checks whole-second bounds and current account allowance. Selected seconds equal end minus start. The API fixture accepted a 73-second interval ending at the recording boundary and rejected a 1,201-second interval on an unused 1,200-second account. Usage remained zero. No media request or clipping job ran. Deployed and signed-in review of the range check remains open.
+
 ## Creator Activity verification
 
 - 2026-12-04 — Connected the existing tab to the creator-filtered hosted jobs feed. Each row shows the recorded submission, its current state, available clips and any repeated attempts. The Activity tab count is the number of entries loaded, including older pages opened by the creator.
