@@ -3,6 +3,7 @@
 from datetime import datetime
 from threading import Lock
 from time import monotonic
+from urllib.parse import urlsplit
 import re
 from uuid import UUID
 
@@ -33,6 +34,7 @@ class VODPreview(BaseModel):
     title: str
     broadcaster_login: str
     duration_seconds: int
+    thumbnail_url: str | None = None
 
 
 class Recording(VODPreview):
@@ -132,6 +134,19 @@ def duration_seconds(value):
     return hours * 3600 + minutes * 60 + seconds
 
 
+def video_thumbnail(value):
+    if not isinstance(value, str) or not value or any(char.isspace() for char in value):
+        return None
+    cover = value.replace("%{width}", "320").replace("%{height}", "180")
+    try:
+        parts = urlsplit(cover)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.netloc != "static-cdn.jtvnw.net" or not parts.path:
+        return None
+    return cover
+
+
 @router.get("/twitch-vods", response_model=RecordingsPage)
 def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
                     response: Response, user_id: UserId, conn: Database,
@@ -155,7 +170,8 @@ def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
             if total > 0:
                 items.append(Recording(video_id=video_id, title=row.get("title"),
                                        broadcaster_login=channel["login"], duration_seconds=total,
-                                       created_at=row.get("created_at")))
+                                       created_at=row.get("created_at"),
+                                       thumbnail_url=video_thumbnail(row.get("thumbnail_url"))))
     except ValidationError:
         raise HTTPException(503, "Twitch returned invalid video metadata.") from None
     return RecordingsPage(items=items, next_cursor=next_cursor)
@@ -183,6 +199,7 @@ def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Requ
         raise HTTPException(422, "This video does not have a recorded duration yet.")
     try:
         return VODPreview(video_id=url[1], title=row.get("title"),
-                          broadcaster_login=channel["login"], duration_seconds=total)
+                          broadcaster_login=channel["login"], duration_seconds=total,
+                          thumbnail_url=video_thumbnail(row.get("thumbnail_url")))
     except ValidationError:
         raise HTTPException(503, "Twitch returned invalid video metadata.") from None

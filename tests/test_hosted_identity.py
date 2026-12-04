@@ -88,14 +88,17 @@ def main():
                 return httpx.Response(503)
             rows = [
                 {"id": "13" if cursor else "12", "title": "Fixture archive", "user_id": "42",
-                 "type": "archive", "created_at": "2026-12-01T10:00:00Z", "duration": "1h2m3s"},
+                 "type": "archive", "created_at": "2026-12-01T10:00:00Z", "duration": "1h2m3s",
+                 "thumbnail_url": "https://static-cdn.jtvnw.net/fixture/thumb-%{width}x%{height}.jpg"},
             ]
             return httpx.Response(200, json={"data": rows, "pagination": {} if cursor else {"cursor": "page+2=="}})
         video = request.url.params["id"]
         if video == "504":
             return httpx.Response(504)
         rows = [] if video == "404" else [{"id": video, "title": "Fixture replay", "user_id": "99" if video == "99" else "42",
-                                            "duration": "1h2m3s"}]
+                                            "duration": "1h2m3s",
+                                            "thumbnail_url": "https://static-cdn.jtvnw.net/fixture/thumb-%{width}x%{height}.jpg"
+                                            if video == "12" else "https://unrelated.example.test/thumb.jpg"}]
         return httpx.Response(200, json={"data": rows})
 
     twitch_settings = replace(settings, twitch_client_id="fixture-id", twitch_client_secret="fixture-secret")
@@ -195,7 +198,10 @@ def main():
         found = client.post(preview, headers=bearer("second"), json=link)
         assert found.status_code == 200 and found.headers["cache-control"] == "no-store"
         assert found.json() == {"video_id": "12", "title": "Fixture replay",
-                                "broadcaster_login": "fixture", "duration_seconds": 3723}
+                                "broadcaster_login": "fixture", "duration_seconds": 3723,
+                                "thumbnail_url": "https://static-cdn.jtvnw.net/fixture/thumb-320x180.jpg"}
+        missing_cover = client.post(preview, headers=owner, json={"url": "https://twitch.tv/videos/13"})
+        assert missing_cover.status_code == 200 and missing_cover.json()["thumbnail_url"] is None
         for video, status_code in (("99", 422), ("404", 404), ("504", 503)):
             assert client.post(preview, headers=owner, json={"url": f"https://twitch.tv/videos/{video}"}).status_code == status_code
         assert token_requests == 2
@@ -203,7 +209,8 @@ def main():
         assert page.status_code == 200 and page.headers["cache-control"] == "no-store"
         assert page.json() == {"items": [{"video_id": "12", "title": "Fixture archive",
                                           "broadcaster_login": "fixture", "duration_seconds": 3723,
-                                          "created_at": "2026-12-01T10:00:00Z"}], "next_cursor": "page+2=="}
+                                          "created_at": "2026-12-01T10:00:00Z",
+                                          "thumbnail_url": "https://static-cdn.jtvnw.net/fixture/thumb-320x180.jpg"}], "next_cursor": "page+2=="}
         more = client.get(recordings, headers=owner, params={"cursor": page.json()["next_cursor"]})
         assert more.json()["items"][0]["video_id"] == "13" and more.json()["next_cursor"] is None
         assert client.get(recordings, headers=owner, params={"cursor": "x" * 513}).status_code == 422

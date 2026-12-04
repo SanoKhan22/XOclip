@@ -8,6 +8,7 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { CollectionCard, DeleteCollectionDialog, RenameCollectionDialog } from "@/features/library/collection-card";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
 import { clipOptions, LocalClipOptions, type ClipOptions } from "./local-clip-options";
+import { VideoSourceDetails } from "./video-source-details";
 import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
 import { draftFor, type Attachment, type ComposerScope, type LinkAttachment } from "./local-composer-draft";
 import { bytesPerMiB, uploadLocalFile, type UploadLimits } from "./local-upload";
@@ -274,14 +275,9 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
       {!!links.length && <ul className="library-attachments">
         {links.map((item) => (
           <li key={item.url} className="library-attachment">
-            <div className="upload-preview">
-              {item.preview?.thumb && <img src={item.preview.thumb} alt="" referrerPolicy="no-referrer" />}
-              {item.preview?.duration && !item.preview.is_live ? <span>{formatTime(item.preview.duration)}</span> : null}
-            </div>
-            <div className="min-w-0 flex-1">
-              <strong>{item.preview?.title || item.url}</strong>
-              <p>{item.error || item.preview?.uploader || (item.preview ? "Video link" : "Finding video…")}</p>
-            </div>
+            <VideoSourceDetails thumbnail={item.preview?.thumb} duration={item.preview?.is_live ? undefined : item.preview?.duration}
+              title={item.preview?.title || item.url}
+              details={item.error || item.preview?.uploader || (item.preview ? "Video link" : "Finding video…")} />
             {item.sending ? <span>Sending</span> : item.preview && !item.error && <span>{item.preview.is_live ? "Live now" : "Ready"}</span>}
             {!sending && <Button type="button" className="px-2" variant="quiet" aria-label={`Remove ${item.preview?.title || "link"}`}
               onClick={() => removeLink(item.url)}><X size={16} aria-hidden="true" /></Button>}

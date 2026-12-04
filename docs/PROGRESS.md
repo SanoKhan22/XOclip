@@ -12,11 +12,16 @@ steps, verification, debugging, and agent handoffs.
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
 - [ ] **01 — Hosted verification blocked on the current Modal usage limit.** Disposable PostgreSQL recovery and admission passed. Modal CLI reports $0.52 metered and $0.00 billed, and its summary omits the enforced limit. The last dashboard evidence was $1. Resume by checking the live Usage & Billing limit and budgeting a bounded smoke. Scheduled execution, signed-in Stop and rollback remain open. See [A1](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. The frontend is running on 8769. The hosted retry count and invited-account review remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
-- [ ] **03 — Twitch VOD.** Verify the signed-in picker, shared preview and authorized link-to-clip flow.
+- [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. The frontend is running on 8769. The owner confirmed the populated Activity tab and opening its project. Hosted retry counts and live isolation with a second account remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
+- [ ] **03 — Twitch VOD.** The shared preview and automatic paste lookup passed fixtures. Verify the matched deployment on 8769 before starting authorized link-to-clip intake.
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
+
+## Twitch recording preview verification
+
+- 2026-12-04 — Pasted Twitch links and picked archives use the existing composer card layout in Creator Clips. Paste starts the metadata lookup after a 300 ms pause. Selecting an archive reuses its authorized list metadata. Clearing or replacing a link cancels the previous lookup. Both API routes return a validated optional 320×180 thumbnail URL following Twitch Helix's video thumbnail format.
+- 2026-12-04 — `python tests/test_hosted_identity.py` passed against disposable PostgreSQL 17 with CI grants. Typecheck and the static build passed. All 26 hosted dashboard Playwright checks passed against the export on desktop and mobile, including automatic lookup, image loading, channel mismatch, paging, clearing and zero job submissions. No live API deployment, media download or Modal render ran. Verify the matched API and dashboard on 8769 before VOD intake.
 
 ## Creator Activity verification
 

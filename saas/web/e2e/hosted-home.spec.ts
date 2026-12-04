@@ -446,22 +446,34 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
     if (route.request().method() === "POST") submissions++;
     return route.fulfill({ json: [] });
   });
+  const thumbnail = "https://static-cdn.jtvnw.net/fixture/thumbnail-320x180.jpg";
   let pages = 0;
+  let metadataReads = 0;
+  let finishSlowPreview: () => void = () => {};
+  const slowPreview = new Promise<void>((resolve) => { finishSlowPreview = resolve; });
+  await page.route("https://static-cdn.jtvnw.net/fixture/**", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="purple"/></svg>' }));
   await page.route(`**${base}/creator-fixture/twitch-vods**`, (route) => {
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
     const cursor = new URL(route.request().url()).searchParams.get("cursor");
     expect(cursor).toBe(pages++ === 0 ? null : "page+2==");
     return route.fulfill({ json: {
       items: [{ video_id: cursor ? "12" : "10", title: cursor ? "Older archive" : "Latest archive",
-        broadcaster_login: "fixture", created_at: "2026-12-01T10:00:00Z", duration_seconds: 300 }],
+        broadcaster_login: "fixture", thumbnail_url: thumbnail, created_at: "2026-12-01T10:00:00Z", duration_seconds: 300 }],
       next_cursor: cursor ? null : "page+2==",
     } });
   });
-  await page.route(`**${base}/creator-fixture/twitch-vod/preview`, (route) => {
+  await page.route(`**${base}/creator-fixture/twitch-vod/preview`, async (route) => {
     expect(route.request().headers().authorization).toBe("Bearer pilot-token");
-    return route.request().postDataJSON().url.endsWith("/99")
+    metadataReads++;
+    const url = route.request().postDataJSON().url;
+    if (url.endsWith("/13")) {
+      await slowPreview;
+      return route.fulfill({ json: { video_id: "13", title: "Obsolete recording", broadcaster_login: "fixture", duration_seconds: 300 } });
+    }
+    return url.endsWith("/99")
       ? route.fulfill({ status: 422, json: { detail: "This video belongs to a different Twitch channel." } })
-      : route.fulfill({ json: { video_id: "12", title: "Fixture replay", broadcaster_login: "fixture", duration_seconds: 300 } });
+      : route.fulfill({ json: { video_id: "12", title: "Fixture replay", broadcaster_login: "fixture", thumbnail_url: thumbnail, duration_seconds: 300 } });
   });
 
   await page.goto("/creators/?id=creator-fixture&tab=setup");
@@ -471,11 +483,15 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await page.getByRole("link", { name: "Clips", exact: true }).click();
   const linkField = page.getByLabel("Twitch recorded video link");
   await linkField.fill("https://www.twitch.tv/videos/99");
-  await page.getByRole("button", { name: "Preview link" }).click();
   await expect(page.getByText("This video belongs to a different Twitch channel.")).toBeVisible();
   await linkField.fill("https://www.twitch.tv/videos/12");
-  await linkField.press("Enter");
-  await expect(page.getByText("Fixture replay", { exact: true })).toBeVisible();
+  const card = page.getByRole("region", { name: "Twitch recording preview" });
+  await expect(card.getByText("Fixture replay", { exact: true })).toBeVisible();
+  await expect(card.locator("img")).toHaveAttribute("src", thumbnail);
+  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 320);
+  await expect(card.getByText("@fixture")).toBeVisible();
+  await expect(card.getByText("5:00")).toBeVisible();
+  expect(metadataReads).toBe(2);
   expect(pages).toBe(0);
   await page.getByRole("button", { name: "Browse Twitch recordings" }).click();
   await expect(page.getByText("Latest archive", { exact: true })).toBeVisible();
@@ -484,7 +500,18 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   await expect(page.getByText("Latest archive", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Older archive/ }).click();
   await expect(linkField).toHaveValue("https://www.twitch.tv/videos/12");
-  await expect(page.getByText("Fixture replay", { exact: true })).toBeVisible();
+  await expect(card.getByText("Older archive", { exact: true })).toBeVisible();
+  await expect(card.locator("img")).toHaveAttribute("src", thumbnail);
+  expect(metadataReads).toBe(2);
+  await page.getByRole("button", { name: "Remove Twitch recording" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(linkField).toHaveValue("");
+  await linkField.fill("https://www.twitch.tv/videos/13");
+  await expect.poll(() => metadataReads).toBe(3);
+  await linkField.fill("");
+  finishSlowPreview();
+  await expect(page.getByText("Finding Twitch recording…")).toHaveCount(0);
+  await expect(card).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Load more recordings" })).toHaveCount(0);
   expect(pages).toBe(2);
   await expect(page.getByRole("button", { name: "Make clips" })).toBeDisabled();
