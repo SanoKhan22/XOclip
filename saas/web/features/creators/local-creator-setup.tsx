@@ -4,6 +4,7 @@ import { Check, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import type { RecentJob } from "@/features/staging/staging-client";
 import type { LocalCreator } from "./local-creators";
 import { compact, costHint, platformKeys, platforms, platformOf, when, type Platform } from "./platforms";
 
@@ -454,18 +455,39 @@ function PlatformMark({ platform }: { platform: Platform }) {
   );
 }
 
-export function CreatorActivity({ creator }: { creator: LocalCreator }) {
+function recordedActivityStatus(job: RecentJob) {
+  switch (job.status) {
+    case "queued": return "Waiting to process";
+    case "running": return job.cancel_requested ? "Stopping generation…" : "Processing";
+    case "cancelled": return "Generation stopped";
+    case "failed": return "Generation failed";
+    case "done": {
+      const clips = job.clip_count ?? 0;
+      return clips ? `${clips} ${clips === 1 ? "clip" : "clips"} ready` : "Finished with no clips";
+    }
+  }
+}
+
+export function CreatorActivity({ creator, jobs }: { creator: LocalCreator; jobs?: RecentJob[] }) {
   const log = creator.log ?? [];
-  if (!log.length) {
+  if (!(jobs ?? log).length) {
     return <div className="empty">
       <b>Nothing has happened yet</b>
-      <p>Recordings, clips and posts for this creator will be listed here.</p>
+      <p>{jobs ? "Recorded videos and their clip status will be listed here." : "Recordings, clips and posts for this creator will be listed here."}</p>
     </div>;
   }
   return (
     <div className="home-card">
-      <ol className="activity-log">
-        {log.map((entry, index) => (
+      <ol className="activity-log" aria-label="Creator activity">
+        {jobs ? jobs.map((job) => (
+          <li key={job.id}>
+            {job.created_at && <time dateTime={job.created_at} title="Submitted">{when(Date.parse(job.created_at) / 1000)}</time>}
+            <div>
+              <a className="font-medium underline underline-offset-2" href={`/videos/?job=${encodeURIComponent(job.id)}`}>{job.filename}</a>
+              <div>{recordedActivityStatus(job)}{(job.attempt_count ?? 0) > 1 ? ` · ${job.attempt_count} attempts` : ""}</div>
+            </div>
+          </li>
+        )) : log.map((entry, index) => (
           <li key={`${entry.t}-${index}`}><time dateTime={new Date(entry.t * 1000).toISOString()}>{when(entry.t)}</time><span>{entry.msg}</span></li>
         ))}
       </ol>

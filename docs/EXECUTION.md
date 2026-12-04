@@ -351,8 +351,9 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 #### Creator Activity from recorded jobs
 
 - [x] Trace the Creator Activity panel. The existing `CreatorActivity` renders newest-first timestamped messages and an empty state. `local-creator-workspace.tsx` shows a placeholder in hosted mode. Studio reads a bounded `log.jsonl` tail through `studio/creators.py`. Preserve the layout, timestamps and empty state. Keep stack traces, provider errors, filesystem paths and raw logs in Ops.
-- [ ] Add offline fixtures with two creators in the same workspace and an unrelated workspace. Include a retried job, equal creation timestamps, a cancelled job, a zero-clip result and a deleted project. Use `saas/data/jobs.py` as the reference for scoped job reads and published clip counts. Its current projection can show a submission time and current status. Use persisted attempt or artifact evidence for later events where timestamps exist. Avoid synthesizing missing finish times.
-- [ ] Implement the workspace-scoped Activity response and connect the existing panel. Update the exact creator route match in `deploy/nginx-local-creator.conf` if a new endpoint is added. Test stable pagination, safe status text, retry grouping, project navigation and current loading/error states with every Studio request blocked. Use existing hosted jobs for the signed-in check.
+- [x] Add offline fixtures with two creators, workspace isolation, a retry, equal submission times, cancellation, a zero-clip result and a deleted project. The hosted jobs test runs with CI grants on disposable PostgreSQL 17.
+- [x] Reuse the membership-checked jobs route and its existing proxy entry. Add `attempt_count` to recent jobs and reuse their creator filter, current status, published clip count and cursor. The tab renders the submitted time and one row per job. Browser fixtures checked paging, retry after a failed request, deduplication, navigation and refresh with Studio requests blocked.
+- [ ] Validate an invited sign-in on 8769 after deploying a compatible API and dashboard build. Use existing data to check active state refresh, empty and populated creator tabs, project navigation and cross-account isolation. No new render is required. Review this slice before starting Twitch VOD.
 
 ## Cloud dashboard cutover
 

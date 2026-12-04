@@ -387,6 +387,42 @@ def main():
                                     (job_id,)).fetchone() == (expected,)
         print("PASS changing the default pins a new model only on newly admitted jobs")
 
+        creator_path = prefix.removesuffix("/jobs") + "/creators"
+        creator_id = client.post(creator_path, json={"name": "Activity creator"}).json()["id"]
+        other_creator = client.post(creator_path, json={"name": "Separate creator"}).json()["id"]
+        with workspaces.open_database(settings.database_url) as conn:
+            ready = jobs.create(conn, workspace, source, first, uuid4(), creator_id=creator_id)
+            stopped = jobs.create(conn, workspace, source, first, uuid4(), creator_id=creator_id)
+            hidden = jobs.create(conn, workspace, source, first, uuid4(), creator_id=creator_id)
+            jobs.create(conn, workspace, source, first, uuid4(), creator_id=other_creator)
+            conn.execute("UPDATE xoclip.jobs SET status = 'done' WHERE id = %s", (ready["id"],))
+            conn.execute("UPDATE xoclip.jobs SET status = 'cancelled' WHERE id = %s", (stopped["id"],))
+            conn.execute("UPDATE xoclip.jobs SET deleted_at = now() WHERE id = %s", (hidden["id"],))
+            conn.execute(
+                "INSERT INTO xoclip.job_attempts (job_id, attempt_no, status) VALUES (%s, 2, 'done')",
+                (ready["id"],),
+            )
+        scoped = {"creator_id": creator_id}
+        feed = client.get(prefix, params=scoped)
+        assert feed.status_code == 200 and feed.headers["Cache-Control"] == "no-store"
+        entries = feed.json()
+        assert [entry["id"] for entry in entries] == sorted(
+            (str(ready["id"]), str(stopped["id"])), reverse=True,
+        )
+        assert entries[0]["created_at"] == entries[1]["created_at"]
+        by_id = {entry["id"]: entry for entry in entries}
+        assert by_id[str(ready["id"])]["attempt_count"] == 2
+        assert by_id[str(ready["id"])]["clip_count"] == 0
+        assert by_id[str(stopped["id"])]["status"] == "cancelled"
+        assert client.get(prefix, params={**scoped, "before": entries[0]["id"]}).json() == entries[1:]
+        assert client.get(prefix, params=scoped, headers={"Authorization": ""}).status_code == 401
+        outsider = uuid4()
+        with workspaces.open_database(settings.database_url) as conn:
+            outsider_workspace = workspaces.ensure_personal(conn, outsider)["id"]
+        assert client.get(f"/v1/workspaces/{outsider_workspace}/jobs", params=scoped).status_code == 404
+        assert client.get(foreign_prefix, params=scoped, headers=other_headers).json() == []
+        print("PASS creator activity scopes jobs, counts retries, excludes deleted projects and paginates equal timestamps")
+
 
 
 

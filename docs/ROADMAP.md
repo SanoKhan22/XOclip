@@ -51,8 +51,8 @@ Historical evidence only. Recheck affected behavior on changes. See [Progress](P
 ### 02 — Creator Activity from existing recordings
 
 - [x] Trace `local-creator-workspace.tsx` and `CreatorActivity` in `local-creator-setup.tsx` against `studio/creators.py` and `studio/jobs.py`. List what the creator needs to see and exclude operator diagnostics.
-- [ ] In `saas/api/creators.py` and `saas/data/creators.py`, test a proposed paginated `GET /v1/workspaces/{workspace_id}/creators/{creator_id}/activity` against existing creator-linked jobs, attempts and artifacts. Check existing route conventions first. Return stable event ID, UTC time, type, status, safe summary and available project link. Add storage only for missing history.
-- [ ] Bind Activity, count and navigation to the same scoped results. Cover submitted, processing, ready, zero clips, failed, cancelled and retried. Distinguish attempts from separate submissions. Do not invent earlier transitions from current status.
+- [x] Reuse the paginated `GET /v1/workspaces/{workspace_id}/jobs?creator_id=…` response. Expose a count of saved attempts on each job. Verify workspace access, equal-time cursor order and deleted-project filtering on disposable PostgreSQL.
+- [x] Connect Activity rows, the loaded-row count and project navigation to the scoped job feed. Check empty, failed, cancelled, zero-clip and clip-ready results with browser fixtures. Keep one row per job with its submission timestamp and current status. Queue and processing labels use existing polling. Historical state transitions, Live and publishing events require their own persisted data and checks.
 - [ ] **Release 02** — Use existing records with two creators and another workspace. Verify ordering across equal timestamps, pagination, refresh, empty results, deleted links and no duplicates or cross-account rows. No new render required.
 
 ### 03 — Twitch recording to playable clips

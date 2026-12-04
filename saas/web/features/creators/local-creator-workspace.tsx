@@ -9,7 +9,8 @@ import { LinkComposer } from "@/features/projects/local-library";
 import type { UploadLimits } from "@/features/projects/local-upload";
 import type { LocalJob } from "@/features/projects/local-project";
 import { isMaking, VideoCard } from "@/features/projects/local-videos";
-import { dashboardJob } from "@/features/staging/hosted-library";
+import { dashboardJob, useHostedLibrary } from "@/features/staging/hosted-library";
+import { useHostedSession } from "@/features/staging/hosted-session";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { TwitchChannelSetup } from "./twitch-channel";
 import { CreatorLive } from "./local-creator-live";
@@ -53,6 +54,9 @@ export function LocalCreatorWorkspace() {
   const section = tabs.find(([key]) => params.get("tab") === key)?.[0] ?? "clips";
   const { creators, failed, reload, hosted, signedOut, saveDefaults, openNew } = useLocalCreators();
   const creator = creators?.find((item) => item.id === id);
+  const showCloudActivity = Boolean(hosted && creator && section === "activity");
+  const account = useHostedSession(showCloudActivity, `/creators/?id=${encodeURIComponent(id ?? "")}&tab=activity`);
+  const activityFeed = useHostedLibrary(account.token, account.user, showCloudActivity, creator?.id);
   const [videos, setVideos] = useState<Loaded<LocalJob[]>>();
   const [limits, setLimits] = useState<Loaded<UploadLimits>>();
   const [attempt, setAttempt] = useState(0);
@@ -142,7 +146,7 @@ export function LocalCreatorWorkspace() {
 
   const mine = videos?.filter((video) => video.creator === creator.id);
   const count = mine?.length;
-  const activity = creator.log?.length ?? 0;
+  const activity = hosted ? activityFeed.library?.rows.length : creator.log?.length;
 
   function update(next: Preferences) {
     setPreferences(next);
@@ -165,9 +169,21 @@ export function LocalCreatorWorkspace() {
             aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
         })}
       </nav>
-      {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel} /> : hosted && section !== "setup" ? (
-        <p className="settings-note">{section === "live" ? "Live recording is not connected for cloud creators yet."
-          : "Creator activity will appear here when cloud jobs are linked."}</p>
+      {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel} /> : showCloudActivity ? (
+        <>
+          {activityFeed.error && <div role="alert">
+            Couldn’t load creator activity. <Button type="button" onClick={activityFeed.library?.more
+              ? () => void activityFeed.loadMore() : activityFeed.retry}>Try again</Button>
+          </div>}
+          {activityFeed.library ? <CreatorActivity creator={creator} jobs={activityFeed.library.rows} />
+            : !activityFeed.error && <p role="status">Loading creator activity…</p>}
+          {activityFeed.library?.more && !activityFeed.error && <Button type="button" className="mt-3"
+            disabled={activityFeed.loadingMore} onClick={() => void activityFeed.loadMore()}>
+            {activityFeed.loadingMore ? "Loading…" : "Load older activity"}
+          </Button>}
+        </>
+      ) : hosted && section === "live" ? (
+        <p className="settings-note">Live recording is not connected for cloud creators yet.</p>
       ) : section === "clips" ? (
         <CreatorClips videos={mine} loading={videos === undefined} failures={videos === null} limits={limits}
           creator={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel}

@@ -5,7 +5,7 @@ import { request, StagingError, type Clip, type ClipDetails, type Job, type Rece
 import type { LocalJob } from "@/features/projects/local-project";
 
 type Workspace = { user: string; id: string; exempt: boolean };
-type Library = Workspace & { rows: RecentJob[]; more: boolean };
+type Library = Workspace & { creatorId?: string; rows: RecentJob[]; more: boolean };
 const pageSize = 10;
 
 export function dashboardJob(job: Job, filename?: string): LocalJob {
@@ -23,7 +23,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const olderRequest = useRef<AbortController | null>(null);
-  const library = token && data?.user === user ? data : undefined;
+  const library = token && loadRecent && data && data.user === user && data.creatorId === creatorId ? data : undefined;
   const endpoint = token && workspace?.user === user && workspace ? `/v1/workspaces/${workspace.id}` : "";
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     const controller = new AbortController();
     request<RecentJob[]>(jobsPath, token, { signal: controller.signal }).then((rows) => {
       if (!controller.signal.aborted) {
-        setData({ ...workspace, rows, more: rows.length === pageSize });
+        setData({ ...workspace, creatorId, rows, more: rows.length === pageSize });
         setFailure(undefined);
         setLoadingMore(false);
       }

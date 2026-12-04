@@ -597,3 +597,67 @@ test("hosted AI Settings checks the recorded worker without Studio", async ({ pa
   expect(calls).toBe(2);
   expect(studioRequests).toEqual([]);
 });
+
+test("Creator Activity shows scoped recorded jobs and loads older entries", async ({ page }) => {
+  const creatorId = "activity-creator";
+  await page.addInitScript(() => {
+    sessionStorage.setItem("sb-xoclip-home-fixture-auth-token", JSON.stringify({
+      access_token: "pilot-token", refresh_token: "pilot-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "pilot", email: "pilot@example.test" },
+    }));
+  });
+  const studioRequests: string[] = [];
+  await page.route("**/api/**", (route) => {
+    studioRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("**/staging/config", (route) => route.fulfill({
+    json: { url: project, publishable_key: "sb_publishable_fixture", hosted: true },
+  }));
+  await page.route("**/v1/workspaces/personal", (route) => route.fulfill({ json: { id: "pilot-space" } }));
+  await page.route("**/v1/workspaces/pilot-space/creators", (route) => route.fulfill({
+    json: [{ id: creatorId, name: "Activity creator", defaults: {} }, { id: "empty", name: "Empty creator", defaults: {} }],
+  }));
+  const base = { ...job, created_at: "2026-12-01T10:00:00Z", clip_count: 0 };
+  const pageOne = [
+    { ...base, id: "ready", filename: "Ready.mp4", clip_count: 2, attempt_count: 2 },
+    { ...base, id: "no-clips", filename: "Quiet.mp4" },
+    { ...base, id: "cancelled", filename: "Stopped.mp4", status: "cancelled" },
+    ...Array.from({ length: 7 }, (_, index) => ({ ...base, id: `failed-${index}`, filename: `Failed ${index}.mp4`, status: "failed" })),
+  ];
+  let fail = true;
+  await page.route(`**${jobs}?creator_id=**`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(route.request().headers().authorization).toBe("Bearer pilot-token");
+    if (params.get("creator_id") === "empty") return route.fulfill({ json: [] });
+    expect(params.get("creator_id")).toBe(creatorId);
+    if (params.has("before")) {
+      expect(params.get("before")).toBe("failed-6");
+      return route.fulfill({ json: [pageOne[0], { ...base, id: "older", filename: "Older.mp4" }] });
+    }
+    if (fail) {
+      fail = false;
+      return route.fulfill({ status: 502 });
+    }
+    return route.fulfill({ json: pageOne });
+  });
+
+  await page.goto(`/creators/?id=${creatorId}&tab=activity`);
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load creator activity" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("link", { name: "Activity (10)" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ready.mp4" })).toHaveAttribute("href", "/videos/?job=ready");
+  await expect(page.getByText("2 clips ready · 2 attempts")).toBeVisible();
+  await expect(page.getByText("Finished with no clips").first()).toBeVisible();
+  await expect(page.getByText("Generation stopped")).toBeVisible();
+  await page.getByRole("button", { name: "Load older activity" }).click();
+  await expect(page.getByRole("link", { name: "Older.mp4" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ready.mp4" })).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Ready.mp4" })).toBeVisible();
+  await page.goto("/creators/?id=empty&tab=activity");
+  await expect(page.getByText("Nothing has happened yet")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ready.mp4" })).toHaveCount(0);
+  expect(studioRequests).toEqual([]);
+});

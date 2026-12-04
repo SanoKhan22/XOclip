@@ -94,7 +94,8 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_delet
 
 def recent_for_member(conn, workspace_id, user_id, *, limit, before=None, creator_id=None):
     return conn.execute(
-        """SELECT jobs.*, uploads.filename, uploads.source_seconds, published.clip_count, published.thumbnail_key
+        """SELECT jobs.*, uploads.filename, uploads.source_seconds, published.clip_count, published.thumbnail_key,
+               (SELECT count(*) FROM xoclip.job_attempts AS attempts WHERE attempts.job_id = jobs.id) AS attempt_count
         FROM xoclip.jobs AS jobs
         JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
         JOIN xoclip.upload_sessions AS uploads ON uploads.id = jobs.source_id

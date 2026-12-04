@@ -47,6 +47,7 @@ class Job(BaseModel):
 
 class RecentJob(Job):
     filename: str
+    attempt_count: int
     clip_count: int
     thumbnail_url: str | None = None
     source_seconds: int | None = None
