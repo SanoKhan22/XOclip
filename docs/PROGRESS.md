@@ -33,6 +33,27 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — **R1b. Production-export fixtures passed on the reproducible candidate.** Ran from `saas/web` against a build of `523a724` plus the token-binding commit `e02fac3`, so the candidate is no longer a dirty-tree build. `npm run typecheck` passed with no output. `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 npm run build -- --webpack` exported all 17 routes. `XOCLIP_WEB_TEST_EXPORT=1 XOCLIP_TEST_HOSTED_HOME=1 npx playwright test hosted-bootstrap hosted-home cloud-library local-delete-undo --workers=2` ran 42 cases across desktop and Pixel 7: **30 passed, 12 skipped, 0 failed** in 21.0 s. The 12 skips are the suites' own guards, not failures: 2 `cloud-library` cases require the shared cloud library, and 10 `local-delete-undo` cases require the running local XOclip service. The hosted half of the delete and undo contract is covered by `hosted-home`, which passed. The run needs `XOCLIP_TEST_HOSTED_HOME=1`; without it every case reports skipped rather than failing.
 
+- 2026-12-04 — **R2a. Budget headroom recorded, warm floor still opt-in.** Owner confirms a **$30 a month free
+  trial** allowance. Modal reports December metered **$0.6822** across 47 entries, offset by **-$0.66** credits, so
+  **billed cost is $0.00**. Breakdown: deployed apps $0.62, ephemeral apps $0.05, egress $0.02 against a $0.02
+  allowance. Live rates are $0.0473 per core-hour and $0.008 per GiB-hour. The recorded $8.71 for one always-warm EU
+  container reproduces exactly from those rates: Modal's default minimum of 0.125 core and 128 MiB costs
+  $0.006913/h, or $4.977 per 30 days, times the 1.75× EU multiplier. That is **29% of the $30 allowance**, leaving
+  about $21 for rendering. Both API apps report `Min/Max/Buffer Containers: - / 2 / -`, so **neither keeps a warm
+  floor**; the EU app has `Max Inputs: 4` and compute region `eu-west`. `xoclip-cloud-api` momentarily showed one
+  running task while the US app scaled a container for the cold probes, and the EU app sat at zero. Remaining for
+  R2a: the owner-set spend limit and trial credit expiry are not exposed by `modal billing summary` or
+  `modal function info`, so they still need a dashboard reading before promotion.
+
+- 2026-12-04 — **R1c is blocked, not failed.** R1c requires a **non-operator account with quota applying**. The
+  authorized browser session is `job_quota_exempt: true` with `limit_seconds: null`, and only four accounts exist in
+  `auth.users` (two owners plus a third-party account). The operator allowlist lives in the `xoclip-staging-ops`
+  Modal secret, which is not readable here, so the exempt account cannot be swapped for a regular one from this
+  environment. The bootstrap contract itself is confirmed live on EU: response keys are `workspace`, `jobs`,
+  `next_cursor`, `favourites`, `detail`, with 10 jobs. No revision header is exposed, but `modal app history` shows
+  `xoclip-cloud-api-eu` at **v4, deployed 17:08**, one minute after `93e9cec` landed at 17:07, so the one-query
+  bootstrap is the deployed revision.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
