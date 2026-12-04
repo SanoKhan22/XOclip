@@ -369,6 +369,13 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 
 - [ ] **Default rollout.** Promote the release only after the EU service and its ongoing budget pass the existing warm operation and hosted write/dispatch gates. Keep the 8769 export and default upstream available for rollback.
 
+## Responsiveness Milestone 3
+
+- [x] **Optimistic hosted Favourites.** Use the account/workspace mutation cache for pending heart state. Keep the card and dialog responsive through a held request. Order writes that return full library snapshots and verify failed-write rollback and route reuse.
+- [ ] **Undo Delete across routes.** Move the pending undo state and timer above route screens, scope it to the account, and test a route change before both Undo and timeout. Verify cache updates and recovery after a failed delete.
+- [ ] **Clip previews.** Include short-lived preview links in authorized job detail, reuse a valid preview at player open, and prefetch on intent. Verify private media, URL expiry and recovery with a refresh of clip links.
+- [ ] **Rollout.** Confirm the EU and budget gates above. Verify the three interaction changes on the matched export before changing the default.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.

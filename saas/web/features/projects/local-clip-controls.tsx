@@ -34,6 +34,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
+  const latestFavourite = useRef(0);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [confirmPost, setConfirmPost] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
@@ -163,6 +164,27 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   ) : <p role="status">Loading clip controls…</p>;
 
   const isFavourite = library?.favourites.includes(clipKey) ?? false;
+
+  async function toggleFavourite() {
+    const feedback = isFavourite ? "Removed from favourites." : "Added to favourites.";
+    if (!hostedMarks) {
+      await act(async () => {
+        storeLibrary(await postLocal<LocalLibrary>("/api/library/favourite", isFavourite ? { remove: [clipKey] } : { add: [clipKey] }));
+        return feedback;
+      });
+      return;
+    }
+    const intent = ++latestFavourite.current;
+    setMessage(undefined);
+    try {
+      await saveHostedItem(hostedMarks, clipKey, !isFavourite);
+      if (intent === latestFavourite.current) setMessage({ text: feedback, error: false });
+    } catch (error) {
+      if (intent === latestFavourite.current) {
+        setMessage({ text: error instanceof Error ? error.message : "XOclip couldn’t complete the request.", error: true });
+      }
+    }
+  }
   return (
     <div className="local-clip-controls">
       {clip.reason && <p className="clip-reason">{clip.reason}</p>}
@@ -216,11 +238,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       <section className="clip-control-section">
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="secondary" disabled={marksDisabled} aria-pressed={isFavourite}
-            onClick={() => void act(async () => {
-              if (hostedMarks) await saveHostedItem(hostedMarks, clipKey, !isFavourite);
-              else storeLibrary(await postLocal<LocalLibrary>("/api/library/favourite", isFavourite ? { remove: [clipKey] } : { add: [clipKey] }));
-              return isFavourite ? "Removed from favourites." : "Added to favourites.";
-            })}><Heart size={15} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /> {isFavourite ? "Remove from favourites" : "Add to favourites"}</Button>
+            onClick={() => void toggleFavourite()}><Heart size={15} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /> {isFavourite ? "Remove from favourites" : "Add to favourites"}</Button>
           <Button type="button" variant="secondary" disabled={marksDisabled} aria-expanded={showCollections} onClick={() => {
             setCollections((library?.collections ?? []).filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
             setShowCollections(!showCollections);

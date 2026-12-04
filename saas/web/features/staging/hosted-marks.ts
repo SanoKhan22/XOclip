@@ -1,11 +1,19 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { LocalLibrary } from "@/features/projects/local-library";
 import type { LocalJob } from "@/features/projects/local-project";
 import { dashboardJob } from "./hosted-library";
 import { request, StagingError, type Clip, type Job } from "./staging-client";
+
+type LibraryWrite = {
+  path: string;
+  method: "POST" | "PATCH" | "DELETE" | "PUT";
+  payload?: { name: string };
+  signal?: AbortSignal;
+  favourite?: { item: string; add: boolean };
+};
 
 export function useHostedMarks(endpoint: string, token: string, user?: string) {
   const enabled = Boolean(user && endpoint && token);
@@ -16,9 +24,37 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     enabled,
     queryFn: ({ signal }) => request<LocalLibrary>(endpoint + "/library", token, { signal }),
   });
+  const mutationKey = ["hosted-marks-write", user, endpoint] as const;
+  const { mutateAsync } = useMutation({
+    mutationKey,
+    // These endpoints return the whole library. Apply their snapshots in write order.
+    scope: { id: JSON.stringify(mutationKey) },
+    mutationFn: ({ path, method, payload, signal }: LibraryWrite) => request<LocalLibrary>(endpoint + path, token, {
+      method, body: payload && JSON.stringify(payload), signal,
+    }),
+    onSuccess: async (updated) => {
+      await client.cancelQueries({ queryKey: key, exact: true });
+      client.setQueryData(key, updated);
+    },
+    onError: () => { void client.invalidateQueries({ queryKey: key, exact: true }); },
+  });
+  const intents = useMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: (mutation) => (mutation.state.variables as LibraryWrite).favourite,
+  });
   const [saving, setSaving] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const library = enabled ? query.data : undefined;
+  const confirmed = enabled ? query.data : undefined;
+  let library = confirmed;
+  if (confirmed && intents.some(Boolean)) {
+    const favourites = new Set(confirmed.favourites);
+    for (const intent of intents) {
+      if (!intent) continue;
+      if (intent.add) favourites.add(intent.item);
+      else favourites.delete(intent.item);
+    }
+    library = { ...confirmed, favourites: [...favourites] };
+  }
 
   useEffect(() => {
     setSaving(false);
@@ -31,25 +67,13 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     };
   }, [client, user, endpoint]);
 
-  async function save(path: string, method: "POST" | "PATCH" | "DELETE" | "PUT", payload?: { name: string }) {
-    if (!enabled || !library || pending.current) throw new Error("Wait for the library to finish loading or saving.");
+  async function save(path: string, method: LibraryWrite["method"], payload?: { name: string }) {
+    if (!confirmed || pending.current) throw new Error("Wait for the library to finish loading or saving.");
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
     try {
-      const library = await request<LocalLibrary>(endpoint + path, token, {
-        method, body: payload && JSON.stringify(payload), signal: controller.signal,
-      });
-      if (!controller.signal.aborted) {
-        await client.cancelQueries({ queryKey: key, exact: true });
-        if (!controller.signal.aborted) client.setQueryData(key, library);
-      }
-      return library;
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        void client.invalidateQueries({ queryKey: key, exact: true });
-      }
-      throw error;
+      return await mutateAsync({ path, method, payload, signal: controller.signal });
     } finally {
       if (pending.current === controller) {
         pending.current = null;
@@ -58,7 +82,12 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     }
   }
 
-  return { library, saving, save, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
+  async function saveFavourite(path: string, item: string, add: boolean) {
+    if (!confirmed) throw new Error("Wait for the library to finish loading.");
+    return mutateAsync({ path, method: add ? "PUT" : "DELETE", favourite: { item, add } });
+  }
+
+  return { library, saving, save, saveFavourite, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
 }
 
 export type HostedMarks = ReturnType<typeof useHostedMarks>;
@@ -66,7 +95,8 @@ export type HostedMarks = ReturnType<typeof useHostedMarks>;
 export function saveHostedItem(marks: HostedMarks, key: string, add: boolean, collection?: string) {
   const prefix = collection ? `/collections/${encodeURIComponent(collection)}/items` : "/favourites";
   const kind = key.startsWith("c:") ? "clip" : "job";
-  return marks.save(`${prefix}/${kind}/${encodeURIComponent(key.slice(2))}`, add ? "PUT" : "DELETE");
+  const path = `${prefix}/${kind}/${encodeURIComponent(key.slice(2))}`;
+  return collection ? marks.save(path, add ? "PUT" : "DELETE") : marks.saveFavourite(path, key, add);
 }
 
 export function useSavedHostedJobs(endpoint: string, token: string, keys: string[]) {

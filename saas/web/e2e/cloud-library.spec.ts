@@ -21,6 +21,12 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   let ready = false;
   const revision = () => ({ id: "fixture-remake", status: ready ? "done" : "running" });
   const favourites = ["j:older-job"];
+  const favouriteWrites: string[] = [];
+  let releaseFavourite!: () => void;
+  const favouriteGate = new Promise<void>(resolve => { releaseFavourite = resolve; });
+  const clipFavouriteWrites: string[] = [];
+  let releaseClipFavourite!: () => void;
+  const clipFavouriteGate = new Promise<void>(resolve => { releaseClipFavourite = resolve; });
   let collection: { id: string; name: string; clips: string[] } | undefined;
   const older = { ...job, id: "older-job", filename: "Older saved video.mp4" };
   const studioRequests: string[] = [];
@@ -120,8 +126,25 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
       return route.fulfill({ json: { favourites: account === "owner" ? favourites : [], collections: account === "owner" && collection ? [collection] : [] } });
     }
     if (account === "owner" && path === library + "/favourites/job/owner-job") {
-      expect(route.request().method()).toBe("PUT");
+      const method = route.request().method();
+      favouriteWrites.push(method);
+      if (method === "DELETE") return route.fulfill({ status: 500, json: { detail: "Couldn’t remove favourite." } });
+      expect(method).toBe("PUT");
+      await favouriteGate;
       if (!favourites.includes("j:owner-job")) favourites.push("j:owner-job");
+      return route.fulfill({ json: { favourites, collections: collection ? [collection] : [] } });
+    }
+    if (account === "owner" && path === library + "/favourites/clip/owner-job.clip-one") {
+      const method = route.request().method();
+      clipFavouriteWrites.push(method);
+      const key = "c:owner-job.clip-one";
+      if (method === "PUT") {
+        await clipFavouriteGate;
+        favourites.push(key);
+      } else {
+        expect(method).toBe("DELETE");
+        favourites.splice(favourites.indexOf(key), 1);
+      }
       return route.fulfill({ json: { favourites, collections: collection ? [collection] : [] } });
     }
     const collections = library + "/collections";
@@ -166,7 +189,30 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page.getByText("Signed in as owner@example.test", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
   await page.getByRole("button", { name: "Add to favourites", exact: true }).click({ timeout: 5000 });
-  await expect(page.getByRole("button", { name: "Remove from favourites", exact: true })).toBeVisible();
+  const addFavourite = page.getByRole("button", { name: "Add to favourites", exact: true });
+  const removeFavourite = page.getByRole("button", { name: "Remove from favourites", exact: true });
+  try {
+    await expect(removeFavourite).toHaveAttribute("aria-pressed", "true", { timeout: 2000 });
+    await expect.poll(() => favouriteWrites).toEqual(["PUT"]);
+    const navigation = page.getByRole("navigation", { name: "Workspace" });
+    const showMenu = page.getByRole("button", { name: "Show the menu" });
+    const documentStart = await page.evaluate(() => performance.timeOrigin);
+    if (await showMenu.isVisible()) await showMenu.click({ timeout: 5000 });
+    await navigation.getByRole("link", { name: "Home", exact: true }).click({ timeout: 5000 });
+    await expect(page).toHaveURL(url => url.pathname === "/");
+    if (await showMenu.isVisible()) await showMenu.click({ timeout: 5000 });
+    await navigation.getByRole("link", { name: "All videos", exact: true }).click({ timeout: 5000 });
+    await expect(removeFavourite).toHaveAttribute("aria-pressed", "true");
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+    await removeFavourite.click();
+    await expect(addFavourite).toHaveAttribute("aria-pressed", "false");
+    expect(favouriteWrites).toEqual(["PUT"]);
+  } finally {
+    releaseFavourite();
+  }
+  await expect(page.getByText("Couldn’t remove favourite.", { exact: true })).toBeVisible();
+  await expect(removeFavourite).toHaveAttribute("aria-pressed", "true");
+  expect(favouriteWrites).toEqual(["PUT", "DELETE"]);
   await page.reload();
   await page.getByRole("button", { name: "Favourites", exact: true }).click();
   await expect(page.getByRole("button", { name: /Older saved video/ })).toBeVisible();
@@ -191,6 +237,19 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(dialog.getByText("A complete thought")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeEnabled({ timeout: 5000 });
   await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
+  const clipHeart = (name: string) => dialog.getByRole("button", { name, exact: true });
+  await clipHeart("Add to favourites").click();
+  try {
+    await expect(clipHeart("Remove from favourites")).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => clipFavouriteWrites).toEqual(["PUT"]);
+    await expect(clipHeart("Remove from favourites")).toBeEnabled({ timeout: 2000 });
+    await clipHeart("Remove from favourites").click();
+    await expect(clipHeart("Add to favourites")).toHaveAttribute("aria-pressed", "false");
+    expect(clipFavouriteWrites).toEqual(["PUT"]);
+  } finally {
+    releaseClipFavourite();
+  }
+  await expect.poll(() => clipFavouriteWrites).toEqual(["PUT", "DELETE"]);
   await dialog.getByRole("button", { name: "Add to a collection" }).click();
   await dialog.getByLabel("New collection name").fill("Highlights");
   await dialog.getByRole("button", { name: "New collection" }).click();

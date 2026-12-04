@@ -53,6 +53,26 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 
 - 2026-12-04 — Deployed the additive bootstrap API to EU canary v2 with a zero warm floor. The unsigned request returned 401 through 8769 after the old canary container drained. An isolated Playwright tab served the candidate static export and used live canary reads through 8769. Home cards appeared at 1,570 ms, the sidebar reached real All Videos cards in 76 ms without reloading or fetching workspace/jobs again, and a direct project refresh showed clips at 924 ms with no separate detail read. The two bootstrap reads completed in 548 ms and 339 ms, including eligibility/Auth work in the existing operator session and JWKS on the first read. This single intercepted smoke does not establish a latency percentile. The default 8769 export and upstream remain the previous release.
 
+### EU rollout verification
+
+- 2026-12-04 — Ran three signed-in Playwright loops with candidate assets and canary API reads through port 8769. The All Videos transition kept the document and reused the workspace and recent jobs without an extra workspace POST or jobs list request. Direct project refreshes each used one bootstrap with the selected job and needed no separate detail read.
+
+| Browser measurement in ms | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Home navigation to cards | 1,008 | 904 | 890 |
+| Sidebar click to All Videos cards | 68 | 62 | 56 |
+| Direct project refresh to clips | 911 | 891 | 891 |
+| Home bootstrap, response complete | 502 | 299 | 267 |
+| Project bootstrap, response complete | 360 | 415 | 314 |
+
+- 2026-12-04 — Warm JWT verification was 0.52–2.22 ms on the sampled reads. The first burst fetched JWKS and initialized the pool. Each bootstrap in the signed-in quota-exempt account included a 53–145 ms live Auth check. The read-only quota hint currently calls the same eligibility check as write admission. Keep fresh eligibility on protected actions and test a separate read path and a regular invited account before choosing a cutoff for rollout.
+- 2026-12-04 — Submitted one 22.74-second synthetic MP4 through the EU API with signed-in Playwright. Admission returned 202 in 412 ms and the job moved from queued to running. Multipart upload finalization took 1,941 ms, including 1,833 ms in FastAPI. Modal worker logs show a successful claim, then completion and publication of one clip. The job finished after 61,151 ms on the worker clock, with no missing-job error for this attempt. A follow-up loaded and played that clip in Chromium through 8769. On that run the existing player showed video at 850 ms and playback advanced at 921 ms. The clip links response took 261 ms including the browser harness, with 62.42 ms in FastAPI and 1.61 ms for signing. Upload and finalization were sent directly to the EU endpoint because the 8769 opt-in proxy allows reads only.
+- 2026-12-04 — Restored and verified the zero warm floor after the smoke. December usage read $0.66 metered and $0.00 billed. Based on the Modal CLI rates of $0.04730/core-hour and $0.00800/GiB-hour, default minimum requests and the 1.75× EU multiplier, one always-running container estimates to about $8.71 per 30 days at minimum resources, before burst usage, additional containers, GPU work or credits. The last confirmed provider cap on record is $1. Keep the current export and default upstream pending verification of an ongoing budget and consistent sub-300 ms bootstrap reads. [Modal resource requests](https://modal.com/docs/guide/resources) [Region pricing](https://modal.com/docs/guide/region-selection#pricing)
+
+## Responsiveness Milestone 3
+
+- 2026-12-04 — Hosted video and clip hearts display the desired state before the response, including in the clip dialog. The shared account/workspace mutation cache keeps pending state through navigation. Writes to that library are sent in order because the API returns a full library snapshot. A failed write removes its optimistic change and refreshes the confirmed state. Added a held-response browser regression for rapid changes, same-session navigation and rollback. The candidate export adds 0.28 KiB of initial gzip-compressed JavaScript on both Home and All Videos against the Milestone 2 webpack export, counting each script once per route. The production static build and all 42 desktop and mobile Playwright cases passed behind nginx. Shell-level Undo Delete and signed clip previews follow.
+
 ## Twitch recording preview verification
 
 - 2026-12-04 — Pasted Twitch links and picked archives use the existing composer card layout in Creator Clips. Paste starts the metadata lookup after a 300 ms pause. Selecting an archive reuses its authorized list metadata. Clearing or replacing a link cancels the previous lookup. Both API routes return a validated optional 320×180 thumbnail URL following Twitch Helix's video thumbnail format.
@@ -419,6 +439,8 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 ## Decision Log
 
 - 2026-12-04 — Prioritized public Twitch links on Home and recorded the owner’s signed-out flow requirement. Home accepts any accessible public Twitch VOD and stores guest jobs in a private browser session with bounded usage. Creator Clips continues to use the signed-in workspace and its linked channel. Helix remains optional discovery. YouTube and Kick follow later. Guest admission limits require fixture and cost verification before rollout.
+
+- 2026-12-04 — Keep the EU rollout as opt-in while bootstrap exceeds 300 ms in most samples and ongoing warm capacity exceeds the last recorded provider cap. Use the same-account TanStack mutation cache for optimistic hosted Favourites so a delayed write survives navigation and full library snapshots settle in order.
 
 - 2026-12-04 — Approved the four responsiveness milestones in the PRD. Use EU Modal API placement, local ES256 verification and bounded pooling to address measured first-byte waits. Replace repeated workspace and list reads with one bootstrap and a shared TanStack Query cache. Give creator actions immediate feedback while preserving rollback and private R2 access. Use Tailwind and existing XOclip tokens for the dark espresso studio. Milestone 1 is in progress.
 
