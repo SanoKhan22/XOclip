@@ -43,15 +43,15 @@ Historical evidence only. Recheck affected behavior on changes. See [Progress](P
 
 ### 01 — Recorded recovery and budget
 
-- [ ] Inspect [A1](EXECUTION.md#a1-rollout-and-rollback) and [A3](EXECUTION.md#a3-capacity-and-budget-release-gate). Reproduce lost dispatch, simultaneous recovery, late claim and cancellation using hosted jobs and worker tests. Confirm one publish and one reservation.
+- [x] Inspect [A1](EXECUTION.md#a1-rollout-and-rollback) and [A3](EXECUTION.md#a3-capacity-and-budget-release-gate). Reproduce lost dispatch, simultaneous recovery, late claim and cancellation using hosted jobs and worker tests. Confirm one publish and one reservation.
 - [ ] Verify admission pause and spend controls. With an approved ceiling, enable the two-minute schedule via `XOCLIP_SCHEDULE_RECORDED_RECOVERY=1`. Observe scheduled invocations and one controlled eligible job. Distinguish the polling interval from the 30-minute unclaimed timeout.
 - [ ] Verify signed-in Stop, no late publication and the documented quota outcome. Rehearse disabling the schedule, check existing playback and record the final flag state. Never infer periodic execution from a manual call.
 - [ ] **Release 01** — Record job and attempt timelines, actual spend, rollback and owner decision on recurring operation.
 
 ### 02 — Creator Activity from existing recordings
 
-- [ ] Trace `local-creator-workspace.tsx` and `CreatorActivity` in `local-creator-setup.tsx` against `studio/creators.py` and `studio/jobs.py`. List what the creator needs to see and exclude operator diagnostics.
-- [ ] In `saas/api/creators.py` and `saas/data/creators.py`, test a proposed paginated `GET /v1/creators/{creator_id}/activity` against existing creator-linked jobs, attempts and artifacts. Check existing route conventions first. Return stable event ID, UTC time, type, status, safe summary and available project link. Add storage only for missing history.
+- [x] Trace `local-creator-workspace.tsx` and `CreatorActivity` in `local-creator-setup.tsx` against `studio/creators.py` and `studio/jobs.py`. List what the creator needs to see and exclude operator diagnostics.
+- [ ] In `saas/api/creators.py` and `saas/data/creators.py`, test a proposed paginated `GET /v1/workspaces/{workspace_id}/creators/{creator_id}/activity` against existing creator-linked jobs, attempts and artifacts. Check existing route conventions first. Return stable event ID, UTC time, type, status, safe summary and available project link. Add storage only for missing history.
 - [ ] Bind Activity, count and navigation to the same scoped results. Cover submitted, processing, ready, zero clips, failed, cancelled and retried. Distinguish attempts from separate submissions. Do not invent earlier transitions from current status.
 - [ ] **Release 02** — Use existing records with two creators and another workspace. Verify ordering across equal timestamps, pagination, refresh, empty results, deleted links and no duplicates or cross-account rows. No new render required.
 

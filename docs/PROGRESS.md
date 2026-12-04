@@ -11,12 +11,17 @@ steps, verification, debugging, and agent handoffs.
 
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
-- [ ] **01 — Active, recorded recovery.** Inspect spend and enforced limits against [A1](EXECUTION.md#a1-rollout-and-rollback) and [A3](EXECUTION.md#a3-capacity-and-budget-release-gate). Manual recovery passed. Scheduled execution, signed-in Stop and rollback remain open. If budget blocks rollout, record the blocker and proceed with independent 02 fixtures.
-- [ ] **02 — Creator Activity.** Trace the existing tab to creator-linked MP4 jobs and clips. Prove isolation and retry handling without a new render.
+- [ ] **01 — Hosted verification blocked on the current Modal usage limit.** Disposable PostgreSQL recovery and admission passed. Modal CLI reports $0.52 metered and $0.00 billed, and its summary omits the enforced limit. The last dashboard evidence was $1. Resume by checking the live Usage & Billing limit and budgeting a bounded smoke. Scheduled execution, signed-in Stop and rollback remain open. See [A1](EXECUTION.md#a1-rollout-and-rollback).
+- [ ] **02 — Creator Activity.** Existing screen and hosted data trace complete. Next add a disposable database fixture with two creators and a second workspace. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
 - [ ] **03 — Twitch VOD.** Verify the signed-in picker, shared preview and authorized link-to-clip flow.
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
+
+## Recorded recovery verification
+
+- 2026-12-04 — Ran `python tests/test_hosted_worker.py` and `python tests/test_hosted_jobs.py` in an isolated Docker network against PostgreSQL 17 with all migrations. The API suite used the restricted CI role. Both passed. Fixture job `613b43a9-fdd9-4eeb-808b-fe332e61a568` recorded a dispatch timeout, recovery of attempt `3e587981-2af5-4117-ac2e-7e14e3955987`, then one publication from replacement attempt `03a61422-eabf-4c81-887f-3689dcae4aaa`. The stale worker could not claim or publish. Recorded source usage stayed at 30 seconds. The API fixture confirmed that pause blocks new admissions and preserves job lookup.
+- 2026-12-04 — Queried the active XOclip Modal profile with `modal billing summary`. It returned $0.52 metered and $0.00 billed. The current usage limit requires the billing dashboard and browser access was unavailable. The 8769 dashboard returned HTTP 200 without an authenticated workflow check. No deployment, schedule change or hosted render was performed.
 
 ## Recorded transcript verification
 

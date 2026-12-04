@@ -348,6 +348,12 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 - [ ] Connect the existing Creator Activity feed and analytics surfaces to hosted job, clip and publish records. Add session events as Live is connected. Verify date ranges and workspace totals with a fixture containing successful, failed and cancelled jobs. Once publishing is available, check that unavailable provider metrics and measured zeros render distinctly.
 - [ ] Connect the existing Connected Apps and clip Post controls to one hosted provider. Verify connect and disconnect, post status, safe retry without duplicate publishing, and persistence after refresh. Use the existing [posting endpoint backlog](#batch-2-and-batch-3-fastapi-contract) and verify with an authorized account before adding scheduling and additional providers.
 
+#### Creator Activity from recorded jobs
+
+- [x] Trace the Creator Activity panel. The existing `CreatorActivity` renders newest-first timestamped messages and an empty state. `local-creator-workspace.tsx` shows a placeholder in hosted mode. Studio reads a bounded `log.jsonl` tail through `studio/creators.py`. Preserve the layout, timestamps and empty state. Keep stack traces, provider errors, filesystem paths and raw logs in Ops.
+- [ ] Add offline fixtures with two creators in the same workspace and an unrelated workspace. Include a retried job, equal creation timestamps, a cancelled job, a zero-clip result and a deleted project. Use `saas/data/jobs.py` as the reference for scoped job reads and published clip counts. Its current projection can show a submission time and current status. Use persisted attempt or artifact evidence for later events where timestamps exist. Avoid synthesizing missing finish times.
+- [ ] Implement the workspace-scoped Activity response and connect the existing panel. Update the exact creator route match in `deploy/nginx-local-creator.conf` if a new endpoint is added. Test stable pagination, safe status text, retry grouping, project navigation and current loading/error states with every Studio request blocked. Use existing hosted jobs for the signed-in check.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.
