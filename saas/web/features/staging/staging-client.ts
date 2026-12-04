@@ -10,7 +10,8 @@ export type RecentJob = Job & { filename: string; attempt_count?: number };
 export type Clip = { id: string; title: string; start: number; end: number;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
   hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null;
-  recommendation_rank?: number | null; media_revision?: string | null };
+  recommendation_rank?: number | null; media_revision?: string | null;
+  preview_url?: string; preview_expires_at?: number };
 export type ClipChoice = {
   clip_id: string;
   media_revision: string;

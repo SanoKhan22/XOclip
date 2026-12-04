@@ -104,9 +104,14 @@ class ClipDetails(BaseModel):
         return value
 
 
+class ProjectClip(Clip):
+    preview_url: str
+    preview_expires_at: int
+
+
 class ProjectDetail(BaseModel):
     job: Job
-    clips: list[Clip]
+    clips: list[ProjectClip]
 
 
 class TranscriptWord(BaseModel):
@@ -243,12 +248,16 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
-def _clip_cards(conn, store, workspace_id, job_id, user_id):
+def _clip_cards(conn, store, workspace_id, job_id, user_id, *, previews=False):
     rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
     for row in rows:
         key = row.pop("thumbnail_key")
         with measure("signing"):
             row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
+            object_key = row.pop("object_key")
+            if previews:
+                row["preview_expires_at"] = int(datetime.now(timezone.utc).timestamp()) + MEDIA_LINK_SECONDS
+                row["preview_url"] = store.sign_artifact(object_key, row["id"], download=False, expires=MEDIA_LINK_SECONDS)
     return rows
 
 
@@ -260,7 +269,7 @@ def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id
 
 
 def project_cards(conn, store, workspace_id, user_id, job):
-    clips = _clip_cards(conn, store, workspace_id, job["id"], user_id) if job["status"] == "done" else []
+    clips = _clip_cards(conn, store, workspace_id, job["id"], user_id, previews=True) if job["status"] == "done" else []
     return {"job": _view(job), "clips": clips}
 
 

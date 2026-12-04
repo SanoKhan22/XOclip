@@ -123,7 +123,7 @@ export function DashboardHome({ hosted = false }: { hosted?: boolean }) {
         <section className="home-card space-y-3" aria-labelledby="recent-clip-jobs">
           <div className="card-head"><h2 id="recent-clip-jobs">Recent jobs</h2><Link className="back-link" href="/videos/">View all videos</Link></div>
           {cloud.library?.rows.length ? <ul className="saved-videos-grid">{cloud.library.rows.slice(0, 3).map((row) => (
-            <li key={row.id}><VideoCard job={dashboardJob(row, row.filename)} hosted /></li>
+            <li key={row.id}><VideoCard job={dashboardJob(row, row.filename)} hosted onIntent={() => cloud.prefetchDetail(row.id)} /></li>
           ))}</ul> : cloud.library ? <p>Your videos will appear here after you make clips.</p>
             : !cloud.user ? <p>Sign in to see your videos.</p>
             : !cloud.libraryError && <p role="status">Loading recent jobs…</p>}

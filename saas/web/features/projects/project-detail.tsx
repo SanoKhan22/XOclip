@@ -16,6 +16,7 @@ import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fix
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
 import { ClipCardActions } from "@/features/library/card-actions";
+import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
 
@@ -52,26 +53,42 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   ] as const;
   const clipSorts = [["score", "Best score first"], ["new", "Newest first"], ["longest", "Longest"], ["title", "Title A–Z"]] as const;
 
-  const selectedId = useSearchParams().get("clip");
-  const selected = clips.find((clip) => clip.id === selectedId);
+  const clipParam = useSearchParams().get("clip");
+  const hostedUndo = useHostedUndoDelete();
+  const selected = clips.find((clip) => clip.id === clipParam
+    && (!hostedId || !hostedUndo.hidden.has(clipKey(hostedId, clip.id))));
+  const selectedId = selected?.id;
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [media, setMedia] = useState<{ id: string; video: string; download: string }>();
+  const revision = selectedId ? JSON.stringify([selectedId, selected?.mediaRevision]) : null;
+  const [media, setMedia] = useState<{ revision: string; video: string; download: string }>();
   const [mediaError, setMediaError] = useState("");
   const [mediaRetry, setMediaRetry] = useState(0);
-  const selectedMedia = selectedId === media?.id ? media : undefined;
+  const [pinnedPreview, setPinnedPreview] = useState<{ revision: string; url?: string }>();
+  const [rejectedPreview, setRejectedPreview] = useState<string>();
+  const preview = selected?.preview;
+  const candidate = preview && preview.expiresAt * 1000 > Date.now() + 10_000 ? preview.url : undefined;
+  const previewUrl = revision && revision === pinnedPreview?.revision ? pinnedPreview.url : candidate;
+  const inlinePreview = previewUrl === rejectedPreview ? undefined : previewUrl;
+  const selectedMedia = revision === media?.revision ? media : undefined;
+  const videoUrl = inlinePreview ?? selectedMedia?.video;
+
   useEffect(() => {
-    if (!selectedId || !hostedMedia) return;
+    // Refetching detail can renew the same grant while the player is already running.
+    setPinnedPreview(current => revision ? current?.revision === revision ? current : { revision, url: candidate } : undefined);
+  }, [revision, candidate]);
+  useEffect(() => {
+    if (!selectedId || !revision || !hostedMedia || inlinePreview) return;
     const controller = new AbortController();
     setMedia(undefined);
     setMediaError("");
     hostedMedia(selectedId, controller.signal).then((links) => {
-      if (!controller.signal.aborted) setMedia({ id: selectedId, ...links });
+      if (!controller.signal.aborted) setMedia({ revision, ...links });
     }, (failure) => {
       if (!controller.signal.aborted) setMediaError(failure.message);
     });
     return () => controller.abort();
-  }, [selectedId, hostedMedia, mediaRetry]);
+  }, [selectedId, revision, inlinePreview, hostedMedia, mediaRetry]);
   const lastCard = useRef<HTMLButtonElement | null>(null);
   const [message, setMessage] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -134,7 +151,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
     return () => controller.abort();
   }, [localId]);
 
-  const marked = (key: string) => !hiddenKeys.has(key);
+  const marked = (key: string) => !hiddenKeys.has(key) && (!hostedId || !hostedUndo.hidden.has(clipKey(hostedId, key)));
   const displayedClips = shownClips.filter((clip) => marked(clip.id));
   const clipList = useRef<HTMLUListElement>(null);
   const { score: choiceScore, len: choiceLength, caps: choiceCaptions } = clipFilters;
@@ -238,17 +255,17 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   }
 
   function downloadClip(clip: Clip, inDialog = false) {
-    if (hostedMedia && !inDialog) return (
-      <button type="button" className="clip-action" aria-label="Download clip" title="Download" onClick={async () => {
+    if (hostedMedia && (!inDialog || inlinePreview)) return (
+      <button type="button" className={inDialog ? buttonClass("secondary") : "clip-action"} aria-label="Download clip" title="Download" onClick={async () => {
         try {
           const links = await hostedMedia(clip.id, new AbortController().signal);
           const anchor = document.createElement("a");
           anchor.href = links.download;
           anchor.download = `xoclip-${clip.id}.mp4`;
           anchor.click();
-          trackDownload(clip, view);
+          trackDownload(clip, inDialog ? "dialog" : view);
         } catch { setMessage("Couldn’t download the clip. Try again."); }
-      }}><Download size={15} aria-hidden="true" /></button>
+      }}><Download size={15} aria-hidden="true" />{inDialog && "Download"}</button>
     );
     if (hostedMedia && !selectedMedia) return null;
     return (
@@ -361,21 +378,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                       onDelete={() => {
                         if (hostedRemake) {
                           if (window.confirm("Delete this clip? It will be removed from this project, favourites and collections.")) {
-                            const clipId = clip.id;
-                            const restore = () => setHiddenKeys(current => {
-                              const next = new Set(current);
-                              next.delete(clipId);
-                              return next;
-                            });
-                            setHiddenKeys(current => new Set([...current, clipId]));
-                            undo.begin("1 clip", async () => {
-                              try {
-                                await hostedRemake.deleteClip(clipId);
-                              } catch (error) {
-                                restore();
-                                setMessage((error as Error).message);
-                              }
-                            }, restore);
+                            hostedUndo.begin(clipKey(hostedId!, clip.id), "1 clip", () => hostedRemake.deleteClip(clip.id));
                           }
                           return;
                         }
@@ -422,13 +425,16 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
           <div className="clip-editor">
             <div className="clip-stage">
-              {hostedMedia && (!selectedMedia || mediaError) ? (
+              {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
                   : <p className="clip-stage-state" role="status">Loading clip…</p>
-              ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={selectedMedia?.video ?? clipAsset(selected, "mp4")} playsInline
-                poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={selectedMedia?.video ?? clipAsset(selected, "mp4")}
-                onError={hostedMedia ? () => setMediaError("Couldn’t play the clip.") : undefined} /> : (
+              ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline
+                poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={videoUrl ?? clipAsset(selected, "mp4")}
+                onError={hostedMedia ? () => {
+                  if (inlinePreview) setRejectedPreview(inlinePreview);
+                  else setMediaError("Couldn’t play the clip.");
+                } : undefined} /> : (
                 <p className="clip-stage-state" role="status">{selected.local?.status === "error"
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
               )}
@@ -544,7 +550,9 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   marks: HostedMarks;
   id: string; endpoint: string; token: string; filename?: string;
 }) {
-  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails, deleteClip, stopGeneration } = useHostedJob(endpoint, token, id);
+  const { hidden } = useHostedUndoDelete();
+  const removing = hidden.has(`j:${id}`);
+  const { current, error, path, retry, refreshClips, clipRevision, saveClipDetails, deleteClip, stopGeneration } = useHostedJob(endpoint, token, removing ? null : id);
   const media = useCallback(async (clip: string, signal: AbortSignal) => {
     const links = await request<Links>(`${path}/clips/${encodeURIComponent(clip)}/links`, token, { signal });
     return { video: links.preview_url, download: links.download_url };
@@ -563,6 +571,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   if (job?.status === "done" && current?.clips) {
     const clips = current.clips.map(c => ({
       id: c.id, title: c.title, duration: formatTime(c.end - c.start), score: c.score ?? undefined,
+      preview: c.preview_url && c.preview_expires_at ? { url: c.preview_url, expiresAt: c.preview_expires_at } : undefined,
       mediaRevision: c.media_revision ?? undefined, recommendationRank: c.recommendation_rank ?? undefined,
       thumbnail: c.thumbnail_url ?? undefined, description: c.description ?? undefined, hashtags: c.hashtags ?? undefined,
       hook: c.hook ?? undefined,
@@ -580,7 +589,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
     project = { ...summary, status: "processing", stage: job.stage, progress: Math.round(job.progress * 100), stopping: job.cancel_requested };
   }
   return <section ref={region} tabIndex={-1} aria-label="Clip job">
-    {error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
+    {removing ? <><CloudProjectBack onBack={onBack} /><p role="status">Video pending deletion.</p></> : error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
         <ProjectView project={project}
@@ -589,11 +598,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
           hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
-          deleteClip: async (clipId) => {
-            await deleteClip(clipId);
-            marks.retry();
-            onLibraryChanged();
-          } }} />
+          deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
 }

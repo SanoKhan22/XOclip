@@ -38,6 +38,14 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     },
     onError: () => { void client.invalidateQueries({ queryKey: key, exact: true }); },
   });
+  const { mutateAsync: runDelete } = useMutation({
+    scope: { id: JSON.stringify(mutationKey) },
+    mutationFn: async ({ item, commit }: { item: string; commit: () => Promise<void> }) => {
+      await commit();
+      await client.cancelQueries({ queryKey: key, exact: true });
+      removeDeleted(item);
+    },
+  });
   const intents = useMutationState({
     filters: { mutationKey, exact: true, status: "pending" },
     select: (mutation) => (mutation.state.variables as LibraryWrite).favourite,
@@ -87,7 +95,16 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     return mutateAsync({ path, method: add ? "PUT" : "DELETE", favourite: { item, add } });
   }
 
-  return { library, saving, save, saveFavourite, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
+  function removeDeleted(item: string) {
+    const matches = (entry: string) => entry === item || (item.startsWith("j:") && entry.startsWith(`c:${item.slice(2)}.`));
+    client.setQueryData<LocalLibrary>(key, current => current && ({
+      favourites: current.favourites.filter(entry => !matches(entry)),
+      collections: current.collections.map(collection => ({ ...collection, clips: collection.clips.filter(entry => !matches(entry)) })),
+    }));
+    void client.invalidateQueries({ queryKey: key, exact: true });
+  }
+
+  return { library, saving, save, saveFavourite, runDelete, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
 }
 
 export type HostedMarks = ReturnType<typeof useHostedMarks>;

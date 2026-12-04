@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useState } from "react";
+import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
 import { request, StagingError, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
@@ -56,6 +57,7 @@ async function readBootstrap(token: string, signal: AbortSignal, initialJobs: bo
 export function useHostedLibrary(token: string, user?: string, loadRecent = true, creatorId?: string,
   initialJob?: string | null) {
   const client = useQueryClient();
+  const { hidden } = useHostedUndoDelete();
   const bootstrapKey = ["hosted-bootstrap", user] as const;
   const bootstrap = useInfiniteQuery({
     queryKey: bootstrapKey,
@@ -126,7 +128,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     refetchOnMount: false,
   });
   const library = loadRecent && workspace && rows
-    ? { id: workspace.id, exempt: workspace.job_quota_exempt === true, rows, more: list.hasNextPage }
+    ? { id: workspace.id, exempt: workspace.job_quota_exempt === true, rows: rows.filter(row => !hidden.has(`j:${row.id}`)), more: list.hasNextPage }
     : undefined;
 
   const scopedLists = ["hosted-workspace-jobs", user, endpoint] as const;
@@ -173,7 +175,15 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     void client.invalidateQueries({ queryKey: scopedLists, refetchType: "none" });
   }
 
-  return { library, endpoint, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
+  function prefetchDetail(jobId: string) {
+    if (!endpoint || !token || !/^[a-zA-Z0-9-]{1,64}$/.test(jobId) || hidden.has(`j:${jobId}`)) return;
+    void client.prefetchQuery({
+      queryKey: detailKey(endpoint, jobId),
+      queryFn: ({ signal }) => request<Detail>(`${endpoint}/jobs/${encodeURIComponent(jobId)}/detail`, token, { signal }),
+    });
+  }
+
+  return { library, endpoint, prefetchDetail, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
     loadMore: () => list.fetchNextPage({ cancelRefetch: false }), add, remove,
     error: bootstrap.error?.message ?? list.error?.message ?? progress.error?.message,
     retry: () => {
@@ -196,9 +206,9 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
 
   async function refreshClips() {
     if (!path || !token) return;
-    const clips = await request<Clip[]>(`${path}/clips`, token);
+    const detail = await request<Detail>(`${path}/detail`, token);
     await client.cancelQueries({ queryKey: key, exact: true });
-    client.setQueryData<Detail>(key, record => record && { ...record, clips });
+    client.setQueryData(key, detail);
     setClipRevision(value => value + 1);
   }
 
@@ -215,6 +225,9 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
     await request(`${path}/clips/${encodeURIComponent(clipId)}`, token, { method: "DELETE" });
     await client.cancelQueries({ queryKey: key, exact: true });
     client.setQueryData<Detail>(key, record => record && { ...record, clips: record.clips.filter(clip => clip.id !== clipId) });
+    // Card counts and covers are derived from visible clips on the server.
+    void client.invalidateQueries({ queryKey: ["hosted-bootstrap"] });
+    void client.invalidateQueries({ queryKey: ["hosted-workspace-jobs"] });
   }
 
   async function stopGeneration() {

@@ -372,8 +372,8 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 ## Responsiveness Milestone 3
 
 - [x] **Optimistic hosted Favourites.** Use the account/workspace mutation cache for pending heart state. Keep the card and dialog responsive through a held request. Order writes that return full library snapshots and verify failed-write rollback and route reuse.
-- [ ] **Undo Delete across routes.** Move the pending undo state and timer above route screens, scope it to the account, and test a route change before both Undo and timeout. Verify cache updates and recovery after a failed delete.
-- [ ] **Clip previews.** Include short-lived preview links in authorized job detail, reuse a valid preview at player open, and prefetch on intent. Verify private media, URL expiry and recovery with a refresh of clip links.
+- [x] **Undo Delete across routes.** Keep the hosted timer and hidden items above route screens, scoped to the signed-in account. Verify Undo, timeout and request failure after changing routes. Reconcile job and library caches in the same order as other library writes.
+- [x] **Clip previews.** Include five-minute preview links in authorized job detail, reuse a valid preview at player open, and prefetch detail on hover or focus. Verify private media, expiry, rejected-link fallback and legacy API compatibility.
 - [ ] **Rollout.** Confirm the EU and budget gates above. Verify the three interaction changes on the matched export before changing the default.
 
 ## Cloud dashboard cutover

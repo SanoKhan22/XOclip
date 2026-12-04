@@ -14,6 +14,12 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   let deleted = false;
   let creator: { id: string; name: string; defaults: { min_len: number; max_len: number; max_clips: number; captions: boolean; style: string; layout: string } } | undefined;
   let videoDeleted = false;
+  let videoDeleteAttempts = 0;
+  let signedPreviews = false;
+  let clipLinkReads = 0;
+  let signedDetailsRead = 0;
+  let previewLifetime = 60;
+  const measurements: Record<string, number> = {};
   let editedTitle = "Owner clip";
   let editedDescription = "The post";
   let firstOptionsRead = true;
@@ -131,6 +137,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
       if (method === "DELETE") return route.fulfill({ status: 500, json: { detail: "Couldn’t remove favourite." } });
       expect(method).toBe("PUT");
       await favouriteGate;
+      measurements.favouriteConfirmedMs = Date.now() - favouriteStart;
       if (!favourites.includes("j:owner-job")) favourites.push("j:owner-job");
       return route.fulfill({ json: { favourites, collections: collection ? [collection] : [] } });
     }
@@ -164,15 +171,22 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (path === jobs + "/older-job/clips" && account === "owner") return route.fulfill({ json: [] });
     if (path === jobs) return route.fulfill({ json: account === "owner" && !videoDeleted ? [job] : [] });
     if (path === jobs + "/owner-job" && account === "owner" && route.request().method() === "DELETE") {
+      videoDeleteAttempts++;
+      if (videoDeleteAttempts === 1) return route.fulfill({ status: 500, json: { detail: "Couldn’t delete this video." } });
       videoDeleted = true;
       return route.fulfill({ json: { deleted: true } });
     }
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
     if (account === "owner" && !videoDeleted && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
       const clips = [{ id: "clip-one", title: editedTitle, start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: editedDescription, hashtags: ["sample"], style: "bounce", layout: "blur" }];
-      return route.fulfill({ json: path.endsWith("/detail") ? { job, clips: deleted ? [] : clips } : deleted ? [] : clips });
+      if (signedPreviews && path.endsWith("/detail")) signedDetailsRead++;
+      const detailClips = signedPreviews ? clips.map(clip => ({
+        ...clip, preview_url: clipPath + "?signed=1", preview_expires_at: Math.floor(Date.now() / 1000) + previewLifetime,
+      })) : clips;
+      return route.fulfill({ json: path.endsWith("/detail") ? { job, clips: deleted ? [] : detailClips } : deleted ? [] : clips });
     }
     if (path === jobs + "/owner-job/clips/clip-one/links" && account === "owner") {
+      clipLinkReads++;
       return route.fulfill({ json: {
         preview_url: ready ? clipPath + "?remake=1" : clipPath, download_url: clipPath + "?download=1",
       } });
@@ -188,11 +202,13 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page).toHaveURL(/\/videos\/$/);
   await expect(page.getByText("Signed in as owner@example.test", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
+  const favouriteStart = Date.now();
   await page.getByRole("button", { name: "Add to favourites", exact: true }).click({ timeout: 5000 });
   const addFavourite = page.getByRole("button", { name: "Add to favourites", exact: true });
   const removeFavourite = page.getByRole("button", { name: "Remove from favourites", exact: true });
   try {
     await expect(removeFavourite).toHaveAttribute("aria-pressed", "true", { timeout: 2000 });
+    measurements.favouriteFeedbackMs = Date.now() - favouriteStart;
     await expect.poll(() => favouriteWrites).toEqual(["PUT"]);
     const navigation = page.getByRole("navigation", { name: "Workspace" });
     const showMenu = page.getByRole("button", { name: "Show the menu" });
@@ -315,8 +331,43 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await page.getByRole("menuitem", { name: /Delete/ }).click();
   await page.getByRole("dialog", { name: "Delete this collection?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText(/No collections yet. Create one/)).toBeVisible();
-  await page.goto("/videos/?job=owner-job");
-  await expect(page.getByRole("button", { name: "Open clip: Updated clip" })).toBeVisible();
+  signedPreviews = true;
+  await page.goto("/videos/");
+  const ownerVideo = page.getByRole("button", { name: /Owner video/ });
+  await ownerVideo.focus();
+  await expect.poll(() => signedDetailsRead).toBe(1);
+  await ownerVideo.click();
+  const openUpdatedClip = page.getByRole("button", { name: "Open clip: Updated clip" });
+  await expect(openUpdatedClip).toBeVisible();
+  const linkReadsBeforeOpen = clipLinkReads;
+  const previewStart = Date.now();
+  await openUpdatedClip.click();
+  await expect(dialog.locator("video")).toHaveAttribute("src", clipPath + "?signed=1", { timeout: 2000 });
+  await expect.poll(() => dialog.locator("video").evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(2);
+  measurements.signedPreviewFirstFrameReadyMs = Date.now() - previewStart;
+  expect(clipLinkReads).toBe(linkReadsBeforeOpen);
+  expect(signedDetailsRead).toBe(1);
+  await page.keyboard.press("Escape");
+  let rejectedPreviewRequests = 0;
+  await page.route(/xoclip-demo-clean\.mp4\?signed=1$/, route => {
+    rejectedPreviewRequests++;
+    return route.fulfill({ status: 403 });
+  });
+  await page.reload();
+  await openUpdatedClip.click();
+  await expect(dialog.locator("video")).toHaveAttribute("src", clipPath + "?remake=1");
+  expect(clipLinkReads).toBe(linkReadsBeforeOpen + 1);
+  await page.keyboard.press("Escape");
+  expect(rejectedPreviewRequests).toBeGreaterThan(0);
+  const previousRejections = rejectedPreviewRequests;
+  previewLifetime = -60;
+  await page.reload();
+  await openUpdatedClip.click();
+  await expect(dialog.locator("video")).toHaveAttribute("src", clipPath + "?remake=1");
+  expect(clipLinkReads).toBe(linkReadsBeforeOpen + 2);
+  expect(rejectedPreviewRequests).toBe(previousRejections);
+  await page.keyboard.press("Escape");
+  console.log("Hosted library fixture timings", JSON.stringify(measurements));
   page.once("dialog", dialog => dialog.dismiss());
   await page.getByRole("button", { name: "Delete this clip" }).click();
   expect(deleted).toBe(false);
@@ -348,15 +399,37 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page.getByText("No finished clips in this video.")).toBeVisible();
   await page.getByRole("link", { name: "Back to All videos" }).click();
   const deleteVideo = page.getByRole("button", { name: "Delete this video" });
+  const workspace = page.getByRole("navigation", { name: "Workspace" });
+  async function navigate(name: string, pathname: string) {
+    const menu = page.getByRole("button", { name: "Show the menu" });
+    if (await menu.isVisible()) await menu.click();
+    await workspace.getByRole("link", { name, exact: true }).click();
+    await expect(page).toHaveURL(url => url.pathname === pathname);
+  }
   page.once("dialog", dialog => dialog.accept());
   await deleteVideo.click();
   await expect(page.getByText("1 video deleted")).toBeVisible();
+  await navigate("Home", "/");
+  await expect(page.getByText("1 video deleted")).toBeVisible({ timeout: 2000 });
+  await expect(page.locator("a.saved-video-card").filter({ hasText: "Owner video" })).toHaveCount(0);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await navigate("All videos", "/videos/");
   expect(videoDeleted).toBe(false);
   await expect(deleteVideo).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
   await deleteVideo.click();
+  await navigate("Usage", "/usage/");
+  await expect(page.getByText("1 video deleted")).toBeVisible({ timeout: 2000 });
+  expect(videoDeleteAttempts).toBe(0);
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t delete this video." })).toBeVisible({ timeout: 12_000 });
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await navigate("All videos", "/videos/");
+  await expect(deleteVideo).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await deleteVideo.click();
+  await navigate("Usage", "/usage/");
   await expect.poll(() => videoDeleted, {timeout: 12_000}).toBe(true);
+  await navigate("All videos", "/videos/");
   await expect(page.getByText("No videos yet")).toBeVisible();
   await page.evaluate(() => history.pushState(null, "", "/videos/?job=owner-job"));
   await expect(page.getByRole("region", { name: "Clip job" }).getByRole("alert")).toHaveText("Job not found");

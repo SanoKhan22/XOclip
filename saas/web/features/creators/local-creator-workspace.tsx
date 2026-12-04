@@ -218,7 +218,7 @@ function HostedCreatorClips({ creatorId, ...view }: CreatorLibraryView & { creat
   const data = useHostedDashboard(true, `/creators/?id=${encodeURIComponent(creatorId)}`, true, creatorId);
   const scope = creatorScope(creatorId);
   return (
-    <CreatorClips {...view} creator={creatorId} hosted
+    <CreatorClips {...view} creator={creatorId} hosted prefetchDetail={data.prefetchDetail}
       composer={<HostedComposer data={data} scope={scope} lockedCreator={creatorId} />}
       videos={data.library?.rows.map(row => dashboardJob(row, row.filename))}
       loading={!data.library && !data.libraryError} failures={Boolean(data.libraryError)} retry={data.retry}
@@ -227,13 +227,14 @@ function HostedCreatorClips({ creatorId, ...view }: CreatorLibraryView & { creat
   );
 }
 
-function CreatorClips({ creator, videos, loading, failures, limits, preferences, update, panel, setPanel, retry, hosted, composer, older }: CreatorLibraryView & {
+function CreatorClips({ creator, videos, loading, failures, limits, preferences, update, panel, setPanel, retry, hosted, composer, older, prefetchDetail }: CreatorLibraryView & {
   creator: string;
   videos?: LocalJob[];
   loading: boolean;
   failures: boolean;
   limits?: Loaded<UploadLimits>;
   hosted?: boolean;
+  prefetchDetail?: (id: string) => void;
   composer?: ReactNode;
   older?: ReactNode;
   retry: () => void;
@@ -299,7 +300,7 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
       </div>}
       {videos && (list.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
-          {list.map((job) => <li key={job.id}><VideoCard job={job} hosted={hosted} /></li>)}
+          {list.map((job) => <li key={job.id}><VideoCard job={job} hosted={hosted} onIntent={prefetchDetail ? () => prefetchDetail(job.id) : undefined} /></li>)}
         </ul>
       ) : (
         <div className="empty">

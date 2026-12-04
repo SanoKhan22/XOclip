@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
@@ -344,10 +345,14 @@ def main():
         detail = client.get(detail_path)
         assert detail.status_code == 200 and detail.headers["cache-control"] == "no-store"
         assert detail.json()["job"]["id"] == job["id"] and detail.json()["job"]["status"] == "done"
-        assert detail.json()["clips"] == clips and storage.signatures == []
+        cards = detail.json()["clips"]
+        assert [card["id"] for card in cards] == ["clip01", "clip02"]
+        assert all("/preview/" in card["preview_url"] and card["preview_expires_at"] > time.time() for card in cards)
+        assert all("object_key" not in card and "download_url" not in card for card in cards)
+        assert len(storage.signatures) == 2
         assert client.get(detail_path, headers=other_headers).status_code == 404
         assert client.get(detail_path.replace(workspace, other_workspace), headers=other_headers).status_code == 404
-        print("PASS project detail returns private clip cards and status without issuing playback links")
+        print("PASS project detail signs private previews only after workspace authorization")
 
         signed = client.get(prefix + "/clip01/links")
         assert signed.status_code == 200 and signed.headers["cache-control"] == "no-store"
@@ -356,7 +361,7 @@ def main():
         foreign_prefix = f"/v1/workspaces/{other_workspace}/jobs/{job['id']}/clips"
         for path in (prefix, prefix + "/clip01/links", foreign_prefix + "/clip01/links"):
             assert client.get(path, headers=other_headers).status_code == 404
-        assert len(storage.signatures) == 2
+        assert len(storage.signatures) == 4
         print("PASS a lost delivery response leaves one MP4 and one JPEG per clip and only the owner workspace can get links")
 
         check_remake_requests(client, workspace, other_workspace, job["id"], other_headers,

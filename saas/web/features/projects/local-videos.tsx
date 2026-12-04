@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { LinkComposer, postLocal, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleJobKeys, isAllPicked, jobKey, selectedClips, selectedForDelete, withJob, type Selection } from "@/features/library/selection";
+import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
 import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { VideoCardMarks } from "@/features/library/card-actions";
 import { finishedPairs, startZip } from "@/features/library/zip";
@@ -108,18 +109,24 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const [notice, setNotice] = useState("");
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const undo = useUndoDelete();
+  const hostedUndo = useHostedUndoDelete();
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<{ jobs: LocalJob[]; now: number; library: LocalLibrary; limits: UploadLimits } | null>();
 
   const marks = useHostedMarks(cloud.endpoint, cloud.token, cloud.session?.user.id);
-  const library = hosted ? marks.library : data?.library;
+  const isVisibleMark = (key: string) => !hostedUndo.hidden.has(key)
+    && (!key.startsWith("c:") || !hostedUndo.hidden.has(`j:${key.slice(2).split(".")[0]}`));
+  const library = hosted ? marks.library && {
+    favourites: marks.library.favourites.filter(isVisibleMark),
+    collections: marks.library.collections.map(collection => ({ ...collection, clips: collection.clips.filter(isVisibleMark) })),
+  } : data?.library;
   const collection = library?.collections.find(({ id }) => id === selectedCollection);
   const savedKeys = section === "favourites" ? library?.favourites : section === "collections"
     ? collection?.clips ?? library?.collections.flatMap(item => item.clips.slice(0, 3)) : undefined;
   const saved = useSavedHostedJobs(hosted && !selectedJob ? cloud.endpoint : "", cloud.token, savedKeys ?? []);
-  const savedJobs = hosted ? saved.jobs.filter(job => !hidden.has(job.id)) : data?.jobs ?? [];
+  const savedJobs = hosted ? saved.jobs.filter(job => !hostedUndo.hidden.has(`j:${job.id}`)) : data?.jobs ?? [];
   const librarySaving = hosted ? marks.saving : saving;
 
   async function saveHosted(action: () => Promise<LocalLibrary>, message = "") {
@@ -245,31 +252,18 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
 
   function renderVideo(job: LocalJob, inCollection?: string) {
     if (hosted) return <div>
-      <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />
+      <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} onIntent={() => cloud.prefetchDetail(job.id)} selected={job.id === selectedJob} />
       <div className="library-save-row"><VideoCardMarks videoKey={`j:${job.id}`}
         favourites={library?.favourites ?? cloud.favourites} collections={library?.collections ?? []}
         busy={librarySaving || !library} onOpen={() => openHostedJob(job.id)}
         inCollection={Boolean(inCollection)}
         onDelete={job.status === "queued" || job.status === "running" ? undefined : () => {
           if (!window.confirm("Delete this video and all its clips?")) return;
-          const restore = () => setHidden(current => {
-            const next = new Set(current);
-            next.delete(job.id);
-            return next;
-          });
-          setSaveError("");
-          setHidden(current => new Set([...current, job.id]));
-          undo.begin("1 video", async () => {
-            try {
-              await request(`${cloud.endpoint}/jobs/${encodeURIComponent(job.id)}`, cloud.token, { method: "DELETE" });
-              await cloud.remove(job.id);
-              cloud.retry();
-              marks.retry();
-            } catch (error) {
-              restore();
-              setSaveError((error as Error).message);
-            }
-          }, restore);
+          const item = `j:${job.id}`;
+          hostedUndo.begin(item, "1 video", () => marks.runDelete({ item, commit: async () => {
+            await request(`${cloud.endpoint}/jobs/${encodeURIComponent(job.id)}`, cloud.token, { method: "DELETE" });
+            await cloud.remove(job.id);
+          } }));
         }}
         onFavourite={add => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add))}
         onCollect={(id, add) => void saveHosted(() => saveHostedItem(marks, `j:${job.id}`, add, id))}
@@ -531,8 +525,8 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   );
 }
 
-export function VideoCard({ job, creator, hosted, onOpen, selected }: {
-  job: LocalJob; creator?: string; hosted?: boolean; onOpen?: () => void; selected?: boolean;
+export function VideoCard({ job, creator, hosted, onOpen, onIntent, selected }: {
+  job: LocalJob; creator?: string; hosted?: boolean; onOpen?: () => void; onIntent?: () => void; selected?: boolean;
 }) {
   const id = encodeURIComponent(job.id);
   const cover = localVideoCover(job);
@@ -553,9 +547,10 @@ export function VideoCard({ job, creator, hosted, onOpen, selected }: {
       </span>
     </>
   );
+  const prefetch = job.status === "done" ? onIntent : undefined;
   if (onOpen) return <button type="button" className="saved-video-card w-full text-left aria-pressed:border-[var(--orange)]"
-    aria-pressed={selected} onClick={onOpen}>{body}</button>;
-  if (hosted) return <Link className="saved-video-card" href={`/videos/?job=${id}`}>{body}</Link>;
+    aria-pressed={selected} onPointerEnter={prefetch} onFocus={prefetch} onClick={onOpen}>{body}</button>;
+  if (hosted) return <Link className="saved-video-card" href={`/videos/?job=${id}`} onPointerEnter={prefetch} onFocus={prefetch}>{body}</Link>;
   return job.status === "done"
     ? <Link className="saved-video-card" href={`/project/?localJob=${id}`}>{body}</Link>
     : <a className="saved-video-card" href={`${studio}/videos/${id}`}>{body}</a>;

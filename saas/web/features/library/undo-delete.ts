@@ -13,7 +13,7 @@ export type PendingDelete<L = string> = {
 
 // One pending group at a time, as in the built-in page: a second delete commits the first immediately rather
 // than stacking two timers.
-export function useUndoDelete() {
+export function useUndoDelete(commitOnUnmount = true) {
   const pending = useRef<PendingDelete | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [shown, setShown] = useState<{ id: number; label: unknown } | null>(null);
@@ -61,8 +61,8 @@ export function useUndoDelete() {
     if (timer.current) clearTimeout(timer.current);
     const entry = pending.current;
     pending.current = null;
-    if (entry) void entry.commit();
-  }, []);
+    if (entry && commitOnUnmount) void entry.commit();
+  }, [commitOnUnmount]);
 
   return { shown, begin, undo, commit, clear };
 }
