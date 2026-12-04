@@ -34,13 +34,15 @@ _VISIBLE = """FROM xoclip.clip_artifacts AS clips
       AND jobs.deleted_at IS NULL AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL"""
 
 
-def list_for_member(conn, workspace_id, job_id, user_id):
-    return conn.execute(
-        f"""SELECT clips.clip_id AS id, clips.title, clips.start_seconds AS start,
+CLIP_CARD_COLUMNS = """clips.clip_id AS id, clips.title, clips.start_seconds AS start,
         clips.end_seconds AS end, clips.size_bytes AS size, clips.thumbnail_key, clips.score, clips.reason, clips.description,
         clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions,
-        clips.recommendation_rank, md5(clips.object_key) AS media_revision, clips.object_key
-        {_VISIBLE} ORDER BY clips.start_seconds, clips.clip_id""",
+        clips.recommendation_rank, md5(clips.object_key) AS media_revision, clips.object_key"""
+
+
+def list_for_member(conn, workspace_id, job_id, user_id):
+    return conn.execute(
+        f"""SELECT {CLIP_CARD_COLUMNS} {_VISIBLE} ORDER BY clips.start_seconds, clips.clip_id""",
         (workspace_id, job_id, user_id),
     ).fetchall()
 

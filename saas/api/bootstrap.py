@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 
-from saas.data import jobs, library, workspaces
+from saas.data import dashboard
 
 from .auth import job_quota_exemption_hint
 from .dependencies import Database, UserId
@@ -33,22 +33,21 @@ class Bootstrap(BaseModel):
 @router.get("/bootstrap", response_model=Bootstrap)
 def bootstrap(request: Request, response: Response, user_id: UserId, conn: Database, job_id: UUID | None = None):
     response.headers["Cache-Control"] = "private, no-store"
-    workspace = workspaces.personal_for_user(conn, user_id)
-    if workspace is None:
+    snapshot = dashboard.bootstrap(conn, user_id, job_id, RECENT_JOBS_LIMIT)
+    if snapshot is None:
         return Bootstrap()
 
-    workspace_id = workspace["id"]
-    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT + 1)
+    rows = snapshot["jobs"]
     page = rows[:RECENT_JOBS_LIMIT]
-    selected = jobs.for_member(conn, workspace_id, job_id, user_id) if job_id is not None else None
+    selected = snapshot["selected"]
     detail = None
     if selected is not None:
         store = upload_store(request) if selected["status"] == "done" else None
-        detail = project_cards(conn, store, workspace_id, user_id, selected)
+        detail = project_cards(store, selected, snapshot["clips"])
     return {
-        "workspace": {**workspace, "job_quota_exempt": job_quota_exemption_hint(request)},
+        "workspace": {**snapshot["workspace"], "job_quota_exempt": job_quota_exemption_hint(request)},
         "jobs": recent_cards(page, request),
         "next_cursor": page[-1]["id"] if len(rows) > RECENT_JOBS_LIMIT else None,
-        "favourites": library.video_favourites(conn, workspace_id, user_id, [row["id"] for row in page]),
+        "favourites": [f"j:{job_id}" for job_id in snapshot["favourites"]],
         "detail": detail,
     }

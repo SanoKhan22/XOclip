@@ -92,9 +92,10 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_delet
     return conn.execute(query, (workspace_id, job_id, user_id)).fetchone()
 
 
-def recent_for_member(conn, workspace_id, user_id, *, limit, before=None, creator_id=None):
-    return conn.execute(
-        """SELECT jobs.*, uploads.filename, uploads.source_seconds, published.clip_count, published.thumbnail_key,
+JOB_CARD_COLUMNS = """jobs.id, jobs.source_id, jobs.creator_id, jobs.clip_options, uploads.filename,
+    jobs.status, jobs.stage, jobs.progress, jobs.created_at, jobs.cancel_requested_at"""
+
+RECENT_JOB_ROWS = f"""SELECT {JOB_CARD_COLUMNS}, uploads.source_seconds, published.clip_count, published.thumbnail_key,
                (SELECT count(*) FROM xoclip.job_attempts AS attempts WHERE attempts.job_id = jobs.id) AS attempt_count
         FROM xoclip.jobs AS jobs
         JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
@@ -106,7 +107,12 @@ def recent_for_member(conn, workspace_id, user_id, *, limit, before=None, creato
                     FILTER (WHERE c.thumbnail_key IS NOT NULL))[1] AS thumbnail_key
           FROM xoclip.clip_artifacts c JOIN xoclip.job_attempts a ON a.id = c.attempt_id
           WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
-        ) published ON true
+        ) published ON true"""
+
+
+def recent_for_member(conn, workspace_id, user_id, *, limit, before=None, creator_id=None):
+    return conn.execute(
+        f"""{RECENT_JOB_ROWS}
         WHERE jobs.deleted_at IS NULL AND jobs.workspace_id = %s AND members.user_id = %s
           AND (%s::uuid IS NULL OR jobs.creator_id = %s)
           AND (%s::uuid IS NULL OR (jobs.created_at, jobs.id) < (

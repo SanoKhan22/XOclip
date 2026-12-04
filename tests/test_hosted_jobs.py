@@ -5,6 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
@@ -201,7 +202,16 @@ def main():
         alternate = upload(workspace, first)
         assert submit(alternate, key).status_code == 409
         print("PASS concurrent retries return one job and one attempt, and dispatch runs after commit")
-        boot = client.get("/v1/me/bootstrap", params={"job_id": job_id})
+        executions = []
+        execute = psycopg.Connection.execute
+
+        def count_execute(conn, *args, **kwargs):
+            executions.append(1)
+            return execute(conn, *args, **kwargs)
+
+        with patch.object(psycopg.Connection, "execute", count_execute):
+            boot = client.get("/v1/me/bootstrap", params={"job_id": job_id})
+        assert len(executions) == 1, f"Project bootstrap made {len(executions)} database queries"
         assert boot.status_code == 200 and boot.headers["Cache-Control"] == "private, no-store"
         assert boot.json()["workspace"]["id"] == workspace
         assert boot.json()["jobs"][0]["id"] == job_id
@@ -252,6 +262,19 @@ def main():
         assert client.get(foreign_prefix, headers=other_headers).json() == []
         assert client.get(prefix, headers={"Authorization": ""}).status_code == 401
         print("PASS recent jobs are newest first, private to the workspace, and never cached")
+
+        favourites_path = f"/v1/workspaces/{workspace}/favourites/job"
+        for record in records:
+            assert client.put(f"{favourites_path}/{record['id']}").status_code == 200
+        with patch("saas.api.bootstrap.RECENT_JOBS_LIMIT", 1):
+            page = client.get("/v1/me/bootstrap", params={"job_id": records[-1]["id"]}).json()
+        assert page["jobs"] == records[:1]
+        assert page["next_cursor"] == records[0]["id"]
+        assert page["favourites"] == [f"j:{records[0]['id']}"]
+        assert page["detail"]["job"]["id"] == records[-1]["id"]
+        for record in records:
+            assert client.delete(f"{favourites_path}/{record['id']}").status_code == 200
+        print("PASS bootstrap keeps an older selected project and bounds jobs, favourites, and cursor")
 
 
         url = f"{prefix}/{job_id}"

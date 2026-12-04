@@ -248,8 +248,7 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
-def _clip_cards(conn, store, workspace_id, job_id, user_id, *, previews=False):
-    rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
+def _clip_cards(rows, store, *, previews=False):
     for row in rows:
         key = row.pop("thumbnail_key")
         with measure("signing"):
@@ -265,12 +264,12 @@ def _clip_cards(conn, store, workspace_id, job_id, user_id, *, previews=False):
 def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
     job = _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
-    return project_cards(conn, store, workspace_id, user_id, job)
+    rows = artifacts.list_for_member(conn, workspace_id, job_id, user_id) if job["status"] == "done" else []
+    return project_cards(store, job, rows)
 
 
-def project_cards(conn, store, workspace_id, user_id, job):
-    clips = _clip_cards(conn, store, workspace_id, job["id"], user_id, previews=True) if job["status"] == "done" else []
-    return {"job": _view(job), "clips": clips}
+def project_cards(store, job, rows):
+    return {"job": _view(job), "clips": _clip_cards(rows, store, previews=True)}
 
 
 @router.get("/{job_id}/transcript", response_model=RecordedTranscript)
@@ -299,7 +298,7 @@ def read_transcript(workspace_id: UUID, job_id: UUID, response: Response, user_i
 def list_clips(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
     _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
-    return _clip_cards(conn, store, workspace_id, job_id, user_id)
+    return _clip_cards(artifacts.list_for_member(conn, workspace_id, job_id, user_id), store)
 
 
 @router.post("/{job_id}/clip-choices", status_code=204)

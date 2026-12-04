@@ -226,7 +226,11 @@ def check_saved_library(client, workspace, other_workspace, job_id, other_header
         assert client.put(favourite).json()["favourites"] == [video_key]
     bootstrap = client.get("/v1/me/bootstrap", params={"job_id": job_id})
     assert bootstrap.status_code == 200 and bootstrap.json()["favourites"] == [video_key]
-    assert bootstrap.json()["detail"]["job"]["id"] == job_id
+    detail = bootstrap.json()["detail"]
+    assert detail["job"]["id"] == job_id
+    assert [clip["id"] for clip in detail["clips"]] == ["clip01", "clip02"]
+    assert all("/preview/" in clip["preview_url"] and clip["preview_expires_at"] > time.time()
+               and "object_key" not in clip for clip in detail["clips"])
 
     assert client.put(f"{base}/favourites/clip/{job_id}.missing").status_code == 404
     assert client.put(f"/v1/workspaces/{other_workspace}/favourites/job/{job_id}", headers=other_headers).status_code == 404

@@ -38,19 +38,6 @@ def snapshot(conn, workspace_id, user_id):
     return {"favourites": favourites, "collections": list(collections.values())}
 
 
-def video_favourites(conn, workspace_id, user_id, job_ids):
-    if not job_ids:
-        return []
-    rows = conn.execute(
-        """SELECT job_id FROM xoclip.library_items
-           WHERE workspace_id = %s AND user_id = %s AND collection_id IS NULL
-             AND clip_id IS NULL AND job_id = ANY(%s::uuid[])
-           ORDER BY created_at, job_id""",
-        (workspace_id, user_id, job_ids),
-    ).fetchall()
-    return [f"j:{row['job_id']}" for row in rows]
-
-
 def get_collection(conn, workspace_id, user_id, collection_id):
     return conn.execute(
         "SELECT id FROM xoclip.library_collections WHERE workspace_id = %s AND user_id = %s AND id = %s",

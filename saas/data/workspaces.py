@@ -20,15 +20,6 @@ def get_for_user(conn: psycopg.Connection, workspace_id: UUID, user_id: UUID):
     ).fetchone()
 
 
-def personal_for_user(conn: psycopg.Connection, user_id: UUID):
-    return conn.execute(
-        """SELECT w.id, m.role FROM xoclip.workspaces w
-           JOIN xoclip.workspace_members m ON m.workspace_id = w.id AND m.user_id = w.personal_owner_id
-           WHERE w.personal_owner_id = %s""",
-        (user_id,),
-    ).fetchone()
-
-
 def open_database(database_url: str):
     return psycopg.connect(database_url, row_factory=dict_row, connect_timeout=5)
 
