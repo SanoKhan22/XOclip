@@ -367,7 +367,8 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 - [x] **Client navigation.** Use Next.js Link and router navigation from Home, the sidebar and hosted result links. Preserve OAuth callback navigation, browser Back and Forward, and direct `/videos/?job=…` links. Keep existing mutation and undo behavior.
 - [x] **Verification.** Run backend contract and regression checks. Build the production static export and run desktop and phone browser fixtures, including an explicit request-count test. Verify one bootstrap, zero repeated workspace POSTs or initial jobs reads within the cache freshness window, no document reload and account isolation. Compare gzip-compressed route payloads against a matching build with a 20 KiB increase budget. Keep the current dashboard export and existing backend endpoints until the additive release is verified.
 
-- [ ] **Default rollout.** Promote the release only after the EU service and its ongoing budget pass the existing warm operation and hosted write/dispatch gates. Keep the 8769 export and default upstream available for rollback.
+- [x] **Bootstrap database round-trips.** Read the personal dashboard and optional selected project from one authorized PostgreSQL statement. Verify the one-statement regression, response compatibility and warm EU measurements.
+- [ ] **Default rollout.** Promote the release only after the regular invited-account measurement and ongoing warm budget pass. Retain the hosted write/dispatch evidence. Keep the 8769 export and default upstream available for rollback.
 
 ## Responsiveness Milestone 3
 

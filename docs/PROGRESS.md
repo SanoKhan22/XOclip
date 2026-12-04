@@ -90,6 +90,19 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 
 - Keep the existing default dashboard export and upstream. Selected project bootstrap exceeded 300 ms in all eight warm samples. Its SQL phase measures database round-trips as well as query execution. A regular invited account sample and confirmed funding for sustained warm service are still due.
 
+### EU bootstrap round-trip reduction
+
+- 2026-12-04 — Deployed `93e9cec` to the opt-in EU canary. Bootstrap now reads the personal workspace, bounded jobs page, favourites and optional selected project with clips in one PostgreSQL statement. The queued-project regression counted four data statements before and one after. A completed project previously added a fifth clip query. All seven hosted backend test scripts passed against disposable PostgreSQL 17, including workspace isolation, the pagination lookahead and ordered signed previews.
+- 2026-12-04 — Measured the same invited quota-exempt account through port 8769 before and after deployment, with 20 serial warm samples per route per revision. All 80 requests returned 200. Values are milliseconds. The p95 is the 19th of 20 sorted response durations.
+
+| Bootstrap route | Median TTFB before → after | Median total before → after | p95 total before → after | Median SQL phase before → after |
+|---|---:|---:|---:|---:|
+| Home | 271.1 → 152.2 | 272.1 → 153.3 | 380.8 → 260.1 | 95.94 → 19.97 |
+| Selected project | 333.6 → 178.0 | 334.8 → 179.3 | 397.0 → 257.1 | 159.59 → 20.27 |
+
+- The slowest warm project response took 348.4 ms after deployment. The first signed-in request after deployment took 7,716.6 ms total and was excluded from the warm sample. The canary still scales to zero. The available live session was quota-exempt and the separate test window closed before a regular invited account could be verified.
+- The owner confirmed the effective Modal cap is still $1 per month. A single always-warm EU container has an estimated $8.71 per 30 days minimum compute cost before other workloads or credits. Keep the existing default export and upstream while the regular-account sample and ongoing funding are outstanding. [Modal resource requests](https://modal.com/docs/guide/resources) [EU region pricing](https://modal.com/docs/guide/region-selection#pricing)
+
 ## Twitch recording preview verification
 
 - 2026-12-04 — Pasted Twitch links and picked archives use the existing composer card layout in Creator Clips. Paste starts the metadata lookup after a 300 ms pause. Selecting an archive reuses its authorized list metadata. Clearing or replacing a link cancels the previous lookup. Both API routes return a validated optional 320×180 thumbnail URL following Twitch Helix's video thumbnail format.
@@ -454,6 +467,8 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Use one PostgreSQL statement for the dashboard bootstrap to remove sequential database round-trips and read the authorized dashboard from one consistent snapshot. The warm canary met the 300 ms p95 target on the tested account. Continue opt-in routing under the confirmed $1 workspace cap.
 
 - 2026-12-04 — Use the verified session for read-only quota hints to avoid a second Supabase Auth round-trip. Keep fresh provider checks on quota-sensitive writes. Keep the rollout opt-in because project bootstrap still misses the latency gate.
 
