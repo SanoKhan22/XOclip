@@ -12,7 +12,7 @@ steps, verification, debugging, and agent handoffs.
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
 - [ ] **01 — Hosted verification blocked on the current Modal usage limit.** Disposable PostgreSQL recovery and admission passed. Modal CLI reports $0.52 metered and $0.00 billed, and its summary omits the enforced limit. The last dashboard evidence was $1. Resume by checking the live Usage & Billing limit and budgeting a bounded smoke. Scheduled execution, signed-in Stop and rollback remain open. See [A1](EXECUTION.md#a1-rollout-and-rollback).
-- [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. Deployment and invited-account review on 8769 remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
+- [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. The frontend is running on 8769. The hosted retry count and invited-account review remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
 - [ ] **03 — Twitch VOD.** Verify the signed-in picker, shared preview and authorized link-to-clip flow.
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
@@ -22,6 +22,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — Connected the existing tab to the creator-filtered hosted jobs feed. Each row shows the recorded submission, its current state, available clips and any repeated attempts. The Activity tab count is the number of entries loaded, including older pages opened by the creator.
 - 2026-12-04 — `python tests/test_hosted_jobs.py` passed against disposable PostgreSQL 17 with the restricted API role. The fixture verified two attempts on one job, zero clips, cancellation, equal-time cursor order, deleted project exclusion and workspace isolation. `npm run typecheck` and `npm run build -- --webpack` passed on a clean source snapshot with the changes. All 26 `hosted-home.spec.ts` Playwright checks passed against that static export. The development-server run passed 24 and made duplicate project-detail requests in the two direct-refresh cases. Those cases passed against the export. Modal and the 8769 deployment were untouched. Signed-in review on 8769 remains open.
+
+- 2026-12-04 — Installed the verified frontend for `574da6c` on 8769 from a clean source snapshot. Confirmed nginx serves the Activity bundle, the auth config returns 200 and an unsigned profile request returns 401. Chromium opened the live Creator workspace and displayed Google sign-in with the signed-out message. The browser reported a 404 for the favicon. The existing signed-in browser was unavailable to this chat. The deployed jobs API can serve the history. The new attempt count still requires the API rollout. No signed-in check or render ran.
 
 ## Recorded recovery verification
 
