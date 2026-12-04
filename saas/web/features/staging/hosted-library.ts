@@ -206,9 +206,8 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
 
   async function refreshClips() {
     if (!path || !token) return;
-    const detail = await request<Detail>(`${path}/detail`, token);
-    await client.cancelQueries({ queryKey: key, exact: true });
-    client.setQueryData(key, detail);
+    // A delete cancels this shared request before removing the clip or project from the cache.
+    await query.refetch({ throwOnError: true });
     setClipRevision(value => value + 1);
   }
 

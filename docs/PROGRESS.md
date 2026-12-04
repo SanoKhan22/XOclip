@@ -75,7 +75,20 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 
 - 2026-12-04 — Hosted Undo Delete now keeps its eight-second timer and hidden state across client navigation. A failed request restores the item and reports the error in the current route. Confirmed deletes update the shared project and library data in order with Favourites and collection writes. The browser test covers Undo from Home, failed delete recovery on Usage and a successful delete after leaving All Videos.
 - 2026-12-04 — Authorized project detail now signs five-minute R2 preview links. Hover or keyboard focus prefetches completed project detail. The player starts from a valid grant without waiting for clip links and keeps that source while the same clip revision is open. It falls back to fresh links for absent, expired or rejected grants. Downloads continue to use separate download links.
-- 2026-12-04 — The production static build, 42 desktop and mobile Playwright cases behind nginx, and seven hosted backend test scripts against disposable PostgreSQL 17 passed. The browser fixture reached a decoded preview frame in 126 ms desktop and 137 ms mobile and displayed Favourite feedback in 84–85 ms while the test held the HTTP response. The fixture released those writes at 338 and 1,034 ms. These timings include Playwright and local sample media.
+- 2026-12-04 — The production static build, 42 desktop and mobile Playwright cases behind nginx, 10 local Undo Delete cases, and seven hosted backend test scripts against disposable PostgreSQL 17 passed. The final hosted browser fixture reached a decoded preview frame in 122 ms desktop and 107 ms mobile and displayed Favourite feedback in 65 and 78 ms while the test held the HTTP response. The fixture released those writes at 350 and 979 ms. These timings include Playwright and local sample media.
+
+### EU canary verification after the preview and quota changes
+
+- 2026-12-04 — Deployed API revision `a3b68cf` to the opt-in EU endpoint with zero minimum containers. A fresh anonymous bootstrap on port 8769 returned 401 with 6,509 ms first-byte time after deployment. The existing invited quota-exempt session opened the previously generated synthetic clip using the candidate static export. The player appeared at 95 ms, media was ready at 265 ms and playback advanced at 286 ms. Zero requests to `/clips/:clip/links` were made through playback. This was a single browser run with real R2 media. No live delete or render ran.
+- 2026-12-04 — Eight serial samples per route through port 8769 returned 200. The 24 warm reads omitted `auth_http`, and the test account retained its quota-exempt display. Initial project bootstrap in the signed-in container still fetched JWKS and confirmed the session, with 345.57 ms for JWKS and 309.35 ms for live Auth on that sample. The quota change retains fresh provider checks on write admission. The backend fixture rejected a revoked session at provisioning.
+
+| Signed-in EU route | Median TTFB (ms) | Median response complete (ms) | Slowest response complete (ms) | Median Server-Timing (ms) |
+|---|---:|---:|---:|---|
+| Home bootstrap | 285.4 | 286.3 | 432.0 | JWT 0.72, pool 0.02, SQL 96.09, signing 1.70, API 163.74 |
+| Selected project bootstrap | 330.4 | 331.1 | 406.1 | JWT 0.48, pool 0.02, SQL 158.50, signing 2.34, API 226.45 |
+| Processing usage | 211.4 | 211.9 | 303.4 | JWT 0.53, pool 0.02, SQL 31.42, API 96.81 |
+
+- Keep the existing default dashboard export and upstream. Selected project bootstrap exceeded 300 ms in all eight warm samples. Its SQL phase measures database round-trips as well as query execution. A regular invited account sample and confirmed funding for sustained warm service are still due.
 
 ## Twitch recording preview verification
 
@@ -441,6 +454,8 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Use the verified session for read-only quota hints to avoid a second Supabase Auth round-trip. Keep fresh provider checks on quota-sensitive writes. Keep the rollout opt-in because project bootstrap still misses the latency gate.
 
 - 2026-12-04 — Prioritized public Twitch links on Home and recorded the owner’s signed-out flow requirement. Home accepts any accessible public Twitch VOD and stores guest jobs in a private browser session with bounded usage. Creator Clips continues to use the signed-in workspace and its linked channel. Helix remains optional discovery. YouTube and Kick follow later. Guest admission limits require fixture and cost verification before rollout.
 
