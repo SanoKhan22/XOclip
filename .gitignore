@@ -29,6 +29,12 @@ supabase/.temp/
 docs/screenshots/current_video_section.png
 docs/screenshots/image copy.png
 docs/screenshots/image copy 2.png
+
+# Full Codex session transcripts. Regenerable from local Codex state with
+# `node ~/.dsh/codex-memory.mjs --all`, ~21k lines of raw log, and they quote
+# private media, local paths and the owner's email address. The digests and
+# INDEX.md beside them are the distilled record and are tracked.
+docs/agent-context/sessions/transcripts/
 .claude/
 CLAUDE.local.md
 .vscode/

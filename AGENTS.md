@@ -138,3 +138,21 @@ are there, and only then offer to delete the old folder. Never delete anything w
 - **Local legacy pages** in `web/` use HTML, CSS, and JavaScript. Keep the existing palette, no shadows, and
   hover states that change colour only when maintaining those pages. New dashboard work belongs in `saas/web/`.
 - Comments and messages are written in plain language for people who do not program. Keep that tone.
+
+## Carried-over session memory
+
+Read `docs/agent-context/PROJECT-CONTEXT.md` before planning. It holds the part `PRD.md`, `PROGRESS.md`, `ROADMAP.md`
+and `EXECUTION.md` do not: what the earlier Codex sessions said, the decisions made in passing, the errors already hit,
+and where each session stopped. It never overrides those docs — they stay authoritative.
+
+- `docs/agent-context/PROJECT-CONTEXT.md` — distilled memory. Read first. Hand-maintained, under ~120 lines.
+- `docs/agent-context/INDEX.md` — mechanical index of all 10 Codex sessions. Regenerate; never hand-edit.
+- `docs/agent-context/sessions/<date>-<id>.md` — one digest per session; `sessions/transcripts/` — full transcripts.
+  Grep the transcripts for exact commands, diffs and error text instead of reading them whole.
+- Sessions from `~/Desktop/XOclip` (`saas` branch) are **product history, not this tree's state** — verify any path they
+  mention before acting on it.
+
+Regenerate the mechanical layer with
+`node ~/.dsh/codex-memory.mjs --all --repo ~/.codex/worktrees/xoclip-foundation/XOclip` — it rewrites `INDEX.md` and
+`sessions/`, never `PROJECT-CONTEXT.md`. Update `PROJECT-CONTEXT.md` only when the carried-over history it describes
+becomes inaccurate; decisions still go to the dated Decision Log in `docs/PROGRESS.md`.

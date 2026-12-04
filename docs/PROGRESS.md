@@ -9,10 +9,8 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- [ ] **Responsiveness M1.** EU API canary, phase timings, bounded DB pooling and local ES256 verification. Verify backend regression coverage and paired staging request timings before moving the dashboard's default origin.
-- [ ] **Responsiveness M2.** Bootstrap, TanStack Query and client-side navigation implemented and verified on a production export. Default rollout remains open. See [the verification](#responsiveness-milestone-2).
-- [ ] **Responsiveness M3.** Optimistic Favourites, cross-route Undo Delete and preview pre-signing.
-- [ ] **Responsiveness M4.** Dark Espresso Studio across Home, All Videos and the Clip Inspector.
+- **Start with R1a.** Identify the active export and upstream, then verify the matched EU release with a regular invited account. The implementation and fixture checks remain in [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity). The default rollout, warm-service headroom and dashboard load limit are open.
+- **After R1.** Review and verify default promotion in R2. Use R3 before widening traffic or claiming readiness for 1,000 or 10,000 active users. Reuse the existing pilot checklist for recovery, Creator Activity and Twitch intake.
 
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
@@ -22,6 +20,16 @@ Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move ve
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
+
+## Responsiveness rollout baseline
+
+- 2026-12-04 — **R1a. Active pair and baseline recorded.** Serving frontend is the static export in `saas/web/out`, built `2026-12-04 21:14:55` from working-tree sources on `clip/saas-foundation` at `523a724`, ahead 222 commits of `origin/clip/saas-foundation`. That export is **not** reproducible from `523a724` alone: `saas/web/app/globals.css` carries 107 uncommitted added lines, and the added `@theme` tokens (`--color-ink`, `--color-secondary`, `--color-faint`) are **absent** from the served CSS, so the candidate is a dirty-tree build. The export is served by `xoclip-creator-local`, whose `/usr/share/nginx/html` bind mount resolves to that same directory and whose container sees the same 11,855-byte `index.html`. `docker exec xoclip-creator-local nginx -T` confirms the loaded config has `default xoclip_us_api`, the `X-XOclip-API-Canary: eu` GET/HEAD opt-in, and `bootstrap` in the API allowlist. Modal `xoclip-cloud-api-eu/api` reports compute `eu-west`, routing `eu-west`, max 2 containers, minimum containers unset (scale to zero), concurrency 4, timeout 120 s. No revision identifier is exposed by `modal function info`.
+
+- 2026-12-04 — **R1a. Default and EU bootstrap compared from one authorized browser.** The default path returns **HTTP 404** for `GET /v1/me/bootstrap`, so the client takes its documented older-deployment fallback. First EU call was cold and paid JWKS and live auth: 5,796 ms total, `jwks 376.83`, `jwt 392.21`, `auth_http 201.05`, `sql 74.34`. The immediately following warm EU call returned 200 in **283 ms** with `jwt 1.03`, `db_pool 0.03`, `sql 21.63`, `signing 2.08`, `api 65.27`. The default upstream emits no `Server-Timing`. Warm EU bootstrap therefore meets the 300 ms target while un-promoted, and the 404 is confirmed as the reason the shipped bootstrap path never executes.
+
+- 2026-12-04 — **R1a. Cold 8769 request sequence recorded before any routing change.** A hard load of `/` against the default upstream issued six requests: `/staging/config` 200 in 502 ms TTFB, `/v1/me/bootstrap` **404** in 2,051 ms, `/v1/me/processing-usage` 200 in 2,003 ms, `/v1/workspaces/personal` 200 in 1,909 ms, `/v1/workspaces/:w/jobs` 200 in 1,729 ms, `/v1/workspaces/:w/creators` 200 in 1,799 ms. Last response completed at 8,110 ms. The 404 precedes and gates the provisioning POST, matching the fallback in `hosted-library.ts`; none of these responses carry `Server-Timing`. This is the baseline R1c and R2c are compared against. No routing, code or deployment change was made.
+
+- 2026-12-04 — **R1b readiness.** The four referenced fixtures exist (`hosted-bootstrap.spec.ts`, `hosted-home.spec.ts`, `cloud-library.spec.ts`, `local-delete-undo.spec.ts`) and `playwright.config.ts` honours `XOCLIP_WEB_TEST_EXPORT=1` to serve the static export instead of the dev server. R1b has not been run yet.
 
 ## Responsiveness Milestone 1 canary
 
@@ -473,6 +481,8 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Track default responsiveness rollout and capacity in R1–R3 of [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity). Existing implementation and canary results carry forward. The next open check is the active export/upstream baseline followed by regular-account verification. Measure dashboard capacity separately from recorded rendering so a backed-up worker queue can be tested without assuming a visitor count is an API throughput target. This entry adds the plan only.
 
 - 2026-12-04 — Implemented the approved Dark Espresso Studio with scoped Tailwind and CSS tokens. Retain the existing upload, library and editor behavior while making the three hosted creator screens easier to scan and use on a phone.
 
