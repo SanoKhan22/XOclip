@@ -31,6 +31,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — Added the Twitch recording range check to the existing preview card. It defaults to the first 20 minutes or the recording duration, whichever is shorter. FastAPI checks whole-second bounds and current account allowance. Selected seconds equal end minus start. The API fixture accepted a 73-second interval ending at the recording boundary and rejected a 1,201-second interval on an unused 1,200-second account. Usage remained zero. No media request or clipping job ran. Deployed and signed-in review of the range check remains open.
 
+- 2026-12-04 — Extended and passed `python -m scripts.check_audio_first_hls` in the network-disabled hosted worker image. The exact 00:40–00:46 and 00:53–00:59 ranges produced six-second MP4s with aligned video frames and audio streams. Their HTTP response bodies transferred 80.4% and 83.5% fewer bytes than the full fixture, computed as 1 − range bytes / full bytes. The hosted Twitch preparation helper still downloads a full short VOD. The range results apply to the shared Studio helper. A broadcaster-authorized real recording and the hosted intake wiring remain open.
+
 ## Creator Activity verification
 
 - 2026-12-04 — Connected the existing tab to the creator-filtered hosted jobs feed. Each row shows the recorded submission, its current state, available clips and any repeated attempts. The Activity tab count is the number of entries loaded, including older pages opened by the creator.

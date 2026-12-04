@@ -67,18 +67,38 @@ def main():
                         "duration": float(info["format"]["duration"]),
                         "streams": [row["codec_type"] for row in info["streams"]]}
 
+            def alignment(source, offset, clip):
+                # Compare decoded frames after seeking into an independently downloaded source.
+                output = subprocess.run(
+                    ["ffmpeg", "-nostdin", "-v", "info", "-ss", str(offset + 0.5), "-i", str(source),
+                     "-ss", "0.5", "-i", str(clip), "-lavfi", "ssim", "-frames:v", "1", "-f", "null", "-"],
+                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                )
+                match = next(line.rsplit("All:", 1)[1] for line in output.stderr.splitlines() if " All:" in line)
+                return float(match.split()[0])
+
             try:
                 full = measure("full", lambda dest: media.download(url, dest))
                 audio = measure("audio", lambda dest: media.download_audio(url, dest))
                 clip = measure("range", lambda dest: media.download_section(url, dest, "clip", 40, 46, exact=True))
+                late = measure("late_range", lambda dest: media.download_section(url, dest, "clip", 53, 59, exact=True))
+                source = next((root / "full").glob("*.mp4"))
+                for offset, result, folder in [(40, clip, "range"), (53, late, "late_range")]:
+                    sample = root / folder / "clip.mp4"
+                    result["aligned_frame_ssim"] = alignment(source, offset, sample)
+                    result["wrong_offset_ssim"] = alignment(source, 0, sample)
+
             finally:
                 server.shutdown()
                 thread.join()
 
     assert audio["streams"] == ["audio"] and audio["video_segments"] == 0
-    assert set(clip["streams"]) == {"audio", "video"} and abs(clip["duration"] - 6) < 0.3
-    assert clip["video_segments"] < full["video_segments"]
-    print(json.dumps({"full": full, "audio": audio, "range": clip,
+    for result in (clip, late):
+        assert set(result["streams"]) == {"audio", "video"} and abs(result["duration"] - 6) < 0.3
+        assert result["video_segments"] < full["video_segments"] and result["bytes"] < full["bytes"]
+        assert result["aligned_frame_ssim"] > 0.95
+        assert result["aligned_frame_ssim"] > result["wrong_offset_ssim"] + 0.03
+    print(json.dumps({"full": full, "audio": audio, "range": clip, "late_range": late,
                       "audio_first_bytes": audio["bytes"] + clip["bytes"]}, indent=2))
 
 
