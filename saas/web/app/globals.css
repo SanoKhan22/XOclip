@@ -1,14 +1,91 @@
 @import "tailwindcss";
 
+/* Tailwind reads these, so a screen writes bg-surface or text-ink instead of an arbitrary value. */
+@theme inline {
+  --color-ink: var(--ink);
+  --color-secondary: var(--secondary);
+  --color-faint: var(--faint);
+  --color-orange: var(--orange);
+  --color-orange-hover: var(--orange-hover);
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-espresso: var(--espresso);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-live: var(--live);
+
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+
+  --text-display: var(--t-display);
+  --text-display--line-height: var(--lh-display);
+  --text-title: var(--t-title);
+  --text-title--line-height: var(--lh-title);
+  --text-heading: var(--t-heading);
+  --text-heading--line-height: var(--lh-heading);
+  --text-body: var(--t-body);
+  --text-body--line-height: var(--lh-body);
+  --text-small: var(--t-small);
+  --text-small--line-height: var(--lh-small);
+  --text-micro: var(--t-micro);
+  --text-micro--line-height: var(--lh-micro);
+}
+
 :root {
+  /* Colour. Espresso and orange on warm paper; see docs/DESIGN.md. */
   --ink: #271a13;
   --secondary: #6b5b51;
+  --faint: #9a8b81;
   --orange: #ff8b33;
   --orange-hover: #f27a1f;
+  --paper: #fcfaf8;
   --surface: #f7f3ef;
+  --white: #fff;
   --line: #e9e0d9;
   --line-strong: #ccbeb3;
   --espresso: #1e1612;
+  --good: #0f8a57;
+  --bad: #b3261e;
+  --live: #e5323f;
+
+  /* Space: an 8px rhythm. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s6: 24px;
+  --s8: 32px;
+  --s12: 48px;
+  --s16: 64px;
+
+  /* Shape: four steps only. A 7px or 12px radius is a bug. */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 999px;
+
+  /* Type: one family, six steps. */
+  --t-display: 30px;   --lh-display: 36px;
+  --t-title: 22px;     --lh-title: 28px;
+  --t-heading: 17px;   --lh-heading: 24px;
+  --t-body: 14px;      --lh-body: 20px;
+  --t-small: 13px;     --lh-small: 18px;
+  --t-micro: 12px;     --lh-micro: 16px;
+
+  /* Motion: one easing, three durations. */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --fast: 120ms;
+  --base: 180ms;
+  --slow: 260ms;
+
+  /* Icon sizes. */
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+  --icon-xl: 24px;
 }
 
 body { background: #fcfaf8; color: var(--ink); font-family: var(--font-geist-sans), "Segoe UI", system-ui, sans-serif; }
@@ -723,6 +800,36 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .clip-loading-card .clip-description, .video-loading-card .saved-video-text { gap: 8px; }
 .loading-line { display: block; width: min(72%, 170px); height: 12px; border-radius: 4px; background: var(--surface); }
 .loading-line + .loading-line { width: min(48%, 100px); }
+
+/* ---------------------------------------------------------------- tokens in use */
+
+/* Page and section headings take their sizes from the scale, not from a per-class pixel value. */
+.page-heading h1, .type-display { font-size: var(--t-display); line-height: var(--lh-display); letter-spacing: -.03em; font-weight: 750; }
+.type-title { font-size: var(--t-title); line-height: var(--lh-title); letter-spacing: -.03em; font-weight: 700; }
+.type-heading { font-size: var(--t-heading); line-height: var(--lh-heading); letter-spacing: -.01em; font-weight: 650; }
+.type-small { font-size: var(--t-small); line-height: var(--lh-small); }
+.type-micro { font-size: var(--t-micro); line-height: var(--lh-micro); font-weight: 600; }
+
+/* Numbers that line up in columns: counts, timestamps, progress. */
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Cards share one shape, one border and no shadow. Depth is the border, never a shadow. */
+.card-surface { background: var(--white); border: 1px solid var(--line); border-radius: var(--r-md); }
+
+/* The one authored entrance: cards arrive in order on first load, and nothing else does. */
+@keyframes card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.card-in { animation: card-in var(--slow) var(--ease) both; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
+.pop-in { animation: pop-in var(--base) var(--ease) both; }
+
+/* A save that needs acknowledging: one short pulse, not a bounce. */
+@keyframes pulse-once { 50% { transform: scale(1.18); } }
+.pulse-once { animation: pulse-once var(--fast) var(--ease) 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card-in, .pop-in, .pulse-once { animation: none !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 1ms !important; }
+}
 
 /* Hosted studio surfaces use warm neutrals, with contrast coming from borders and media. */
 .studio-surface,

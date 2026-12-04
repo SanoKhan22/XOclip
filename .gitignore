@@ -17,6 +17,10 @@ storage.json
 *.log
 
 # ---- this computer only
+# Supabase CLI writes project ref, pooler URL and CLI versions here. Machine-local
+# tooling state, not source. Keeping it out also stops `git add -A` from carrying
+# the linked-project identifiers into commits.
+supabase/.temp/
 .claude/
 CLAUDE.local.md
 .vscode/
