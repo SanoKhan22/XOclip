@@ -78,7 +78,7 @@ Studio is the behavior reference. Reuse its shared Python engine and port the re
 | **Social accounts and analytics** | Connected Apps, the **Post** dialog, posting queue, and engagement views. | Existing controls provide the UI starting point. The hosted publishing workflow remains open. | Connect one provider and persist post status with safe retry. Combine XOclip activity and provider-reported engagement. Distinguish an unavailable metric from a measured zero. [Publishing checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) |
 | **Admin and landing page** | Studio’s account and activity views, plus landing-page copy and layout. | Hosted Ops shows queue and attempt information and passed signed-in lookup. | Add role-gated account activity, AI and processing usage, job and clip events, and email delivery status when enabled. Bring landing and onboarding into the same Next.js app when the pilot is ready to expand. [Ops checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) · [Launch checklist](EXECUTION.md#d-account-lifecycle-and-expansion) |
 
-Twitch Helix supplies channel lookup, archive browsing and preview metadata using XOclip’s server-side app token. Public VOD intake and Live capture reuse Studio’s media helpers and require the creator’s XOclip session. Direct public VOD links belong in the existing composer and work without a linked creator or Helix availability. Inside Creator Clips, imports must match the creator’s single linked channel. Apply workspace permissions and usage limits before expensive work. Keep restricted or unavailable media out of the intake path and offer MP4 upload. See [checkpoints 03 and 04](ROADMAP.md#03--twitch-recording-to-playable-clips).
+Home supports pasting and processing accessible public Twitch VOD links as a guest or signed-in creator. Guest jobs use a private browser session and bounded guest admission. Signed-in Home jobs use the existing workspace and its allowance. Neither Home path requires Twitch sign-in, a linked creator, or a working Helix connection. Inside Creator Clips, XOclip workspace access is required and the recording must match the creator’s single linked channel. Keep Helix as an optional discovery and preview source. Reuse Studio’s media helpers for public VOD intake and Live capture. Offer MP4 upload for expired or unavailable sources. Apply the same Home and Creator distinction when adding YouTube and Kick later. See [checkpoints 03 and 04](ROADMAP.md#03--twitch-recording-to-playable-clips).
 
 For every slice, reuse the existing dashboard screen and apply the [dashboard component and design goals](#dashboard-component-and-design-goals) on 8769. Keep Sano’s logo and motion work in the [mascot plan](SANO-MASCOT.md). The immediate delivery order is recorded-job recovery, budget checks, Creator Activity, Twitch VOD and manual Live before automatic Live. Broader calibration gates expansion. The recorded AI scoring milestone is closed. Automatic topic repair and the hosted remake check remain follow-ups.
 
@@ -114,9 +114,20 @@ Use `clip/saas-foundation` as the integration branch for this rebuild. Keep the 
 
 Keep Postgres migrations and API compatibility part of each hosted change. Record the checks run and revise the rollout or rollback plan when a change affects data or deployment.
 
+### Approved responsiveness milestones
+
+| Milestone | Approved requirement |
+|---|---|
+| 1. Regional API | Deploy a warm FastAPI service on Modal with Dublin ingress and EU compute near the `eu-west-1` Supabase database. Add `Server-Timing`, a bounded psycopg pool and local ES256 JWKS verification with PyJWT. Keep the existing worker deployment and an API rollback origin. |
+| 2. Shared dashboard state | Add `GET /v1/me/bootstrap` and use TanStack Query above `WorkspaceShell` with an initial compressed JS budget of 20 KiB. Replace native internal links and `location.assign` with Next.js Link and router navigation. |
+| 3. Immediate action feedback | Favourites update without waiting for the API, Undo Delete survives SPA navigation, and job detail returns a short-lived preview grant with intent-based prefetch. Track first frame and mutation confirmation separately. |
+| 4. Dark Espresso Studio | Keep Tailwind v4 and `app/globals.css`, with no box shadows. Build a unified Home composer, media-first All Videos cards and a responsive three-pane Clip Inspector. Use the existing component stack. |
+
+For the launch region, target under 200 ms p75 for warm transitions and under 300 ms p95 for warm interactive API responses. Verify changes in the static production export with browser, accessibility and visual checks.
+
 ### Hosted identity contract
 
-Support Google OAuth with PKCE and verified email sign-in through Supabase Auth. The currently deployed API accepts Google-linked accounts only. Extending sign-in to verified email is part of cutover. The API accepts the Supabase session's access token as `Authorization: Bearer <access-token>` and asks the configured project for the authenticated user. Keep the pilot invite gate and verify account eligibility for either sign-in method. The returned user UUID determines identity, and PostgreSQL membership determines workspace access. Keep the `xoclip` schema private to the server.
+Support Google OAuth with PKCE and verified email sign-in through Supabase Auth. The currently deployed API accepts Google-linked accounts only. Extending sign-in to verified email is part of cutover. FastAPI accepts a Supabase bearer token and verifies ES256 access tokens locally using the configured project's public signing keys. The EU API confirms session eligibility with Supabase Auth on first use and rechecks it within 60 seconds. Operator access and quota exemptions require a live Auth check. PostgreSQL membership remains authoritative. Keep the pilot invite gate and verify account eligibility for either sign-in method. The returned user UUID determines identity, and PostgreSQL membership determines workspace access. Keep the `xoclip` schema private to the server.
 
 | Route | Result |
 |---|---|

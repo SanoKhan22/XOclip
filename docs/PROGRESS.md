@@ -9,11 +9,16 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+- [ ] **Responsiveness M1.** EU API canary, phase timings, bounded DB pooling and local ES256 verification. Verify backend regression coverage and paired staging request timings before moving the dashboard's default origin.
+- [ ] **Responsiveness M2.** Single bootstrap, shared TanStack Query cache and client-side navigation.
+- [ ] **Responsiveness M3.** Optimistic Favourites, cross-route Undo Delete and preview pre-signing.
+- [ ] **Responsiveness M4.** Dark Espresso Studio across Home, All Videos and the Clip Inspector.
+
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
 - [ ] **01 — Hosted verification blocked on the current Modal usage limit.** Disposable PostgreSQL recovery and admission passed. Modal CLI reports $0.52 metered and $0.00 billed, and its summary omits the enforced limit. The last dashboard evidence was $1. Resume by checking the live Usage & Billing limit and budgeting a bounded smoke. Scheduled execution, signed-in Stop and rollback remain open. See [A1](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. The frontend is running on 8769. The owner confirmed the populated Activity tab and opening its project. Hosted retry counts and live isolation with a second account remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
-- [ ] **03 — Twitch VOD.** The owner confirmed the live pasted-link preview on 8769. Next implement [03a](ROADMAP.md#03--twitch-recording-to-playable-clips) and verify bounded public media intake. The signed-in picker and pagination review remains open.
+- [ ] **03 — Twitch VOD.** The owner confirmed the live pasted-link preview on 8769. Next implement [03a](ROADMAP.md#03--twitch-recording-to-playable-clips) on Home. The bounded fetch passed locally. Guest submission and the Creator Clips channel check follow as 03b and 03c. The signed-in picker and pagination review remains open.
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
@@ -382,6 +387,10 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Prioritized public Twitch links on Home and recorded the owner’s signed-out flow requirement. Home accepts any accessible public Twitch VOD and stores guest jobs in a private browser session with bounded usage. Creator Clips continues to use the signed-in workspace and its linked channel. Helix remains optional discovery. YouTube and Kick follow later. Guest admission limits require fixture and cost verification before rollout.
+
+- 2026-12-04 — Approved the four responsiveness milestones in the PRD. Use EU Modal API placement, local ES256 verification and bounded pooling to address measured first-byte waits. Replace repeated workspace and list reads with one bootstrap and a shared TanStack Query cache. Give creator actions immediate feedback while preserving rollback and private R2 access. Use Tailwind and existing XOclip tokens for the dark espresso studio. Milestone 1 is in progress.
 
 - 2026-12-04 — The owner approved retaining Helix for Twitch discovery and reusing Studio’s public media fetcher for pasted VODs and Live. Direct VOD links should work without Twitch sign-in, a linked creator or a working Helix connection. Creator Clips remains scoped to the creator’s linked channel. Documented the outage fixture and same-range benchmark under 03a, and public-stream capture under 04. Implementation and verification remain open.
 
