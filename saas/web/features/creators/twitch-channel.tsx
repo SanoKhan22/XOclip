@@ -42,11 +42,17 @@ export function TwitchChannelSetup({ creatorId, linked }: { creatorId: string; l
         <Button type="button" variant="secondary" disabled={pending} onClick={() => void save(true)}>Remove channel</Button>
       </div>
     ) : (
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
-        <label>Twitch channel name or link
-          <input value={input} onChange={(event) => setInput(event.target.value)} maxLength={200} disabled={pending} />
+      <form className="flex max-w-xl flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+        <label className="grid min-w-0 flex-[1_1_16rem] gap-1.5 font-semibold">
+          Twitch channel name or link
+          <input type="text" autoCapitalize="none" spellCheck={false}
+            className="min-h-11 w-full rounded-lg border border-[var(--line-strong)] bg-white px-3 text-sm font-normal text-[var(--ink)] placeholder:text-[var(--secondary)]"
+            placeholder="e.g. https://www.twitch.tv/alois_nl"
+            value={input} onChange={(event) => setInput(event.target.value)} maxLength={200} disabled={pending} />
         </label>
-        <Button type="submit" disabled={pending || !input.trim()}>{pending ? "Connecting…" : "Connect channel"}</Button>
+        <Button type="submit" className="disabled:opacity-60" disabled={pending || !input.trim()}>
+          {pending ? "Connecting…" : "Connect channel"}
+        </Button>
       </form>
     )}
     {error && <p role="alert">{error}</p>}

@@ -27,6 +27,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — The owner confirmed the preview now works on 8769 for Twitch VOD `2946927059` after the API and dashboard rollout. This verifies the pasted-link path. Signed-in picker pagination and clipping remain open.
 
+- 2026-12-04 — The owner reported that Khan's Twitch Setup looked like plain text. A browser check on 8769 found the input in the page with a computed border width of 0 px and no placeholder. Added a 44 px minimum height, visible border and example channel URL, then deployed the static build on 8769. Typecheck and the build passed. Desktop and mobile Playwright cases against 8769 confirmed the field styling and exercised connect, preview and disconnect with fixture responses.
+
 ## Creator Activity verification
 
 - 2026-12-04 — Connected the existing tab to the creator-filtered hosted jobs feed. Each row shows the recorded submission, its current state, available clips and any repeated attempts. The Activity tab count is the number of entries loaded, including older pages opened by the creator.

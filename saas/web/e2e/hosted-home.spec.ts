@@ -477,7 +477,12 @@ test("linked Twitch VODs preview in Creator Clips without starting a job", async
   });
 
   await page.goto("/creators/?id=creator-fixture&tab=setup");
-  await page.getByLabel("Twitch channel name or link").fill("fixture");
+  const channelField = page.getByRole("textbox", { name: "Twitch channel name or link" });
+  await expect(channelField).toBeVisible();
+  await expect(channelField).toHaveCSS("border-top-width", "1px");
+  await expect(channelField).toHaveCSS("min-height", "44px");
+  await expect(channelField).toHaveAttribute("placeholder", "e.g. https://www.twitch.tv/alois_nl");
+  await channelField.fill("fixture");
   await page.getByRole("button", { name: "Connect channel" }).click();
   await expect(page.getByText("Connected to @fixture")).toBeVisible();
   await page.getByRole("link", { name: "Clips", exact: true }).click();
