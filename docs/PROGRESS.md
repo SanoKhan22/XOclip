@@ -25,6 +25,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — Installed the verified frontend for `574da6c` on 8769 from a clean source snapshot. Confirmed nginx serves the Activity bundle, the auth config returns 200 and an unsigned profile request returns 401. Chromium opened the live Creator workspace and displayed Google sign-in with the signed-out message. The browser reported a 404 for the favicon. The existing signed-in browser was unavailable to this chat. The deployed jobs API can serve the history. The new attempt count still requires the API rollout. No signed-in check or render ran.
 
+- 2026-12-04 — Read-only Supabase check found three creator profiles and one non-deleted, completed job linked to a creator. The linked job has no retries, so it can verify a populated Activity row and project navigation. The open 8769 tab is visible in the client but unavailable to browser control. Signed-in checks remain open. No media or account records were changed.
+
 ## Recorded recovery verification
 
 - 2026-12-04 — Ran `python tests/test_hosted_worker.py` and `python tests/test_hosted_jobs.py` in an isolated Docker network against PostgreSQL 17 with all migrations. The API suite used the restricted CI role. Both passed. Fixture job `613b43a9-fdd9-4eeb-808b-fe332e61a568` recorded a dispatch timeout, recovery of attempt `3e587981-2af5-4117-ac2e-7e14e3955987`, then one publication from replacement attempt `03a61422-eabf-4c81-887f-3689dcae4aaa`. The stale worker could not claim or publish. Recorded source usage stayed at 30 seconds. The API fixture confirmed that pause blocks new admissions and preserves job lookup.
