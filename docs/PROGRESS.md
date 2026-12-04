@@ -9,17 +9,14 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to trace what to reuse and which hosted acceptance checks are still open.
+Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
 
-- [ ] **Recorded recovery rollout.** The one-job hosted smoke passed. Review the budget before enabling and verifying the [recurring schedule](EXECUTION.md#a1-rollout-and-rollback).
-- [x] **Recorded AI scoring milestone closed.** On 2026-12-04 the owner accepted the real-upload verification and the v25 caption fix. Keep the signed-in shrimp remake and automatic topic repair as follow-ups in the [scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate).
-- [ ] Continue the [capacity and budget release checks](EXECUTION.md#a3-capacity-and-budget-release-gate). The deployed operator queue passed signed-in refresh and lookup.
-- [ ] Measure the existing MP4 flow with a consenting cohort and release the [Twitch recordings picker](EXECUTION.md#b-recorded-pilot-and-links). Creator-specific MP4 upload on 8769 has been deployed and confirmed by the owner.
-- [ ] Connect the existing AI Settings screen using shared UI components and verify [hosted AI selection and usage parity](EXECUTION.md#b1-ai-selection-and-usage-parity) on an MP4 before treating Twitch link clipping as complete.
-- [ ] Restore [operator activity, creator analytics and publishing parity](EXECUTION.md#e-operator-analytics-and-publishing-parity) in stages through the existing dashboard.
-- [ ] Deliver [Hosted Live](EXECUTION.md#c-hosted-live) in one provider slice, followed by automatic clipping after manual clipping and allowance checks pass.
-- [ ] Verify account lifecycle and selective import as part of the [cloud dashboard cutover](EXECUTION.md#cloud-dashboard-cutover). Revisit paid credits and broader product features after pilot cost and usability measurements.
-- [ ] Keep live upload recovery, library and editor parity, and signed-in checks in their existing execution sections. Verify the workspace budget before expanding invites.
+- [ ] **01 — Active, recorded recovery.** Inspect spend and enforced limits against [A1](EXECUTION.md#a1-rollout-and-rollback) and [A3](EXECUTION.md#a3-capacity-and-budget-release-gate). Manual recovery passed. Scheduled execution, signed-in Stop and rollback remain open. If budget blocks rollout, record the blocker and proceed with independent 02 fixtures.
+- [ ] **02 — Creator Activity.** Trace the existing tab to creator-linked MP4 jobs and clips. Prove isolation and retry handling without a new render.
+- [ ] **03 — Twitch VOD.** Verify the signed-in picker, shared preview and authorized link-to-clip flow.
+- [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
+
+Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
 
 ## Recorded transcript verification
 
@@ -350,6 +347,8 @@ Use the [Studio workflow goals](PRD.md#studio-workflows-to-carry-forward) to tra
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Adopted the [delivery checklist](ROADMAP.md) to keep agents working on one existing screen and its hosted behavior together. Creator Activity follows recovery because existing MP4 records can prove the integration without another render. Check spend before paid work. Record interrupted IDs and resume after verified changes. No deployment, data or quota changed.
 
 - 2026-12-03 — Keep completed recorded-job transcripts, including zero-clip results. Retain private word timestamps for creator review and later selector replay. The first release handles viewing and seeking, with transcript editing and cross-job reuse left for later. [Transcript checks](EXECUTION.md#hosted-recorded-transcripts)
 

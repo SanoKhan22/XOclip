@@ -64,7 +64,7 @@ The first product milestone is reliable recorded clipping for a small invited co
 3. **Hosted Live.** Start with one platform and the existing Creator Live tab. Ship start, stop, reconnect and manual clips under the separate 600-second daily allowance. Add automatic clipping after verifying session recovery and allowance enforcement.
 4. **Account lifecycle and expansion.** Finish verified email, recovery, account deletion, and selected Studio import as required for wider rollout and cutover. Add paid credits after measuring cost per usable output. Sequence brand kits and asset libraries, publishing and analytics, team access, mobile, public API and MCP by user demand and the readiness of their backend contracts.
 
-The current rollout order and acceptance checks live in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). The [capacity runbook](CAPACITY.md) separates estimated scenarios from measured cloud performance.
+Use the [delivery checklist](ROADMAP.md) for order and find detailed acceptance checks in the [pilot delivery plan](EXECUTION.md#pilot-delivery-plan). The [capacity runbook](CAPACITY.md) separates estimated scenarios from measured cloud performance.
 
 ## Studio workflows to carry forward
 
@@ -78,7 +78,7 @@ Studio is the behavior reference. Reuse its shared Python engine and port the re
 | **Social accounts and analytics** | Connected Apps, the **Post** dialog, posting queue, and engagement views. | Existing controls provide the UI starting point. The hosted publishing workflow remains open. | Connect one provider and persist post status with safe retry. Combine XOclip activity and provider-reported engagement. Distinguish an unavailable metric from a measured zero. [Publishing checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) |
 | **Admin and landing page** | Studio’s account and activity views, plus landing-page copy and layout. | Hosted Ops shows queue and attempt information and passed signed-in lookup. | Add role-gated account activity, AI and processing usage, job and clip events, and email delivery status when enabled. Bring landing and onboarding into the same Next.js app when the pilot is ready to expand. [Ops checklist](EXECUTION.md#e-operator-analytics-and-publishing-parity) · [Launch checklist](EXECUTION.md#d-account-lifecycle-and-expansion) |
 
-For every slice, reuse the existing dashboard screen and apply the [dashboard component and design goals](#dashboard-component-and-design-goals) on 8769. Keep Sano’s logo and motion work in the [mascot plan](SANO-MASCOT.md). The immediate delivery order is recorded-job recovery, capacity and budget checks, then the next creator workflow in the [pilot plan](EXECUTION.md#pilot-delivery-plan). The recorded AI scoring milestone is closed. Automatic topic repair and the hosted remake check remain follow-ups.
+For every slice, reuse the existing dashboard screen and apply the [dashboard component and design goals](#dashboard-component-and-design-goals) on 8769. Keep Sano’s logo and motion work in the [mascot plan](SANO-MASCOT.md). The immediate delivery order is recorded-job recovery, budget checks, Creator Activity, Twitch VOD and manual Live before automatic Live. Broader calibration gates expansion. The recorded AI scoring milestone is closed. Automatic topic repair and the hosted remake check remain follow-ups.
 
 ### AI provider and model switching
 

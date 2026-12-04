@@ -11,7 +11,7 @@ upcoming work in [docs/PROGRESS.md](docs/PROGRESS.md). Use [docs/EXECUTION.md](d
 verification, debugging, and handoffs between coding agents. When a decision changes, check the effect on
 creators, code, data, and cost. Update the PRD and record the dated reason in the progress log.
 
-For pilot work, start with the first unchecked task in the [pilot delivery plan](docs/EXECUTION.md#pilot-delivery-plan)
+Start with the earliest open release in the [delivery checklist](docs/ROADMAP.md)
 and check [Up next](docs/PROGRESS.md#up-next) for the latest handoff. Use the [capacity runbook](docs/CAPACITY.md)
 for offline load tests and budgeted cloud verification. Prefer local fixtures and disposable PostgreSQL for
 routine tests. Verify the workspace budget before enabling scheduled recovery or running cloud load tests.

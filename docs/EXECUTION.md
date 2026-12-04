@@ -12,6 +12,8 @@
 
 ## Start here in any coding agent
 
+Follow the [delivery checklist](ROADMAP.md) across sections. A–E group checks by subject. Record the active ID and evidence in [Progress](PROGRESS.md#up-next). Reconcile historical checks against later releases before writing code. Use the checklist’s interruption procedure for scope changes.
+
 1. Read [AGENTS.md](../AGENTS.md), then the [PRD](PRD.md), [PROGRESS.md](PROGRESS.md), and the section for the next unchecked task here. Use [CONTRIBUTING.md](../CONTRIBUTING.md) for the repository workflow.
 2. Run the preflight below from the XOclip repository root. Confirm the worktree and branch before editing. The integration branch is `clip/saas-foundation`.
 3. Inspect the files for the selected task and their callers. Note any existing edits. If two sessions are changing the same files, coordinate ownership before either rewrites the other's work.
@@ -241,7 +243,7 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 
 ## Pilot delivery plan
 
-The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed. Resume with **A1**. The [workflow goals](PRD.md#studio-workflows-to-carry-forward) show verified cloud capabilities and the next goal for each area. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
+The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed. Recovery maps to 01, Creator Activity to 02 in E, Twitch intake to 03 in B and Live to 04 in C. The [workflow goals](PRD.md#studio-workflows-to-carry-forward) show verified cloud capabilities and the next goal for each area. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
 
 ### A1. Automatic recorded-job recovery
 
@@ -296,7 +298,7 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 - [x] Reuse Studio's recorded selector and provider environment configuration in the hosted worker. Route successful calls to per-attempt events with token counts instead of the Studio usage database. Verify model-selected scores, loudness fallback, and unchanged Studio accounting with fixtures.
 - [x] Add hosted status and connection testing in the existing AI Settings screen. Use operator-protected `GET /v1/ops/recorded-ai` and `POST /v1/ops/recorded-ai/test`. The diagnostic function uses the same server-side secret binding as the recorded worker. Verify configured, unconfigured, success and failure states with backend and desktop/mobile fixtures. Browser fixtures abort every Studio request.
 - [x] Deploy the diagnostic API and recorded worker as `xoclip-cloud-api` v13 from `f90ec0f` and serve the matching export on 8769. Verify both UI pages, the published API routes, anonymous denial and off-origin POST denial. The deployed diagnostic returned an unconfigured status without calling a provider.
-- [ ] Verify signed-in status and test behavior on 8769 and confirm a regular account receives 403. Model discovery and saving remain open.
+- [ ] Verify signed-in status and test behavior on 8769 and confirm a regular account receives 403. Recheck the later NVIDIA discovery, save and latency releases against the signed-in role matrix before changing them.
 - [x] Configure the server-side Modal secret `xoclip-worker-ai` for NVIDIA NIM and deploy the recorded worker with `XOCLIP_ENABLE_RECORDED_AI=1`. Modal v16 passed the deployed connection test for `nvidia/nemotron-3.5-super-vl-120b-a12b` and the recorded worker safely skipped a missing attempt. Redeploy with the flag unset to remove the binding. Keep provider credentials out of the web build.
 - [ ] Connect the existing AI Settings controls to the hosted contract. Preserve provider and model selection, discovery, save and connection testing. The hosted screen must read and test the configuration the recorded worker actually uses. Verify operator authorization and keep provider keys out of browser responses and logs.
   - [ ] Apply the [dashboard component goals](PRD.md#dashboard-component-and-design-goals) to the existing AI form. Reuse the shared button and use shared shadcn/ui primitives for fields, feedback and loading states wherever they cover the interaction. Use Lucide and display clear text for connection outcomes.
