@@ -216,6 +216,10 @@ def recent(workspace_id: UUID, request: Request, response: Response, user_id: Us
         raise HTTPException(404, "Workspace not found.")
     response.headers["Cache-Control"] = "no-store"
     rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT, before=before, creator_id=creator_id)
+    return recent_cards(rows, request)
+
+
+def recent_cards(rows, request):
     for row in rows:
         key = row.pop("thumbnail_key")
         if key:
@@ -252,7 +256,11 @@ def _clip_cards(conn, store, workspace_id, job_id, user_id):
 def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId, conn: Database, store: Storage):
     job = _get_job(conn, workspace_id, job_id, user_id)
     response.headers["Cache-Control"] = "no-store"
-    clips = _clip_cards(conn, store, workspace_id, job_id, user_id) if job["status"] == "done" else []
+    return project_cards(conn, store, workspace_id, user_id, job)
+
+
+def project_cards(conn, store, workspace_id, user_id, job):
+    clips = _clip_cards(conn, store, workspace_id, job["id"], user_id) if job["status"] == "done" else []
     return {"job": _view(job), "clips": clips}
 
 

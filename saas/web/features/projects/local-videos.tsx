@@ -2,6 +2,7 @@
 
 import { Film, LayoutGrid, List } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLocalCreators } from "@/features/creators/local-creators";
 import { Button } from "@/components/ui/button";
@@ -72,20 +73,13 @@ function visibleVideos(jobs: LocalJob[], { filters, sort }: Preferences, now: nu
 }
 
 export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
-  const [selectedJob, setSelectedJob] = useState<string | null>(null);
-  const [loadRecent, setLoadRecent] = useState(false);
-  const cloud = useHostedDashboard(hosted, "/videos/", loadRecent);
+  const params = useSearchParams();
+  const selectedJob = hosted ? params.get("job") : null;
+  const [listOpened, setListOpened] = useState(!selectedJob);
   useEffect(() => {
-    if (!hosted) return;
-    const readSelection = () => {
-      const job = new URLSearchParams(location.search).get("job");
-      setSelectedJob(job);
-      if (!job) setLoadRecent(true);
-    };
-    readSelection();
-    window.addEventListener("popstate", readSelection);
-    return () => window.removeEventListener("popstate", readSelection);
-  }, [hosted]);
+    if (!selectedJob) setListOpened(true);
+  }, [selectedJob]);
+  const cloud = useHostedDashboard(hosted, "/videos/", listOpened || !selectedJob, undefined, selectedJob);
 
   function openHostedJob(id: string, clip?: string) {
     if (selectedJob === id && !clip) {
@@ -97,12 +91,9 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     if (clip) url.searchParams.set("clip", clip);
     else url.searchParams.delete("clip");
     history.pushState(null, "", url);
-    setSelectedJob(id);
   }
   function backToHostedVideos() {
     history.pushState(null, "", "/videos/");
-    setSelectedJob(null);
-    setLoadRecent(true);
     setSection("videos");
   }
 
@@ -256,7 +247,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
     if (hosted) return <div>
       <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} selected={job.id === selectedJob} />
       <div className="library-save-row"><VideoCardMarks videoKey={`j:${job.id}`}
-        favourites={library?.favourites ?? []} collections={library?.collections ?? []}
+        favourites={library?.favourites ?? cloud.favourites} collections={library?.collections ?? []}
         busy={librarySaving || !library} onOpen={() => openHostedJob(job.id)}
         inCollection={Boolean(inCollection)}
         onDelete={job.status === "queued" || job.status === "running" ? undefined : () => {
@@ -271,6 +262,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
           undo.begin("1 video", async () => {
             try {
               await request(`${cloud.endpoint}/jobs/${encodeURIComponent(job.id)}`, cloud.token, { method: "DELETE" });
+              await cloud.remove(job.id);
               cloud.retry();
               marks.retry();
             } catch (error) {
@@ -563,7 +555,7 @@ export function VideoCard({ job, creator, hosted, onOpen, selected }: {
   );
   if (onOpen) return <button type="button" className="saved-video-card w-full text-left aria-pressed:border-[var(--orange)]"
     aria-pressed={selected} onClick={onOpen}>{body}</button>;
-  if (hosted) return <a className="saved-video-card" href={`/videos/?job=${id}`}>{body}</a>;
+  if (hosted) return <Link className="saved-video-card" href={`/videos/?job=${id}`}>{body}</Link>;
   return job.status === "done"
     ? <Link className="saved-video-card" href={`/project/?localJob=${id}`}>{body}</Link>
     : <a className="saved-video-card" href={`${studio}/videos/${id}`}>{body}</a>;

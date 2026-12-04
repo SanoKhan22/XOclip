@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { LocalLibrary } from "@/features/projects/local-library";
 import type { LocalJob } from "@/features/projects/local-project";
@@ -7,35 +8,31 @@ import { dashboardJob } from "./hosted-library";
 import { request, StagingError, type Clip, type Job } from "./staging-client";
 
 export function useHostedMarks(endpoint: string, token: string, user?: string) {
-  const identity = user && endpoint && token ? `${user}:${endpoint}` : "";
-  const [record, setRecord] = useState<{ identity: string; library: LocalLibrary }>();
-  const [failure, setFailure] = useState<{ identity: string; message: string }>();
-  const [attempt, setAttempt] = useState(0);
+  const enabled = Boolean(user && endpoint && token);
+  const client = useQueryClient();
+  const key = ["hosted-marks", user, endpoint] as const;
+  const query = useQuery({
+    queryKey: key,
+    enabled,
+    queryFn: ({ signal }) => request<LocalLibrary>(endpoint + "/library", token, { signal }),
+  });
   const [saving, setSaving] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const library = identity && record?.identity === identity ? record.library : undefined;
+  const library = enabled ? query.data : undefined;
 
   useEffect(() => {
-    if (!identity) return;
-    const controller = new AbortController();
-    request<LocalLibrary>(endpoint + "/library", token, { signal: controller.signal }).then((library) => {
-      if (!controller.signal.aborted) {
-        setRecord({ identity, library });
-        setFailure(undefined);
-      }
-    }, (error: Error) => {
-      if (!controller.signal.aborted) setFailure({ identity, message: error.message });
-    });
+    setSaving(false);
     return () => {
-      controller.abort();
-      pending.current?.abort();
-      pending.current = null;
-      setSaving(false);
+      if (pending.current) {
+        pending.current.abort();
+        void client.invalidateQueries({ queryKey: ["hosted-marks", user, endpoint], exact: true, refetchType: "none" });
+        pending.current = null;
+      }
     };
-  }, [identity, endpoint, token, attempt]);
+  }, [client, user, endpoint]);
 
   async function save(path: string, method: "POST" | "PATCH" | "DELETE" | "PUT", payload?: { name: string }) {
-    if (!identity || !library || pending.current) throw new Error("Wait for the library to finish loading or saving.");
+    if (!enabled || !library || pending.current) throw new Error("Wait for the library to finish loading or saving.");
     const controller = new AbortController();
     pending.current = controller;
     setSaving(true);
@@ -43,8 +40,16 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
       const library = await request<LocalLibrary>(endpoint + path, token, {
         method, body: payload && JSON.stringify(payload), signal: controller.signal,
       });
-      if (!controller.signal.aborted) setRecord({ identity, library });
+      if (!controller.signal.aborted) {
+        await client.cancelQueries({ queryKey: key, exact: true });
+        if (!controller.signal.aborted) client.setQueryData(key, library);
+      }
       return library;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        void client.invalidateQueries({ queryKey: key, exact: true });
+      }
+      throw error;
     } finally {
       if (pending.current === controller) {
         pending.current = null;
@@ -53,8 +58,7 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     }
   }
 
-  return { library, saving, save, error: failure?.identity === identity ? failure.message : undefined,
-    retry: () => { setFailure(undefined); setAttempt(value => value + 1); } };
+  return { library, saving, save, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
 }
 
 export type HostedMarks = ReturnType<typeof useHostedMarks>;

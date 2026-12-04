@@ -186,6 +186,7 @@ jobs:
     env:
       NEXT_PUBLIC_XOCLIP_HOSTED_PILOT: "1"
       XOCLIP_TEST_HOSTED_HOME: "1"
+      XOCLIP_WEB_TEST_EXPORT: "1"
     defaults:
       run:
         working-directory: saas/web
@@ -202,4 +203,4 @@ jobs:
       - run: npm run build -- --webpack
       - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- hosted-home.spec.ts hosted-staging.spec.ts hosted-ops.spec.ts --workers=2
+      - run: npm run test:e2e -- hosted-bootstrap.spec.ts hosted-home.spec.ts hosted-staging.spec.ts hosted-ops.spec.ts --workers=2

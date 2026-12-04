@@ -15,6 +15,7 @@ from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
 from .auth import CreatorSessions, has_job_quota_exemption
+from .bootstrap import router as bootstrap_router
 from .db_pool import make_pool
 from .creators import router as creators_router
 from .dependencies import Database, UserId
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.state.job_dispatch = job_dispatch
     app.state.remake_dispatch = remake_dispatch
     app.state.recorded_ai = recorded_ai
+    app.include_router(bootstrap_router)
     app.include_router(upload_router)
     app.include_router(jobs_router)
     app.include_router(creators_router)

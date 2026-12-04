@@ -1,12 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useState } from "react";
 import { request, StagingError, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
 import type { LocalJob } from "@/features/projects/local-project";
 
-type Workspace = { user: string; id: string; exempt: boolean };
-type Library = Workspace & { creatorId?: string; rows: RecentJob[]; more: boolean };
+type Workspace = { id: string; job_quota_exempt?: boolean };
+type Detail = { job: Job; clips: Clip[] };
+type Page = { jobs: RecentJob[]; next_cursor: string | null };
+type Bootstrap = Page & { workspace: Workspace | null; favourites: string[]; detail: Detail | null; needsJobs?: boolean };
+type Cursor = { workspace: Workspace; before: string };
 const pageSize = 10;
+const detailKey = (endpoint: string, id: string | null) => ["hosted-detail", endpoint, id] as const;
+const isActive = (job: Job) => job.status === "queued" || job.status === "running";
 
 export function dashboardJob(job: Job, filename?: string): LocalJob {
   return {
@@ -16,189 +22,213 @@ export function dashboardJob(job: Job, filename?: string): LocalJob {
   };
 }
 
-export function useHostedLibrary(token: string, user?: string, loadRecent = true, creatorId?: string) {
-  const [workspace, setWorkspace] = useState<Workspace>();
-  const [data, setData] = useState<Library>();
-  const [failure, setFailure] = useState<{ user: string; message: string }>();
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const olderRequest = useRef<AbortController | null>(null);
-  const library = token && loadRecent && data && data.user === user && data.creatorId === creatorId ? data : undefined;
-  const endpoint = token && workspace?.user === user && workspace ? `/v1/workspaces/${workspace.id}` : "";
+async function listPage(endpoint: string, token: string, signal: AbortSignal, before?: string, creatorId?: string): Promise<Page> {
+  const params = new URLSearchParams();
+  if (creatorId) params.set("creator_id", creatorId);
+  if (before) params.set("before", before);
+  const rows = await request<RecentJob[]>(endpoint + "/jobs" + (params.size ? "?" + params : ""), token, { signal });
+  return { jobs: rows, next_cursor: rows.length === pageSize ? rows.at(-1)?.id ?? null : null };
+}
 
-  useEffect(() => {
-    if (!token || !user) return;
-    const controller = new AbortController();
-    const init = { signal: controller.signal };
-    const account = user;
-    async function load() {
-      try {
-        const result = await request<{ id: string; job_quota_exempt?: boolean }>("/v1/workspaces/personal", token,
-          { ...init, method: "POST" });
-        if (!controller.signal.aborted) {
-          setWorkspace({ user: account, id: result.id, exempt: result.job_quota_exempt === true });
-          setFailure(undefined);
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) setFailure({ user: account, message: (error as Error).message });
+async function readBootstrap(token: string, signal: AbortSignal, initialJobs: boolean, selectedJob?: string | null): Promise<Bootstrap> {
+  const query = selectedJob && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(selectedJob)
+    ? "?job_id=" + encodeURIComponent(selectedJob) : "";
+  const path = "/v1/me/bootstrap" + query;
+  const personal = () => request<Workspace>("/v1/workspaces/personal", token, { signal, method: "POST" });
+  let first: Bootstrap;
+  try {
+    first = await request<Bootstrap>(path, token, { signal });
+  } catch (error) {
+    // Older API deployments can serve the same frontend during the rollout.
+    if (!(error instanceof StagingError) || error.status !== 404) throw error;
+    const workspace = await personal();
+    const page = initialJobs ? await listPage(`/v1/workspaces/${workspace.id}`, token, signal)
+      : { jobs: [], next_cursor: null, needsJobs: true };
+    return { workspace, ...page, favourites: [], detail: null };
+  }
+  if (first.workspace) return first;
+  await personal();
+  const provisioned = await request<Bootstrap>(path, token, { signal });
+  if (!provisioned.workspace) throw new Error("Couldn’t open your workspace. Try again.");
+  return provisioned;
+}
+
+export function useHostedLibrary(token: string, user?: string, loadRecent = true, creatorId?: string,
+  initialJob?: string | null) {
+  const client = useQueryClient();
+  const bootstrapKey = ["hosted-bootstrap", user] as const;
+  const bootstrap = useInfiniteQuery({
+    queryKey: bootstrapKey,
+    enabled: Boolean(token && user),
+    initialPageParam: null as Cursor | null,
+    queryFn: async ({ signal, pageParam }): Promise<Bootstrap> => {
+      if (pageParam) {
+        const { workspace, before } = pageParam;
+        return { workspace, ...await listPage(`/v1/workspaces/${workspace.id}`, token, signal, before), favourites: [], detail: null };
       }
-    }
-    void load();
-    return () => controller.abort();
-  }, [token, user, attempt]);
-
-  const jobsPath = creatorId ? `${endpoint}/jobs?creator_id=${encodeURIComponent(creatorId)}` : `${endpoint}/jobs`;
-
-  useEffect(() => {
-    if (!loadRecent || !endpoint || !token || !workspace) return;
-    const controller = new AbortController();
-    request<RecentJob[]>(jobsPath, token, { signal: controller.signal }).then((rows) => {
-      if (!controller.signal.aborted) {
-        setData({ ...workspace, creatorId, rows, more: rows.length === pageSize });
-        setFailure(undefined);
-        setLoadingMore(false);
+      const result = await readBootstrap(token, signal, loadRecent && !creatorId && !initialJob, initialJob);
+      const { workspace, detail } = result;
+      if (workspace && detail && !signal.aborted) {
+        client.setQueryData<Detail>(detailKey(`/v1/workspaces/${workspace.id}`, detail.job.id), current => current ?? detail);
       }
-    }, (error: Error) => {
-      if (!controller.signal.aborted) setFailure({ user: workspace.user, message: error.message });
+      return result;
+    },
+    getNextPageParam: ({ workspace, next_cursor }) => workspace && next_cursor ? { workspace, before: next_cursor } : undefined,
+  });
+  const first = bootstrap.data?.pages[0];
+  const workspace = first?.workspace;
+  const endpoint = token && workspace ? `/v1/workspaces/${workspace.id}` : "";
+  const separateList = Boolean(creatorId || first?.needsJobs);
+  const listKey = ["hosted-workspace-jobs", user, endpoint, creatorId] as const;
+  const creator = useInfiniteQuery({
+    queryKey: listKey,
+    enabled: Boolean(endpoint && separateList && loadRecent),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ signal, pageParam }) => listPage(endpoint, token, signal, pageParam, creatorId),
+    getNextPageParam: ({ next_cursor }) => next_cursor ?? undefined,
+  });
+  const list = separateList ? creator : bootstrap;
+  const seen = new Set<string>();
+  const rows = list.data?.pages.flatMap(page => page.jobs).filter(row => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+  const active = loadRecent ? rows?.filter(isActive).map(row => row.id) : undefined;
+  const progress = useQuery({
+    queryKey: ["hosted-progress", endpoint, active],
+    enabled: Boolean(endpoint && active?.length),
+    queryFn: async ({ signal }) => {
+      const updates = await Promise.allSettled(active!.map(id => request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal })));
+      const jobs = updates.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+      if (signal.aborted) return null;
+      const merge = (current: InfiniteData<Page> | undefined) => current && ({
+        ...current,
+        pages: current.pages.map(page => ({
+          ...page,
+          jobs: page.jobs.map(row => {
+            const update = jobs.find(job => job.id === row.id);
+            return update ? { ...row, ...update, filename: row.filename } : row;
+          }),
+        })),
+      });
+      // Keep the active states consistent in Home and creator-filtered lists.
+      client.setQueryData(bootstrapKey, merge);
+      if (separateList) client.setQueryData(listKey, merge);
+      if (jobs.some(job => job.status === "done")) {
+        void client.invalidateQueries({ queryKey: bootstrapKey });
+        void client.invalidateQueries({ queryKey: ["hosted-workspace-jobs", user, endpoint] });
+      }
+      return null;
+    },
+    refetchInterval: 3000,
+    staleTime: 3000,
+    refetchOnMount: false,
+  });
+  const library = loadRecent && workspace && rows
+    ? { id: workspace.id, exempt: workspace.job_quota_exempt === true, rows, more: list.hasNextPage }
+    : undefined;
+
+  const scopedLists = ["hosted-workspace-jobs", user, endpoint] as const;
+  async function add(job: Job, filename: string) {
+    await Promise.all([
+      client.cancelQueries({ queryKey: bootstrapKey, exact: true }),
+      client.cancelQueries({ queryKey: scopedLists }),
+    ]);
+    const prepend = (current: InfiniteData<Page> | undefined) => current && ({
+      ...current,
+      pages: current.pages.map((page, index) => ({
+        ...page,
+        jobs: [...(index === 0 ? [{ ...job, filename }] : []), ...page.jobs.filter(row => row.id !== job.id)],
+      })),
     });
-    return () => { controller.abort(); olderRequest.current?.abort(); olderRequest.current = null; };
-  }, [endpoint, token, workspace, loadRecent, jobsPath]);
-
-  useEffect(() => {
-    if (!endpoint || !token || !library) return;
-    const active = library.rows.filter((row) => row.status === "queued" || row.status === "running");
-    if (!active.length) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        if (!document.hidden) {
-          const results = await Promise.allSettled(active.map(({ id }) =>
-            request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal: controller.signal })));
-          const updates = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-          const summaries = creatorId && updates.some(({ status }) => status === "done")
-            ? await request<RecentJob[]>(jobsPath, token, { signal: controller.signal }).catch(() => [])
-            : [];
-          if (!controller.signal.aborted && updates.length) setData((current) => current && {
-            ...current, rows: current.rows.map((row) => ({
-              ...row, ...updates.find(({ id }) => id === row.id), filename: row.filename,
-              ...summaries.find(({ id }) => id === row.id),
-            })),
-          });
-        }
-      } catch { /* Keep the last known statuses and retry. */ }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 3000);
-    }
-    timer = setTimeout(refresh, 3000);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [endpoint, token, library, creatorId, jobsPath]);
-
-  async function loadMore() {
-    const before = library?.rows.at(-1)?.id;
-    if (!user || !before || olderRequest.current) return;
-    const controller = new AbortController();
-    olderRequest.current = controller;
-    setLoadingMore(true);
-    try {
-      const rows = await request<RecentJob[]>(`${jobsPath}${creatorId ? "&" : "?"}before=${encodeURIComponent(before)}`, token,
-        { signal: controller.signal });
-      if (controller.signal.aborted) return;
-      setData((current) => current?.user === user ? {
-        ...current, more: rows.length === pageSize,
-        rows: [...current.rows, ...rows.filter((row) => !current.rows.some(({ id }) => id === row.id))],
-      } : current);
-      setFailure(undefined);
-    } catch (error) {
-      if (!controller.signal.aborted) setFailure({ user, message: (error as Error).message });
-    } finally {
-      if (olderRequest.current === controller) {
-        olderRequest.current = null;
-        setLoadingMore(false);
-      }
-    }
+    client.setQueryData(bootstrapKey, prepend);
+    if (first?.needsJobs) client.setQueryData([...scopedLists, undefined], prepend);
+    const creator = job.creator_id ?? creatorId;
+    if (creator) client.setQueryData([...scopedLists, creator], prepend);
   }
 
-  function add(job: Job, filename: string) {
-    setData((current) => current && current.user === user ? {
-      ...current, rows: [{ ...job, filename }, ...current.rows.filter(({ id }) => id !== job.id)],
-    } : current);
+  async function remove(jobId: string) {
+    const key = detailKey(endpoint, jobId);
+    await Promise.all([
+      client.cancelQueries({ queryKey: bootstrapKey, exact: true }),
+      client.cancelQueries({ queryKey: scopedLists }),
+      client.cancelQueries({ queryKey: key, exact: true }),
+    ]);
+    client.removeQueries({ queryKey: key, exact: true });
+    const prune = (page: Page) => ({ ...page, jobs: page.jobs.filter(job => job.id !== jobId) });
+    client.setQueryData<InfiniteData<Bootstrap>>(bootstrapKey, current => current && ({
+      ...current,
+      pages: current.pages.map(page => ({
+        ...page, ...prune(page),
+        favourites: page.favourites.filter(key => key !== `j:${jobId}`),
+        detail: page.detail?.job.id === jobId ? null : page.detail,
+      })),
+    }));
+    client.setQueriesData<InfiniteData<Page>>({ queryKey: scopedLists }, current => current && ({
+      ...current, pages: current.pages.map(prune),
+    }));
+    // Refresh cursor boundaries after removing a row, including those held by other routes.
+    void client.invalidateQueries({ queryKey: bootstrapKey, refetchType: "none" });
+    void client.invalidateQueries({ queryKey: scopedLists, refetchType: "none" });
   }
 
-  return { library, endpoint, loadingMore, loadMore, add,
-    error: failure?.user === user ? failure?.message : undefined, retry: () => setAttempt((value) => value + 1) };
+  return { library, endpoint, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
+    loadMore: () => list.fetchNextPage({ cancelRefetch: false }), add, remove,
+    error: bootstrap.error?.message ?? list.error?.message ?? progress.error?.message,
+    retry: () => {
+      if (!workspace || !separateList) void bootstrap.refetch();
+      else void creator.refetch();
+    } };
 }
 
 export function useHostedJob(endpoint: string, token: string, id: string | null) {
-  const [record, setRecord] = useState<{ path: string; token: string; job: Job; clips: Clip[] }>();
-  const [failure, setFailure] = useState<{ path: string; token: string; message: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const polling = useRef<AbortController | null>(null);
+  const client = useQueryClient();
+  const key = detailKey(endpoint, id);
   const path = endpoint && id && /^[a-zA-Z0-9-]{1,64}$/.test(id) ? `${endpoint}/jobs/${encodeURIComponent(id)}` : "";
-  useEffect(() => {
-    if (!path || !token) return;
-    const controller = new AbortController();
-    polling.current = controller;
-    const init = { signal: controller.signal };
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const detail = await request<{ job: Job; clips: Clip[] }>(`${path}/detail`, token, init);
-        if (controller.signal.aborted) return;
-        setRecord({ path, token, ...detail });
-        setFailure(undefined);
-        if (detail.job.status === "queued" || detail.job.status === "running") {
-          timer = setTimeout(poll, 2500);
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) setFailure({ path, token, message: (error as Error).message });
-      }
-    }
-    void poll();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-      if (polling.current === controller) polling.current = null;
-    };
-  }, [path, token, attempt]);
+  const query = useQuery({
+    queryKey: key,
+    enabled: Boolean(path && token),
+    queryFn: ({ signal }) => request<Detail>(`${path}/detail`, token, { signal }),
+    refetchInterval: ({ state }) => !state.error && state.data && isActive(state.data.job) ? 2500 : false,
+  });
   const [clipRevision, setClipRevision] = useState(0);
-  const refreshClips = useCallback(async () => {
+
+  async function refreshClips() {
     if (!path || !token) return;
     const clips = await request<Clip[]>(`${path}/clips`, token);
-    setRecord(record => record?.path === path && record.token === token ? { ...record, clips } : record);
+    await client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData<Detail>(key, record => record && { ...record, clips });
     setClipRevision(value => value + 1);
-  }, [path, token]);
+  }
+
   async function saveClipDetails(clipId: string, details: ClipDetails) {
     const saved = await request<ClipDetails>(`${path}/clips/${encodeURIComponent(clipId)}/details`, token,
       { method: "PATCH", body: JSON.stringify(details) });
-    setRecord(record => record?.path === path && record.token === token ? {
+    await client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData<Detail>(key, record => record && {
       ...record, clips: record.clips.map(clip => clip.id === clipId ? { ...clip, ...saved } : clip),
-    } : record);
+    });
   }
+
   async function deleteClip(clipId: string) {
     await request(`${path}/clips/${encodeURIComponent(clipId)}`, token, { method: "DELETE" });
-    setRecord(record => record?.path === path && record.token === token ? {
-      ...record, clips: record.clips.filter(clip => clip.id !== clipId),
-    } : record);
-  }
-  function retry() {
-    setFailure(undefined);
-    setAttempt(value => value + 1);
+    await client.cancelQueries({ queryKey: key, exact: true });
+    client.setQueryData<Detail>(key, record => record && { ...record, clips: record.clips.filter(clip => clip.id !== clipId) });
   }
 
   async function stopGeneration() {
     if (!path || !token) return;
-    const activePoll = polling.current;
     try {
       const job = await request<Job>(`${path}/cancel`, token, { method: "POST" });
-      activePoll?.abort();
-      setRecord(record => record?.path === path && record.token === token ? { ...record, job } : record);
+      await client.cancelQueries({ queryKey: key, exact: true });
+      client.setQueryData<Detail>(key, record => record && { ...record, job });
     } catch (error) {
       if (!(error instanceof StagingError && error.status === 409)) throw error;
-      // The worker completed before the stop reached FastAPI. Reload the result.
     }
-    retry();
+    void query.refetch();
   }
 
-  return { stopGeneration, path, refreshClips, clipRevision, saveClipDetails, deleteClip, current: record?.path === path && record.token === token ? record : undefined, error: failure?.path === path && failure.token === token ? failure.message : undefined,
-    retry };
+  return { stopGeneration, path, refreshClips, clipRevision, saveClipDetails, deleteClip,
+    current: token ? query.data : undefined, error: query.error?.message, retry: () => { void query.refetch(); } };
 }

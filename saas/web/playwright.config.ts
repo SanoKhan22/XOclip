@@ -10,7 +10,9 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"], viewport: { width: 390, height: 844 } } },
   ],
   webServer: process.env.XOCLIP_WEB_TEST_URL ? undefined : {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 3101",
+    command: process.env.XOCLIP_WEB_TEST_EXPORT === "1"
+      ? "npm run preview -- --listen tcp://127.0.0.1:3101"
+      : "npm run dev -- --hostname 127.0.0.1 --port 3101",
     url: baseURL,
     timeout: 60_000,
   },

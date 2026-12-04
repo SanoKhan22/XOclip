@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
 import { browserAuthConfig } from "./browser-auth-config";
@@ -93,34 +94,24 @@ export function useHostedSession(enabled: boolean, returnPath: string) {
 }
 
 export function useProcessingUsage(token: string, user?: string) {
-  const [record, setRecord] = useState<{ user: string; usage: ProcessingUsage }>();
-  const [failure, setFailure] = useState<{ user: string; message: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const refresh = () => setAttempt((value) => value + 1);
-
+  const query = useQuery({
+    // The provider owns a separate client for each signed-in account.
+    queryKey: ["hosted-usage"],
+    enabled: Boolean(token && user),
+    queryFn: ({ signal }) => request<ProcessingUsage>("/v1/me/processing-usage", token, { signal }),
+  });
+  const refresh = query.refetch;
+  const resetsAt = token ? query.data?.resets_at : undefined;
   useEffect(() => {
-    if (!token || !user) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    request<ProcessingUsage>("/v1/me/processing-usage", token, { signal: controller.signal }).then((usage) => {
-      if (controller.signal.aborted) return;
-      setRecord({ user, usage });
-      setFailure(undefined);
-      const delay = Date.parse(usage.resets_at) - Date.now();
-      if (Number.isFinite(delay) && delay < 86_400_000) {
-        timer = setTimeout(() => setAttempt((value) => value + 1), Math.max(1000, delay + 1000));
-      }
-    }).catch((error) => {
-      if (!controller.signal.aborted) setFailure({ user, message: error.message });
-    });
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [token, user, attempt]);
+    const delay = resetsAt ? Date.parse(resetsAt) - Date.now() : Infinity;
+    if (delay >= 0 && delay < 86_400_000) {
+      const timer = setTimeout(() => { void refresh(); }, delay + 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [resetsAt, refresh]);
 
-  return {
-    usage: token && record?.user === user ? record?.usage : undefined,
-    error: token && failure?.user === user ? failure?.message : undefined,
-    refresh,
-  };
+  return { usage: token ? query.data : undefined, error: token ? query.error?.message : undefined,
+    refresh: () => { if (token) void refresh(); } };
 }
 
 export function processingTime(seconds: number) {

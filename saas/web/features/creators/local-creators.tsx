@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -88,6 +89,13 @@ export function LocalCreatorsProvider({ children, hosted = false, connection }: 
   const scope = hosted ? cloud.endpoint : "local";
   const [loadedScope, setLoadedScope] = useState("");
   const [creators, setCreators] = useState<LocalCreator[]>();
+  const client = useQueryClient();
+  const creatorKey = ["hosted-creators", scope] as const;
+  const creatorQuery = useQuery({
+    queryKey: creatorKey,
+    enabled: Boolean(hosted && scope && cloud.token),
+    queryFn: ({ signal }) => request<CloudCreator[]>(scope + "/creators", cloud.token, { signal }).then(rows => rows.map(fromCloud)),
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -96,17 +104,15 @@ export function LocalCreatorsProvider({ children, hosted = false, connection }: 
   const router = useRouter();
 
   useEffect(() => {
-    if (!scope) return;
+    if (hosted) return;
     const controller = new AbortController();
     activeRequest.current = controller;
     setFailed(false);
     const options = { cache: "no-store" as const, signal: controller.signal };
-    const load = hosted
-      ? request<CloudCreator[]>(scope + "/creators", cloud.token, options).then(rows => rows.map(fromCloud))
-      : fetch("/api/creators", options).then(async response => {
-        if (!response.ok) throw new Error("Unable to load creators");
-        return await response.json() as LocalCreator[];
-      });
+    const load = fetch("/api/creators", options).then(async response => {
+      if (!response.ok) throw new Error("Unable to load creators");
+      return await response.json() as LocalCreator[];
+    });
     load.then(result => {
       if (!controller.signal.aborted) {
         setCreators(result);
@@ -114,16 +120,22 @@ export function LocalCreatorsProvider({ children, hosted = false, connection }: 
       }
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [attempt, hosted, scope, cloud.token]);
+  }, [attempt, hosted, scope]);
 
   useEffect(() => {
     if (opened && !dialog.current?.open) dialog.current?.showModal();
   }, [opened]);
 
-  function created(creator: LocalCreator) {
-    activeRequest.current?.abort();
-    setCreators((items) => [...(items ?? []).filter(({ id }) => id !== creator.id), creator]);
-    setAttempt((value) => value + 1);
+  async function created(creator: LocalCreator) {
+    const append = (items: LocalCreator[] | undefined) => [...(items ?? []).filter(({ id }) => id !== creator.id), creator];
+    if (hosted) {
+      await client.cancelQueries({ queryKey: creatorKey, exact: true });
+      client.setQueryData(creatorKey, append);
+    } else {
+      activeRequest.current?.abort();
+      setCreators(append);
+      setAttempt((value) => value + 1);
+    }
     dialog.current?.close();
     router.push(creatorHref(creator.id, creator.channel ? "clips" : "setup"));
   }
@@ -131,14 +143,20 @@ export function LocalCreatorsProvider({ children, hosted = false, connection }: 
   async function saveDefaults(id: string, defaults: object) {
     const saved = fromCloud(await request<CloudCreator>(`${scope}/creators/${encodeURIComponent(id)}`,
       cloud.token, { method: "PATCH", body: JSON.stringify({ defaults }) }));
-    setCreators(items => items?.map(item => item.id === id ? saved : item));
+    await client.cancelQueries({ queryKey: creatorKey, exact: true });
+    client.setQueryData<LocalCreator[]>(creatorKey, items => items?.map(item => item.id === id ? saved : item));
     return saved;
   }
 
   return (
-    <LocalCreatorContext.Provider value={{ creators: scope && loadedScope === scope ? creators : undefined, failed: failed || Boolean(cloud.libraryError),
+    <LocalCreatorContext.Provider value={{ creators: hosted ? creatorQuery.data : scope === loadedScope ? creators : undefined,
+      failed: (hosted ? creatorQuery.isError : failed) || Boolean(cloud.libraryError),
       hosted, endpoint: hosted ? scope : undefined, token: hosted ? cloud.token : undefined, signedOut: hosted && cloud.ready && !cloud.token, saveDefaults: hosted && scope ? saveDefaults : undefined,
-      reload: () => { if (cloud.libraryError) cloud.retry(); setAttempt(value => value + 1); },
+      reload: () => {
+        if (cloud.libraryError) cloud.retry();
+        else if (hosted && scope) void creatorQuery.refetch();
+        else setAttempt(value => value + 1);
+      },
       openNew: () => { if (!hosted || scope) setOpened(true); } }}>
       {children}
       <dialog ref={dialog} className="account-delete-dialog" aria-labelledby="new-creator-title"

@@ -145,7 +145,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
       return route.fulfill({ json: { deleted: true } });
     }
     if (path === jobs + "/owner-job" && account === "owner") return route.fulfill({ json: job });
-    if (account === "owner" && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
+    if (account === "owner" && !videoDeleted && (path === jobs + "/owner-job/detail" || path === jobs + "/owner-job/clips")) {
       const clips = [{ id: "clip-one", title: editedTitle, start: 0, end: ready ? 7 : 5, score: 88, reason: "A complete thought", thumbnail_url: "/sample/xoclip-demo-clean.jpg", description: editedDescription, hashtags: ["sample"], style: "bounce", layout: "blur" }];
       return route.fulfill({ json: path.endsWith("/detail") ? { job, clips: deleted ? [] : clips } : deleted ? [] : clips });
     }
@@ -285,6 +285,9 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await page.reload();
   await expect(page.getByLabel("Shortest clip (seconds)")).toHaveValue("20");
   await page.goto("/videos/");
+  await page.getByRole("button", { name: /Owner video/ }).click();
+  await expect(page.getByText("No finished clips in this video.")).toBeVisible();
+  await page.getByRole("link", { name: "Back to All videos" }).click();
   const deleteVideo = page.getByRole("button", { name: "Delete this video" });
   page.once("dialog", dialog => dialog.accept());
   await deleteVideo.click();
@@ -295,6 +298,10 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   page.once("dialog", dialog => dialog.accept());
   await deleteVideo.click();
   await expect.poll(() => videoDeleted, {timeout: 12_000}).toBe(true);
+  await expect(page.getByText("No videos yet")).toBeVisible();
+  await page.evaluate(() => history.pushState(null, "", "/videos/?job=owner-job"));
+  await expect(page.getByRole("region", { name: "Clip job" }).getByRole("alert")).toHaveText("Job not found");
+  await page.goBack();
   await page.reload();
   await expect(page.getByText("No videos yet")).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();

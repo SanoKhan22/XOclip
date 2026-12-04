@@ -201,6 +201,16 @@ def main():
         alternate = upload(workspace, first)
         assert submit(alternate, key).status_code == 409
         print("PASS concurrent retries return one job and one attempt, and dispatch runs after commit")
+        boot = client.get("/v1/me/bootstrap", params={"job_id": job_id})
+        assert boot.status_code == 200 and boot.headers["Cache-Control"] == "private, no-store"
+        assert boot.json()["workspace"]["id"] == workspace
+        assert boot.json()["jobs"][0]["id"] == job_id
+        assert boot.json()["detail"]["job"]["id"] == job_id
+        other_boot = client.get("/v1/me/bootstrap", headers=other_headers, params={"job_id": job_id})
+        assert other_boot.status_code == 200 and other_boot.json()["detail"] is None
+        assert all(row["id"] != job_id for row in other_boot.json()["jobs"])
+        print("PASS bootstrap loads private workspace, jobs and authorized detail together")
+
 
         from saas.data import jobs, workspaces
         with workspaces.open_database(settings.database_url) as conn:

@@ -16,9 +16,9 @@ const limits = {
   layouts: { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" },
 };
 
-export function useHostedDashboard(enabled: boolean, returnPath: string, loadRecent = true, creatorId?: string) {
+export function useHostedDashboard(enabled: boolean, returnPath: string, loadRecent = true, creatorId?: string, initialJob?: string | null) {
   const account = useHostedSession(enabled, returnPath);
-  const library = useHostedLibrary(account.token, account.user, loadRecent, creatorId);
+  const library = useHostedLibrary(account.token, account.user, loadRecent, creatorId, initialJob);
   const balance = useProcessingUsage(loadRecent ? account.token : "", account.user);
   return { ...account, ...library, libraryError: library.error, error: account.error, balance };
 }
@@ -56,7 +56,7 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
       async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
         try {
           const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, { captions, style, layout, min_len, max_len, max_clips });
-          data.add(job, file.name);
+          await data.add(job, file.name);
           return dashboardJob(job, file.name);
         } finally {
           data.balance.refresh();

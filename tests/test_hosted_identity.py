@@ -53,6 +53,12 @@ def main():
     staging_settings = replace(settings, staging_email_allowlist=frozenset({"owner@example.test"}))
     with TestClient(create_app(staging_settings, auth_transport=httpx.MockTransport(supabase))) as staging:
         endpoint = "/v1/workspaces/personal"
+        bootstrap = staging.get("/v1/me/bootstrap", headers=bearer("first"))
+        assert bootstrap.status_code == 200
+        assert bootstrap.json() == {"workspace": None, "jobs": [], "next_cursor": None, "favourites": [], "detail": None}
+        assert staging.get("/v1/me", headers=bearer("first")).json()["workspaces"] == []
+        assert staging.get("/v1/me/bootstrap").status_code == 401
+
         for token in ("second", "unconfirmed", "email-only"):
             assert staging.post(endpoint, headers=bearer(token)).status_code == 403
         assert staging.get("/v1/me", headers=bearer("first")).json()["id"] == str(first)

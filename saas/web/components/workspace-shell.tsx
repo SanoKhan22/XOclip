@@ -31,7 +31,6 @@ function Shell({ children, local, hosted, cloud }: {
   const pathname = usePathname();
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
   const videos = pathname.replace(/\/$/, "") === "/videos";
-  const NavLink = hosted && !local ? "a" : Link;
   const dashboard = local || hosted;
   const legacy = local && !hosted;
   const settingsReturn = pathname.startsWith("/settings/ai") ? "/settings/ai/" : "/settings/profile/";
@@ -79,24 +78,24 @@ function Shell({ children, local, hosted, cloud }: {
         onClick={(event) => {
           if (drawer && event.target instanceof Element && event.target.closest("a[href], [data-close-drawer]")) setDrawer(false);
         }}>
-        <NavLink className="brand" href="/">
+        <Link className="brand" href="/">
           <img src="/xoclip-mark.svg" width={28} height={28} alt="" />
           XOclip
-        </NavLink>
+        </Link>
         {dashboard ? (
           <>
             <nav className="local-navigation" aria-label="Workspace">
-              <NavLink className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
+              <Link className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
                 <House size={16} aria-hidden="true" /> Home
-              </NavLink>
-              <NavLink className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</NavLink>
+              </Link>
+              <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
               {hosted && pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
-              {cloud && <NavLink className="rail-link" href="/settings/profile/">Profile</NavLink>}
-              {cloud && <NavLink className="rail-link" href="/usage/">Usage</NavLink>}
+              {cloud && <Link className="rail-link" href="/settings/profile/">Profile</Link>}
+              {cloud && <Link className="rail-link" href="/usage/">Usage</Link>}
             </nav>
             {(legacy || (hosted && pathname.startsWith("/creators"))) && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
-            {hosted && !pathname.startsWith("/creators") && <NavLink className="rail-link" href="/creators/">Creators</NavLink>}
-            <NavLink className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</NavLink>
+            {hosted && !pathname.startsWith("/creators") && <Link className="rail-link" href="/creators/">Creators</Link>}
+            <Link className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
             <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
               onClick={() => collapse(!mini)}>
               {mini ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
