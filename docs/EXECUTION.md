@@ -241,7 +241,7 @@ Use the [hosted staging runbook](HOSTED-STAGING.md) for the staging page, provid
 
 ## Pilot delivery plan
 
-Complete the active [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint), then resume the next unchecked pilot task. The regular delivery plan starts with **A1**. A2 can follow once the job state and log evidence in A1 are stable. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
+The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed. Resume with **A1**. The [workflow goals](PRD.md#studio-workflows-to-carry-forward) show verified cloud capabilities and the next goal for each area. Track creator outcomes from existing MP4 jobs while the reliability work is underway. Follow the [capacity runbook](CAPACITY.md#verification-sequence) for test environments and billing boundaries.
 
 ### A1. Automatic recorded-job recovery
 
