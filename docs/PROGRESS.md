@@ -27,6 +27,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
 - 2026-12-04 — Read-only Supabase check found three creator profiles and one non-deleted, completed job linked to a creator. The linked job has no retries, so it can verify a populated Activity row and project navigation. The open 8769 tab is visible in the client but unavailable to browser control. Signed-in checks remain open. No media or account records were changed.
 
+- 2026-12-04 — During the owner's signed-in browser check on 8769, nginx logged HTTP 200 for the creator-filtered Activity feed and HTTP 200 for project detail `a11e7350-3f5b-4215-8b8a-4ba83656d84f` after opening the recording. Supabase confirmed the same creator-linked job is complete with two published clips. Two earlier Activity requests logged 499 after the client disconnected. Browser control was unavailable, so visual confirmation, the invited-account role and the signed-in isolation check remain open.
+
 ## Recorded recovery verification
 
 - 2026-12-04 — Ran `python tests/test_hosted_worker.py` and `python tests/test_hosted_jobs.py` in an isolated Docker network against PostgreSQL 17 with all migrations. The API suite used the restricted CI role. Both passed. Fixture job `613b43a9-fdd9-4eeb-808b-fe332e61a568` recorded a dispatch timeout, recovery of attempt `3e587981-2af5-4117-ac2e-7e14e3955987`, then one publication from replacement attempt `03a61422-eabf-4c81-887f-3689dcae4aaa`. The stale worker could not claim or publish. Recorded source usage stayed at 30 seconds. The API fixture confirmed that pause blocks new admissions and preserves job lookup.
