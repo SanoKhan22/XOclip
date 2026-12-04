@@ -191,9 +191,14 @@ def fresh_user(request: Request, credentials: Credentials) -> UUID:
     return _authenticate(request, credentials, fresh=True)
 
 
-def has_job_quota_exemption(request: Request) -> bool:
+def job_quota_exemption_hint(request: Request) -> bool:
+    """Display the quota for the verified session. Admissions recheck it live."""
     email = request.app.state.settings.job_quota_exempt_email
-    if email is None or request.state.verified_email != email:
+    return email is not None and request.state.verified_email == email
+
+
+def has_job_quota_exemption(request: Request) -> bool:
+    if not job_quota_exemption_hint(request):
         return False
     if not getattr(request.state, "auth_is_live", False):
         try:
@@ -202,4 +207,4 @@ def has_job_quota_exemption(request: Request) -> bool:
             if exc.status_code in (401, 403):
                 request.app.state.creator_sessions.forget(request.state.auth_scope)
             raise
-    return request.state.verified_email == email
+    return job_quota_exemption_hint(request)

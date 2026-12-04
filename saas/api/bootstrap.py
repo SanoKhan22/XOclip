@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from saas.data import jobs, library, workspaces
 
-from .auth import has_job_quota_exemption
+from .auth import job_quota_exemption_hint
 from .dependencies import Database, UserId
 from .jobs import ProjectDetail, RecentJob, RECENT_JOBS_LIMIT, project_cards, recent_cards
 from .uploads import upload_store
@@ -46,7 +46,7 @@ def bootstrap(request: Request, response: Response, user_id: UserId, conn: Datab
         store = upload_store(request) if selected["status"] == "done" else None
         detail = project_cards(conn, store, workspace_id, user_id, selected)
     return {
-        "workspace": {**workspace, "job_quota_exempt": has_job_quota_exemption(request)},
+        "workspace": {**workspace, "job_quota_exempt": job_quota_exemption_hint(request)},
         "jobs": recent_cards(page, request),
         "next_cursor": page[-1]["id"] if len(rows) > RECENT_JOBS_LIMIT else None,
         "favourites": library.video_favourites(conn, workspace_id, user_id, [row["id"] for row in page]),

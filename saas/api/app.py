@@ -14,7 +14,7 @@ from saas.data import jobs, workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
-from .auth import CreatorSessions, has_job_quota_exemption
+from .auth import CreatorSessions, has_job_quota_exemption, job_quota_exemption_hint
 from .bootstrap import router as bootstrap_router
 from .db_pool import make_pool
 from .creators import router as creators_router
@@ -122,7 +122,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     def processing_usage(request: Request, response: Response, user_id: UserId, conn: Database):
         response.headers["Cache-Control"] = "no-store"
         usage = jobs.processing_usage(conn, user_id)
-        limit = None if has_job_quota_exemption(request) else settings.max_daily_source_seconds
+        limit = None if job_quota_exemption_hint(request) else settings.max_daily_source_seconds
         used = usage["used_seconds"]
         return {**usage, "limit_seconds": limit, "remaining_seconds": max(0, limit - used) if limit is not None else None}
 

@@ -37,7 +37,11 @@ def main():
         pool_size=1,
         staging_email_allowlist=frozenset({email}),
         operator_emails=frozenset({email}),
+        job_quota_exempt_email=email,
+        max_daily_source_seconds=1200,
     )
+
+    reject_live = False
 
     def identity(request):
         calls[request.url.path] += 1
@@ -47,6 +51,8 @@ def main():
                 assert let_refresh_finish.wait(timeout=5)
             return httpx.Response(200, json={"keys": [public]})
         assert request.url.path == "/auth/v1/user"
+        if reject_live:
+            return httpx.Response(401)
         return httpx.Response(200, json={
             "id": str(owner), "email": email, "email_confirmed_at": "2026-12-01",
             "role": "authenticated", "is_anonymous": False, "app_metadata": {"providers": ["google"]},
@@ -119,6 +125,20 @@ def main():
             finally:
                 let_refresh_finish.set()
             assert missing.result(timeout=5).status_code == 401
+
+        provisioned = client.post("/v1/workspaces/personal", headers=authorization())
+        assert provisioned.status_code == 200 and provisioned.json()["job_quota_exempt"]
+        auth_calls = calls["/auth/v1/user"]
+        bootstrap = client.get("/v1/me/bootstrap", headers=authorization())
+        usage = client.get("/v1/me/processing-usage", headers=authorization())
+        assert bootstrap.status_code == 200 and bootstrap.json()["workspace"]["job_quota_exempt"]
+        assert usage.status_code == 200 and usage.json()["limit_seconds"] is None
+        assert calls["/auth/v1/user"] == auth_calls, "warm quota hints should use the verified session"
+        assert all("auth_http;dur=" not in response.headers["Server-Timing"] for response in (bootstrap, usage))
+        reject_live = True
+        assert client.post("/v1/workspaces/personal", headers=authorization()).status_code == 401
+        assert calls["/auth/v1/user"] == auth_calls + 1, "quota exemption on writes must still check live Auth"
+        print("PASS warm quota hints avoid Supabase Auth and protected writes keep fresh checks")
 
     print("PASS API timings, pool reuse after rollback, ES256 validation and fresh operator checks")
 
