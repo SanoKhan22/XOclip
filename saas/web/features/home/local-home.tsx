@@ -102,10 +102,10 @@ export function DashboardHome({ hosted = false }: { hosted?: boolean }) {
   }, [composerAttempt, hosted]);
 
   return (
-    <div className="creator-home">
+    <div className={hosted ? "creator-home studio-surface studio-home" : "creator-home"}>
       <section className="home-composer">
         <h1>What do you want to clip today?</h1>
-        <p>{hosted ? "Upload an MP4 to make captioned shorts." : "Paste a link or drop in videos. You get captioned shorts back."}</p>
+        <p>{hosted ? "Turn a recording into captioned shorts." : "Paste a link or drop in videos. You get captioned shorts back."}</p>
         {hosted ? <HostedComposer data={cloud} scope="home" onQueued={(job) => {
           router.push(`/videos/?job=${encodeURIComponent(job.id)}`);
         }} /> : composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {

@@ -3,7 +3,7 @@
 import { Film, LayoutGrid, List } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalCreators } from "@/features/creators/local-creators";
 import { Button } from "@/components/ui/button";
 import { LinkComposer, postLocal, SavedCollectionList, SavedLibraryItems, type LocalLibrary } from "./local-library";
@@ -77,6 +77,10 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const params = useSearchParams();
   const selectedJob = hosted ? params.get("job") : null;
   const [listOpened, setListOpened] = useState(!selectedJob);
+  const uploadDisclosure = useRef<HTMLDetailsElement>(null);
+  const revealUpload = useCallback(() => {
+    if (uploadDisclosure.current) uploadDisclosure.current.open = true;
+  }, []);
   useEffect(() => {
     if (!selectedJob) setListOpened(true);
   }, [selectedJob]);
@@ -251,7 +255,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   }
 
   function renderVideo(job: LocalJob, inCollection?: string) {
-    if (hosted) return <div>
+    if (hosted) return <div className="studio-video-item">
       <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} onIntent={() => cloud.prefetchDetail(job.id)} selected={job.id === selectedJob} />
       <div className="library-save-row"><VideoCardMarks videoKey={`j:${job.id}`}
         favourites={library?.favourites ?? cloud.favourites} collections={library?.collections ?? []}
@@ -336,7 +340,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   }
 
   return (
-    <section className="video-library">
+    <section className={hosted ? "video-library studio-surface studio-library" : "video-library"}>
       <div className="video-library-header">
         <div className="min-w-0">
           <h1>{section === "videos" ? "All videos" : section === "favourites" ? "Favourites" : collection?.name || "Collections"}</h1>
@@ -344,7 +348,10 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
         </div>
         {!hosted && <a className="back-link" href={studio + "/videos"}>Open full library</a>}
       </div>
-      {hosted && !selectedJob && <HostedComposer data={cloud} scope="videos" onQueued={(job) => openHostedJob(job.id)} />}
+      {hosted && !selectedJob && <details ref={uploadDisclosure} className="studio-library-upload" open={Boolean(rows && !rows.length) || undefined}>
+        <summary>Make clips from a video</summary>
+        <HostedComposer data={cloud} scope="videos" onFileDrop={revealUpload} onQueued={(job) => openHostedJob(job.id)} />
+      </details>}
       {data && <LinkComposer scope="videos" limits={data.limits} onQueued={(job) => {
         setData((current) => current && { ...current, jobs: [job, ...current.jobs.filter(({ id }) => id !== job.id)] });
         setSection("videos");
@@ -533,24 +540,28 @@ export function VideoCard({ job, creator, hosted, onOpen, onIntent, selected }: 
   const count = hosted ? job.clipCount : job.clips.length;
   const meta = [creator, count === undefined ? undefined : `${count} ${count === 1 ? "clip" : "clips"}`];
   if (job.created) meta.push(new Date(job.created * 1000).toLocaleDateString("sv-SE").replaceAll("-", "."));
+  const hostedStatus = job.hostedStatus;
+  const badge = hostedStatus === "done" ? "Ready" : hostedStatus === "failed" ? "Failed"
+    : hostedStatus === "cancelled" ? "Cancelled" : job.cancelRequested ? "Stopping"
+    : hostedStatus === "queued" ? "Queued" : "Processing";
   const body = (
     <>
       <span className="saved-video-cover">
         {cover ? <img src={cover} alt="" loading="lazy" /> : <Film size={26} aria-hidden="true" />}
         {!!job.duration && <span>{formatTime(job.duration)}</span>}
+        {hosted && <span className={`studio-video-status studio-video-status--${hostedStatus}`}>{badge}</span>}
       </span>
       <span className="saved-video-text">
         <strong>{localVideoTitle(job)}</strong>
         {meta.some(Boolean) && <small>{meta.filter(Boolean).join(" · ")}</small>}
-        {hosted && count === undefined && job.status === "done" && <small>Clips ready</small>}
         {job.status !== "done" && <small>{job.stage || (isMaking(job) ? "Being made" : "Stopped")}</small>}
       </span>
     </>
   );
   const prefetch = job.status === "done" ? onIntent : undefined;
-  if (onOpen) return <button type="button" className="saved-video-card w-full text-left aria-pressed:border-[var(--orange)]"
+  if (onOpen) return <button type="button" className={`saved-video-card ${hosted ? "studio-video-card " : ""}w-full text-left aria-pressed:border-[var(--orange)]`}
     aria-pressed={selected} onPointerEnter={prefetch} onFocus={prefetch} onClick={onOpen}>{body}</button>;
-  if (hosted) return <Link className="saved-video-card" href={`/videos/?job=${id}`} onPointerEnter={prefetch} onFocus={prefetch}>{body}</Link>;
+  if (hosted) return <Link className="saved-video-card studio-video-card" href={`/videos/?job=${id}`} onPointerEnter={prefetch} onFocus={prefetch}>{body}</Link>;
   return job.status === "done"
     ? <Link className="saved-video-card" href={`/project/?localJob=${id}`}>{body}</Link>
     : <a className="saved-video-card" href={`${studio}/videos/${id}`}>{body}</a>;

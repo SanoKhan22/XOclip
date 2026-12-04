@@ -377,6 +377,14 @@ The [recorded AI scoring checkpoint](#recorded-ai-scoring-checkpoint) is closed.
 - [x] **Clip previews.** Include five-minute preview links in authorized job detail, reuse a valid preview at player open, and prefetch detail on hover or focus. Verify private media, expiry, rejected-link fallback and legacy API compatibility.
 - [ ] **Rollout.** Confirm the EU and budget gates above. Verify the three interaction changes on the matched export before changing the default.
 
+## Responsiveness Milestone 4 — Dark Espresso Studio
+
+- [x] **Visual system.** Add scoped espresso, burnt umber and warm text tokens in `saas/web/app/globals.css`. Use borders, typography and existing controls for hierarchy. Verify focus, contrast and mobile overflow across the three hosted surfaces.
+- [x] **Home composer.** Update `features/home/local-home.tsx` and `features/projects/local-library.tsx`. Group upload, attached media, recipe pills, creator, options and Make clips in one form. Recipes apply supported clip duration ranges to the current batch. Verify manual options, upload retry and creator defaults through the existing submission path.
+- [x] **All Videos.** Update `features/projects/local-videos.tsx` and reuse `features/library/card-actions.tsx`. Give the media, title and real job state priority. Keep Grid/List, filters, favourites, collections and Undo accessible on desktop and phone.
+- [x] **Clip Inspector.** Update `features/projects/project-detail.tsx` and `recorded-transcript.tsx`. Build a clip navigator, playback pane and details inspector. Stack these at narrow widths. Show the real score and available AI reasoning. Load transcript only when requested and preserve signed playback, focus return and edit/remake actions.
+- [x] **Release candidate.** Run the hosted static build, request-count, upload, marks, Undo, playback and editor tests. Capture desktop and phone screenshots. Compare initial compressed JavaScript against the existing hosted build and record results before rollout.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.

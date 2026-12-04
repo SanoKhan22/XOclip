@@ -18,6 +18,7 @@ const isActive = (job: Job) => job.status === "queued" || job.status === "runnin
 export function dashboardJob(job: Job, filename?: string): LocalJob {
   return {
     id: job.id, creator: job.creator_id ?? undefined, title: filename, status: job.status === "failed" || job.status === "cancelled" ? "error" : job.status,
+    hostedStatus: job.status, cancelRequested: job.cancel_requested,
     coverUrl: job.thumbnail_url ?? undefined, clipCount: job.clip_count, duration: job.source_seconds ?? undefined,
     stage: job.cancel_requested && job.status === "running" ? "Stopping generation…" : job.stage, created: job.created_at ? Date.parse(job.created_at) / 1000 : undefined, clips: [],
   };

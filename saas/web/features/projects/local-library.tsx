@@ -48,7 +48,13 @@ function VideoPreview({ file }: { file: File }) {
   </div>;
 }
 
-export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, blocked = false }: {
+const clipRecipes = [
+  { label: "Quick cuts", min_len: 10, max_len: 30 },
+  { label: "Highlights", min_len: 20, max_len: 60 },
+  { label: "Longer moments", min_len: 45, max_len: 90 },
+];
+
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, onFileDrop, blocked = false }: {
   scope: ComposerScope;
   limits: UploadLimits;
   // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
@@ -58,6 +64,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   onBatchQueued?: (creator: string) => void;
   hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void, creator: string, options: ClipOptions) => Promise<LocalJob> };
   hostedLinkPreview?: ReactNode;
+  onFileDrop?: () => void;
   blocked?: boolean;
 }) {
   const [url, setUrl] = useState("");
@@ -83,6 +90,10 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   }, []);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [optionsOpened, setOptionsOpened] = useState(false);
+  const [appliedRecipe, setAppliedRecipe] = useState<{ index: number; revision: number }>();
+  const [editedOptions, setEditedOptions] = useState(false);
+  const recipe = appliedRecipe && clipRecipes[appliedRecipe.index];
+  const homeStudio = Boolean(hostedUpload && scope === "home");
   const picker = useRef<HTMLInputElement>(null);
   const linkInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -167,6 +178,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
       if (event.dataTransfer?.files.length) {
         event.preventDefault();
         setDragging(false);
+        onFileDrop?.();
         attach(event.dataTransfer.files);
       }
     }
@@ -178,7 +190,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
       document.removeEventListener("dragleave", dragLeave);
       document.removeEventListener("drop", drop);
     };
-  }, [attach, draft]);
+  }, [attach, draft, onFileDrop]);
 
   function updateFile(file: File, change: Partial<Attachment>) {
     setFiles((items) => items.map((item) => item.file === file ? { ...item, ...change } : item));
@@ -256,8 +268,13 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     }
   }
 
+  const uploadButton = <Button type="button" variant={homeStudio ? "secondary" : "quiet"} className="px-3"
+    disabled={sending || blocked} onClick={() => picker.current?.click()}>
+    <Upload size={16} aria-hidden="true" /> Upload video
+  </Button>;
+
   return (
-    <form className={dragging ? "library-composer library-composer-dragging" : "library-composer"} onSubmit={(event) => void submit(event)}>
+    <form className={`library-composer${dragging ? " library-composer-dragging" : ""}${homeStudio ? " studio-composer" : ""}`} onSubmit={(event) => void submit(event)}>
       {hostedLinkPreview}
       {!hostedUpload && <label className="library-link">
         <Link2 size={17} aria-hidden="true" />
@@ -272,6 +289,11 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
         accept={hostedUpload ? "video/mp4,.mp4" : "video/*,.mp4,.mov,.mkv,.webm,.m4v,.ts,.flv"} multiple={!hostedUpload} hidden
         disabled={blocked}
         onChange={(event) => { attach(event.currentTarget.files); event.currentTarget.value = ""; }} />
+      {homeStudio && !files.length && <div className="studio-composer-source">
+        <span className="studio-source-icon"><Upload size={23} aria-hidden="true" /></span>
+        <div><strong>Drop an MP4 here</strong><small>One video at a time</small></div>
+        {uploadButton}
+      </div>}
       {!!links.length && <ul className="library-attachments">
         {links.map((item) => (
           <li key={item.url} className="library-attachment">
@@ -310,22 +332,40 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           <Plus size={15} aria-hidden="true" /> Add another video <span>{count} of {limit}</span>
         </Button>
       )}
+      {homeStudio && <div className="studio-recipes" role="group" aria-label="Clip recipes">
+        {clipRecipes.map(({ label, min_len, max_len }, index) => (
+          <button key={label} type="button" aria-pressed={appliedRecipe?.index === index && !editedOptions}
+            disabled={sending} onClick={() => {
+              setAppliedRecipe(current => ({ index, revision: (current?.revision ?? 0) + 1 }));
+              setEditedOptions(false);
+              setOptionsOpened(true);
+            }}>{label}<span>{min_len}–{max_len}s</span></button>
+        ))}
+      </div>}
       <div className="library-composer-actions">
-        <Button type="button" variant="quiet" className="px-2" disabled={sending || blocked} onClick={() => picker.current?.click()}>
-          <Upload size={15} aria-hidden="true" /> Upload video
-        </Button>
+        {!homeStudio && uploadButton}
+        {homeStudio && files.length > 0 && uploadButton}
         <CreatorPicker value={creator} disabled={sending} locked={!!lockedCreator} onChange={setCreator} />
         <Button type="button" variant="quiet" className="px-2" aria-expanded={optionsOpen} aria-controls="local-clip-options"
           disabled={sending} onClick={() => { setOptionsOpened(true); setOptionsOpen(!optionsOpen); }}>
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
         </Button>
-        <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>
+        {!homeStudio && <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>}
         <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !files.length)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>
-      {optionsOpened && <LocalClipOptions hosted={Boolean(hostedUpload)} key={creator || "none"} visible={optionsOpen} busy={sending} styles={limits.styles}
-        layouts={limits.layouts} captions={captions} setCaptions={setCaptionOverride} defaults={defaults} />}
+      {optionsOpened && <div className="studio-option-group"
+        onChange={(event) => { if ((event.target as HTMLInputElement).matches('[name="min_len"], [name="max_len"]')) setEditedOptions(true); }}
+        onClick={(event) => {
+          const button = (event.target as Element).closest("button");
+          if (button?.parentElement?.querySelector('[name="min_len"], [name="max_len"]')) setEditedOptions(true);
+        }}>
+        <LocalClipOptions hosted={Boolean(hostedUpload)} key={creator || "none"}
+          visible={optionsOpen} busy={sending} styles={limits.styles} layouts={limits.layouts}
+          captions={captions} setCaptions={setCaptionOverride}
+          defaults={defaults} recipe={recipe && appliedRecipe ? { ...recipe, revision: appliedRecipe.revision } : undefined} />
+      </div>}
       {feedback && <p className="mt-2 text-sm" role={feedback.error ? "alert" : "status"}>{feedback.text}</p>}
     </form>
   );

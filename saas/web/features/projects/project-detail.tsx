@@ -31,7 +31,8 @@ function useClipView() {
   return [view, setView] as const;
 }
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript }: {
+  transcript?: ReactNode;
   trackChoices?: TrackChoices;
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
@@ -153,6 +154,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
 
   const marked = (key: string) => !hiddenKeys.has(key) && (!hostedId || !hostedUndo.hidden.has(clipKey(hostedId, key)));
   const displayedClips = shownClips.filter((clip) => marked(clip.id));
+  const inspectorClips = hostedMedia && selected ? clips.filter((clip) => marked(clip.id)) : [];
   const clipList = useRef<HTMLUListElement>(null);
   const { score: choiceScore, len: choiceLength, caps: choiceCaptions } = clipFilters;
   const choiceFor = useCallback((clipId: string, revision: string, position: number | null,
@@ -420,11 +422,31 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
         </div>
       )}
       {selected && (
-        <dialog ref={dialog} className="clip-dialog" aria-labelledby={titleId}
+        <dialog ref={dialog} className={hostedMedia ? "clip-dialog studio-surface studio-inspector" : "clip-dialog"} aria-labelledby={titleId}
           onCancel={(event) => { event.preventDefault(); closeClip(); }}
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
+          {hostedMedia && <header className="studio-inspector-header">
+            <h2 id={titleId}>{selected.title}</h2>
+            <div className="studio-inspector-header-actions">
+              {playable(selected) && downloadClip(selected, true)}
+              <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
+                <X size={20} aria-hidden="true" />
+              </Button>
+            </div>
+          </header>}
           <div className="clip-editor">
-            <div className="clip-stage">
+            {hostedMedia && <nav className="studio-inspector-clips" aria-label="Clips in this video">
+              <h3>Clips <span>{inspectorClips.length}</span></h3>
+              <ol>{inspectorClips.map((clip) => (
+                <li key={clip.id}><button type="button" aria-current={clip.id === selected.id ? "true" : undefined} onClick={() => openClip(clip)}>
+                  <span className="studio-inspector-thumbnail">
+                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" loading="lazy" /> : <Film size={16} aria-hidden="true" />}
+                  </span>
+                  <span><strong>{clip.title}</strong><small>{clip.duration}</small></span>
+                </button></li>
+              ))}</ol>
+            </nav>}
+            <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
               {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
@@ -439,8 +461,15 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
               )}
             </div>
-            <div className="clip-editor-panel">
-              <div className="flex items-start justify-between gap-4">
+            <div className="clip-editor-panel" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip details" : undefined}>
+              {hostedMedia ? <>
+                {selected.score !== undefined && <div className="studio-inspector-score">
+                  <div><h3>AI score</h3><span>{selected.score}<small>/100</small></span></div>
+                  <meter aria-label="AI score" min={0} max={100} value={selected.score} />
+                  {selected.recommendationRank !== undefined && <p>Recommendation rank {selected.recommendationRank}</p>}
+                </div>}
+                {selected.local?.reason && <div className="studio-inspector-reason"><h3>Why this clip</h3><p>{selected.local.reason}</p></div>}
+              </> : <div className="flex items-start justify-between gap-4">
                 <div>
                   {selected.local?.judges ? <span className="clip-editor-score">Words {selected.local.judges.words}{selected.local.judges.reaction ? ` · Reaction ${selected.local.judges.reaction}` : ""}</span>
                     : selected.score !== undefined ? <span className="clip-editor-score">Score {selected.score}</span>
@@ -450,16 +479,17 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
                   <X size={18} aria-hidden="true" />
                 </Button>
-              </div>
+              </div>}
+              {hostedMedia && transcript}
               {(localId || hostedMedia) && selected.local ? (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} />
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
               ) : (
                 <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
               )}
               {!!selected.hashtags?.length && <p>{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
               <p className="sr-only" role="status">{message}</p>
               <div className="clip-editor-actions">
-                {playable(selected) && downloadClip(selected, true)}
+                {!hostedMedia && playable(selected) && downloadClip(selected, true)}
                 <Button variant="secondary" type="button" onClick={() => void copyPost(selected)}>
                   <Copy size={15} aria-hidden="true" /> Copy post text
                 </Button>
@@ -588,7 +618,7 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   } else if (job && job.status !== "done") {
     project = { ...summary, status: "processing", stage: job.stage, progress: Math.round(job.progress * 100), stopping: job.cancel_requested };
   }
-  return <section ref={region} tabIndex={-1} aria-label="Clip job">
+  return <section ref={region} tabIndex={-1} aria-label="Clip job" className="studio-surface studio-project">
     {removing ? <><CloudProjectBack onBack={onBack} /><p role="status">Video pending deletion.</p></> : error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
@@ -678,7 +708,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
             </div>
           </div>
           {transcript}
-          {project.status === "ready" && <ClipReview key={project.id} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} transcript={transcript} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>

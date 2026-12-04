@@ -103,6 +103,12 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - The slowest warm project response took 348.4 ms after deployment. The first signed-in request after deployment took 7,716.6 ms total and was excluded from the warm sample. The canary still scales to zero. The available live session was quota-exempt and the separate test window closed before a regular invited account could be verified.
 - The owner confirmed the effective Modal cap is still $1 per month. A single always-warm EU container has an estimated $8.71 per 30 days minimum compute cost before other workloads or credits. Keep the existing default export and upstream while the regular-account sample and ongoing funding are outstanding. [Modal resource requests](https://modal.com/docs/guide/resources) [EU region pricing](https://modal.com/docs/guide/region-selection#pricing)
 
+## Responsiveness Milestone 4 — Dark Espresso Studio
+
+- 2026-12-04 — Applied the approved dark espresso direction to hosted Home, All Videos, and the Clip Inspector. Home groups the MP4 drop zone, attached file, clip recipes, creator, options and Make clips. Recipes set the visible minimum and maximum durations without replacing other clip settings. All Videos gives the thumbnail, duration and actual job state priority. Its upload section opens when a file is dropped.
+- 2026-12-04 — The Clip Inspector offers a clip navigator, playback pane and details pane. It stacks at narrow widths, displays the stored AI score, recommendation rank and rationale when present, and fetches the source transcript only when requested. Existing edit, remake, save and download flows continue through their existing routes.
+- 2026-12-04 — Built the hosted and local static exports. Passed 42 hosted and 18 local desktop and mobile Playwright cases behind nginx. Captured six fixture screenshots for Home, All Videos and the inspector. Gzip-compressed initial scripts increased by about 1.1 KiB on both Home and All Videos against Milestone 3, counting each referenced script once per route. Bootstrap and navigation request-count checks passed. The redesign is in the candidate export. The default 8769 deployment is still covered by the existing rollout gates.
+
 ## Twitch recording preview verification
 
 - 2026-12-04 — Pasted Twitch links and picked archives use the existing composer card layout in Creator Clips. Paste starts the metadata lookup after a 300 ms pause. Selecting an archive reuses its authorized list metadata. Clearing or replacing a link cancels the previous lookup. Both API routes return a validated optional 320×180 thumbnail URL following Twitch Helix's video thumbnail format.
@@ -467,6 +473,8 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - 2026-12-01 — Passed the Phase 1.2b staging test. Ran `modal run -m saas.workers.modal_app::render_attempt --job-id 372902e2-f183-4395-bae8-6e2e984a2a00 --attempt-id b987dab3-676f-4b10-a857-56cf8a6be381` with worker build `a044b8a+artifact-1c02802679`. Supabase recorded the job and attempt as `done`, job stage `Ready`, and one `clip01` artifact after about 26 seconds of worker time. The R2 test matched the stored 4,719,200 bytes and ETag, returned HTTP 206 for preview and HTTP 200 for the download attachment, and verified the download SHA-256. FFmpeg decoded a 15.3-second 1080 × 1920 clip with audio. R2 rejected unsigned access with HTTP 400 `InvalidArgument` and an expired link with HTTP 403. The browser sign-in, upload, and playback flow remains a separate acceptance check. [Modal run and worker logs](https://modal.com/apps/sanokhan22/main/ap-TjqGK1V7GRA5tLGImD0uMP)
 
 ## Decision Log
+
+- 2026-12-04 — Implemented the approved Dark Espresso Studio with scoped Tailwind and CSS tokens. Retain the existing upload, library and editor behavior while making the three hosted creator screens easier to scan and use on a phone.
 
 - 2026-12-04 — Use one PostgreSQL statement for the dashboard bootstrap to remove sequential database round-trips and read the authorized dashboard from one consistent snapshot. The warm canary met the 300 ms p95 target on the tested account. Continue opt-in routing under the confirmed $1 workspace cap.
 

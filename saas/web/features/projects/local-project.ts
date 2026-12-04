@@ -31,6 +31,8 @@ export type LocalClip = {
 export type LocalJob = {
   id: string;
   status: string;
+  hostedStatus?: "queued" | "running" | "done" | "failed" | "cancelled";
+  cancelRequested?: boolean;
   creator?: string;
   stage?: string;
   title?: string;

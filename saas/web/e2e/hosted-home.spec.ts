@@ -138,7 +138,15 @@ for (const quotaExempt of [true, false]) {
     await page.route("**/v1/workspaces/personal", (route) => route.fulfill({
       json: { id: "pilot-space", ...(quotaExempt ? { job_quota_exempt: true } : {}) },
     }));
-    await page.route(`**${jobs}`, (route) => route.fulfill({ json: [running] }));
+    let jobOptions: unknown;
+    await page.route("**/v1/workspaces/pilot-space/uploads", (route) => route.fulfill({
+      json: { id: "recipe-source", status: "ready", source_seconds: 90 },
+    }));
+    await page.route(`**${jobs}`, (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: [running] });
+      jobOptions = route.request().postDataJSON().options;
+      return route.fulfill({ status: 202, json: running });
+    });
     await page.route(`**${jobs}/pilot-job`, (route) => route.fulfill({ json: running }));
     await page.goto("/");
     await expect(page.getByRole("link", { name: /Transcribing/ })).toBeVisible();
@@ -146,7 +154,11 @@ for (const quotaExempt of [true, false]) {
       await page.getByLabel("Video files").setInputFiles({
         name: "next.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(8),
       }, { timeout: 5000 });
-      await expect(page.getByRole("button", { name: "Make clips" })).toBeEnabled();
+      await page.getByRole("button", { name: "Options" }).click();
+      await page.getByRole("button", { name: "More: How many" }).click();
+      await page.getByRole("button", { name: "Quick cuts" }).click();
+      await page.getByRole("button", { name: "Make clips" }).click();
+      await expect.poll(() => jobOptions).toMatchObject({ min_len: 10, max_len: 30, max_clips: 7 });
     } else {
       await expect(page.getByLabel("Video files")).toBeDisabled();
       await expect(page.getByRole("button", { name: "Make clips" })).toBeDisabled();

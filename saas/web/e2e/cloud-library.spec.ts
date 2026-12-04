@@ -3,11 +3,14 @@ import { expect, test } from "@playwright/test";
 
 const project = "https://xoclip-library-fixture.supabase.co";
 const clipPath = "/sample/xoclip-demo-clean.mp4";
-const job = { id: "owner-job", filename: "Owner video.mp4", status: "done", stage: "Ready", progress: 1 };
+const job = {
+  id: "owner-job", filename: "Owner video.mp4", status: "done", stage: "Ready", progress: 1,
+  thumbnail_url: "/sample/xoclip-demo-clean.jpg", clip_count: 1, source_seconds: 96,
+};
 
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the shared cloud library.");
 
-test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }) => {
+test("signs in from All videos, keeps an empty account separate, and plays and downloads its owner's clip", async ({ page }, testInfo) => {
   test.setTimeout(95_000);
   let account = "owner";
   let requested = false;
@@ -202,6 +205,18 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await expect(page).toHaveURL(/\/videos\/$/);
   await expect(page.getByText("Signed in as owner@example.test", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Owner video/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Owner video/ })).toHaveCSS("color", "rgb(249, 235, 222)");
+  await expect(page.getByRole("button", { name: /Owner video/ }).getByText("Ready", { exact: true })).toBeVisible();
+  if (process.env.XOCLIP_STUDIO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath("all-videos.png") });
+  await page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(8)], "dropped.mp4", { type: "video/mp4" }));
+    document.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  });
+  const removeDrop = page.getByRole("button", { name: "Remove dropped.mp4" });
+  await expect(removeDrop).toBeVisible();
+  await removeDrop.click();
+  await page.getByText("Make clips from a video", { exact: true }).click();
   const favouriteStart = Date.now();
   await page.getByRole("button", { name: "Add to favourites", exact: true }).click({ timeout: 5000 });
   const addFavourite = page.getByRole("button", { name: "Add to favourites", exact: true });
@@ -216,6 +231,14 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     if (await showMenu.isVisible()) await showMenu.click({ timeout: 5000 });
     await navigation.getByRole("link", { name: "Home", exact: true }).click({ timeout: 5000 });
     await expect(page).toHaveURL(url => url.pathname === "/");
+    await page.getByRole("button", { name: "Quick cuts" }).click();
+    await page.getByRole("button", { name: "Options" }).click();
+    await expect(page.getByRole("spinbutton", { name: "Longest" })).toHaveValue("30");
+    await expect(page.getByRole("button", { name: "Quick cuts" })).toHaveAttribute("aria-pressed", "true");
+    if (process.env.XOCLIP_STUDIO_SCREENSHOTS) {
+      await page.getByRole("button", { name: "Options" }).click();
+      await page.screenshot({ path: testInfo.outputPath("home.png") });
+    }
     if (await showMenu.isVisible()) await showMenu.click({ timeout: 5000 });
     await navigation.getByRole("link", { name: "All videos", exact: true }).click({ timeout: 5000 });
     await expect(removeFavourite).toHaveAttribute("aria-pressed", "true");
@@ -251,6 +274,15 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("A complete thought")).toBeVisible();
+  await expect(dialog.getByRole("navigation", { name: "Clips in this video" })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "Clip preview" })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "Clip details" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "View transcript" })).toBeVisible();
+  if (process.env.XOCLIP_STUDIO_SCREENSHOTS) {
+    await expect(dialog.getByRole("region", { name: "Clip preview" }).locator("video")).toHaveAttribute("src", clipPath);
+    await page.screenshot({ path: testInfo.outputPath("clip-inspector.png") });
+  }
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeEnabled({ timeout: 5000 });
   await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
   const clipHeart = (name: string) => dialog.getByRole("button", { name, exact: true });

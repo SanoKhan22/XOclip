@@ -102,6 +102,13 @@ test("tracks visible position and explicit downloads without delaying media", as
   await expect.poll(() => events).toContainEqual(expect.objectContaining({
     clip_id: "top", position: 1, surface: "dialog", kind: "download_requested",
   }));
+  await dialog.getByRole("navigation", { name: "Clips in this video" }).getByRole("button", { name: /Apple/ }).click();
+  await expect(page).toHaveURL(/clip=second/);
+  await expect(page.getByRole("dialog", { name: "Apple" })).toBeVisible();
+  expect(transcriptReads).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(top).toBeFocused();
   await page.goto("/videos/");
   await page.getByRole("button", { name: /Transcript source/ }).click();
   await expect(page.getByText("No finished clips in this video.")).toBeVisible();

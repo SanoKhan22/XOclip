@@ -54,9 +54,9 @@ function Stepper({ name, label, initial, min, max, step, unit }: {
 
 // The composer opens on the creator's saved clip settings when it is filed under one, and on the built-in
 // defaults otherwise. Changing anything here only affects this batch: the creator's saved settings stay as they are.
-export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults, hosted }: {
+export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults, hosted, recipe }: {
   visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
-  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions; hosted?: boolean;
+  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions; hosted?: boolean; recipe?: { min_len: number; max_len: number; revision: number };
 }) {
   const [style, setStyle] = useState(defaults?.style ?? "bounce");
   const [layout, setLayout] = useState(defaults?.layout ?? "blur");
@@ -69,8 +69,8 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
         <h3>Clips</h3>
         <div className="composer-option-fields">
           <Stepper name="max_clips" label="How many" initial={defaults?.max_clips ?? 6} min={1} max={20} step={1} />
-          <Stepper name="min_len" label="Shortest" initial={defaults?.min_len ?? 15} min={5} max={120} step={5} unit="s" />
-          <Stepper name="max_len" label="Longest" initial={defaults?.max_len ?? 60} min={10} max={180} step={5} unit="s" />
+          <Stepper key={`min-${recipe?.revision}`} name="min_len" label="Shortest" initial={recipe?.min_len ?? defaults?.min_len ?? 15} min={5} max={120} step={5} unit="s" />
+          <Stepper key={`max-${recipe?.revision}`} name="max_len" label="Longest" initial={recipe?.max_len ?? defaults?.max_len ?? 60} min={10} max={180} step={5} unit="s" />
         </div>
       </div>
       <div>

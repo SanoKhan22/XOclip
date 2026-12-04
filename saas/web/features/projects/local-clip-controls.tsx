@@ -20,7 +20,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake }: { hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake, hideReason = false }: { hideReason?: boolean; hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const remake = useHostedRemake(hostedRemake, jobId, clip.id);
   const balance = useProcessingUsage(hostedRemake?.token ?? "", hostedRemake?.endpoint);
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
@@ -187,7 +187,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   }
   return (
     <div className="local-clip-controls">
-      {clip.reason && <p className="clip-reason">{clip.reason}</p>}
+      {!hideReason && clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
         <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options}
           onSaveDetails={hostedRemake ? saveDetails : undefined} remaining={balance.usage?.remaining_seconds}

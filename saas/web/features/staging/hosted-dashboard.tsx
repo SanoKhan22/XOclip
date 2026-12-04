@@ -32,9 +32,10 @@ export function HostedSignIn({ account }: { account: HostedSession }) {
   );
 }
 
-export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
+export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDrop }: {
   data: ReturnType<typeof useHostedDashboard>;
   scope: ComposerScope;
+  onFileDrop?: () => void;
   lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
 }) {
@@ -48,7 +49,7 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator }: {
   const usage = data.balance.usage;
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
-    <LinkComposer scope={scope} lockedCreator={lockedCreator}
+    <LinkComposer scope={scope} lockedCreator={lockedCreator} onFileDrop={onFileDrop}
       hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
         endpoint={data.endpoint} token={data.token} creatorId={lockedCreator} /> : undefined}
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
