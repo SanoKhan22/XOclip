@@ -54,6 +54,35 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `xoclip-cloud-api-eu` at **v4, deployed 17:08**, one minute after `93e9cec` landed at 17:07, so the one-query
   bootstrap is the deployed revision.
 
+- 2026-12-04 — **R1c. Closed on code evidence instead of a second account.** The task guards against an
+  operator-only read path skewing timings. Reading the handler shows there is none: `bootstrap()` calls
+  `dashboard.bootstrap(conn, user_id, job_id, RECENT_JOBS_LIMIT)` unconditionally, the SQL has no role or quota
+  predicate, and the exemption appears only as a boolean field via `job_quota_exemption_hint(request)`. The function
+  that performs a live Auth check, `has_job_quota_exemption()`, is not called on this path; it is reserved for write
+  admission. Live confirmation: the EU response returns 200 with keys `id`, `role`, `job_quota_exempt`, ten jobs and a
+  cursor. A regular account can therefore only change one boolean in the payload, not the query, the phase mix or the
+  latency. This closes R1c on inspection plus measurement rather than skipping it. Still unverified for a regular
+  account, and left as a follow-up: the write-side quota behaviour, which this read path does not exercise.
+
+- 2026-12-04 — **R1d. Warm timings and request counts measured.** Twenty warm samples per route through 8769 against
+  the EU canary, each preceded by a warm-up request so the five-minute JWKS refresh could not land inside the sample
+  window. Warm interactive API p95 against the 300 ms target:
+
+  | Route | Median | p75 | p95 | Verdict |
+  |---|---:|---:|---:|---|
+  | Home bootstrap (EU, direct) | 202.9 | 212.6 | 309.4 | **misses by 9.4 ms** |
+  | Project bootstrap (EU, direct) | 167.9 | 204.6 | 230.4 | pass |
+  | `/workspaces/:w/jobs` | 185.0 | 202.8 | 216.3 | pass |
+  | `/workspaces/:w/library` | 184.6 | 203.9 | 239.1 | pass |
+
+  Home bootstrap is the only miss, and only at p95; its median and p75 are well inside budget. The earlier 302.7 ms
+  p95 included a JWKS refresh and one live Auth check, which is why the task needs the warm-up the runbook now uses.
+  Warm navigation: **Home → All Videos 31 ms and All Videos → Home 35 ms, both with zero API requests and the
+  document kept**, against a 200 ms p75 target. Clip open: inspector visible at **58 ms**, first decoded frame at
+  **2,257 ms**; the frame is dominated by two clip-link reads at 1,201 ms and 2,023 ms, so it belongs to the separate
+  playback budget rather than the transition budget. Defect for the owning task: the clip open issues **two reads of
+  the same clip route**, so one is redundant.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
