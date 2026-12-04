@@ -13,7 +13,7 @@ Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move ve
 
 - [ ] **01 — Hosted verification blocked on the current Modal usage limit.** Disposable PostgreSQL recovery and admission passed. Modal CLI reports $0.52 metered and $0.00 billed, and its summary omits the enforced limit. The last dashboard evidence was $1. Resume by checking the live Usage & Billing limit and budgeting a bounded smoke. Scheduled execution, signed-in Stop and rollback remain open. See [A1](EXECUTION.md#a1-rollout-and-rollback).
 - [ ] **02 — Creator Activity.** Implemented and verified with disposable PostgreSQL and desktop and mobile fixtures. The frontend is running on 8769. The owner confirmed the populated Activity tab and opening its project. Hosted retry counts and live isolation with a second account remain open. See [the activity checklist](EXECUTION.md#creator-activity-from-recorded-jobs).
-- [ ] **03 — Twitch VOD.** The matched API and dashboard are deployed. Verify the signed-in card on 8769 before starting authorized link-to-clip intake.
+- [ ] **03 — Twitch VOD.** The owner confirmed the live pasted-link preview on 8769. Next verify authorized, bounded media intake. The signed-in picker and pagination review remains open.
 - [ ] **04 — Live.** Verify one provider, persisted sessions, manual clips, stop and quota before automation.
 
 Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring plan](AI-VIRALITY-SCORING.md#real-video-release-gate) and checkpoint 05. Remaining pilot, cutover, launch and expansion checks continue through 17.
@@ -24,6 +24,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 - 2026-12-04 — `python tests/test_hosted_identity.py` passed against disposable PostgreSQL 17 with CI grants. Typecheck and the static build passed. All 26 hosted dashboard Playwright checks passed against the export on desktop and mobile, including automatic lookup, image loading, channel mismatch, paging, clearing and zero job submissions. No live API deployment, media download or Modal render ran. Verify the matched API and dashboard on 8769 before VOD intake.
 
 - 2026-12-04 — The user reported no preview for Twitch VOD `2946927059`. The 8769 server was serving the older frontend. Direct Twitch Helix metadata confirmed an `alois_nl` archive of 17h 17m 22s. The resolved cover returned HTTP 200 as a JPEG. Rolled out `8a240f6` as Modal API v26, maintained recorded AI and kept scheduled recovery disabled, then verified the matching Creator Clips bundle on 8769. The API health check and thumbnail schema passed. The same-origin unsigned preview returned 401 and the off-origin check returned 403. Signed-in card review remains open. No media processing ran.
+
+- 2026-12-04 — The owner confirmed the preview now works on 8769 for Twitch VOD `2946927059` after the API and dashboard rollout. This verifies the pasted-link path. Signed-in picker pagination and clipping remain open.
 
 ## Creator Activity verification
 
