@@ -92,7 +92,11 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
 
   async function saveFavourite(path: string, item: string, add: boolean) {
     if (!confirmed) throw new Error("Wait for the library to finish loading.");
-    return mutateAsync({ path, method: add ? "PUT" : "DELETE", favourite: { item, add } });
+    const written = await mutateAsync({ path, method: add ? "PUT" : "DELETE", favourite: { item, add } });
+    // The saved set changed, so the derived job reads are stale. Dropping them makes a return to Favourites fetch the
+    // new item rather than serve a cached list that predates the write.
+    void client.invalidateQueries({ queryKey: ["hosted-saved-jobs", endpoint] });
+    return written;
   }
 
   function removeDeleted(item: string) {
@@ -104,7 +108,10 @@ export function useHostedMarks(endpoint: string, token: string, user?: string) {
     void client.invalidateQueries({ queryKey: key, exact: true });
   }
 
-  return { library, saving, save, saveFavourite, runDelete, error: enabled ? query.error?.message : undefined, retry: () => { void query.refetch(); } };
+  return { library, saving, save, saveFavourite, runDelete, error: enabled ? query.error?.message : undefined,
+    retry: () => { void query.refetch(); },
+    // Exposed so a caller that changes the saved set can drop the derived reads for this endpoint.
+    invalidateSaved: () => { void client.invalidateQueries({ queryKey: ["hosted-saved-jobs", endpoint] }); } };
 }
 
 export type HostedMarks = ReturnType<typeof useHostedMarks>;
@@ -117,22 +124,33 @@ export function saveHostedItem(marks: HostedMarks, key: string, add: boolean, co
 }
 
 export function useSavedHostedJobs(endpoint: string, token: string, keys: string[]) {
+  // Sorted, de-duplicated key list. This doubles as the cache identity, so two renders that describe the same saved
+  // set share one entry instead of issuing the same reads again.
   const keyList = [...new Set(keys)].sort().join(",");
-  const [result, setResult] = useState<{ endpoint: string; token: string; keyList: string; jobs: LocalJob[]; error: boolean }>();
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!endpoint || !token || !keyList) return;
-    const controller = new AbortController();
-    const init = { signal: controller.signal };
-    const ids = [...new Set(keyList.split(",").map(key => key.slice(2).split(".")[0]))];
-    async function resolve() {
+  const ids = [...new Set(keyList.split(",").filter(Boolean).map(key => key.slice(2).split(".")[0]))];
+  const client = useQueryClient();
+
+  const query = useQuery({
+    // Scoped by endpoint and the exact key list: a different account or a changed saved set is a different question.
+    queryKey: ["hosted-saved-jobs", endpoint, keyList] as const,
+    enabled: Boolean(endpoint && token && keyList),
+    // Saved items do not change on their own; a write invalidates this key explicitly below. Without a stale time the
+    // effect would refetch while the component is still settling, which is how the same job was read twice.
+    staleTime: 30_000,
+    gcTime: 300_000,
+    queryFn: async ({ signal }) => {
       const jobs: LocalJob[] = [];
       let error = false;
-      for (let offset = 0; offset < ids.length && !controller.signal.aborted; offset += 6) {
+      for (let offset = 0; offset < ids.length && !signal.aborted; offset += 6) {
         const batch = await Promise.allSettled(ids.slice(offset, offset + 6).map(async (id) => {
-          const path = `${endpoint}/jobs/${encodeURIComponent(id)}`;
-          const job = await request<Job>(path, token, init);
-          const clips = job.status === "done" ? await request<Clip[]>(path + "/clips", token, init) : [];
+          // One request, not two. `/jobs/{id}/detail` already returns the job together with its clip cards, so the
+          // saved view used to spend two round trips per item where one carries the same payload - and a round trip is
+          // where nearly all of the time goes. The detail shape is a superset: same `filename` on the job and the same
+          // clip fields the `/clips` call returned.
+          const path = `${endpoint}/jobs/${encodeURIComponent(id)}/detail`;
+          const detail = await request<{ job: Job; clips: Clip[] }>(path, token, { signal });
+          const job = detail.job;
+          const clips = detail.clips ?? [];
           return {
             ...dashboardJob(job, job.filename ?? undefined),
             clipCount: clips.length, coverUrl: clips.find(clip => clip.thumbnail_url)?.thumbnail_url ?? undefined,
@@ -144,16 +162,21 @@ export function useSavedHostedJobs(endpoint: string, token: string, keys: string
         }));
         for (const entry of batch) {
           if (entry.status === "fulfilled") jobs.push(entry.value);
+          // A saved item that no longer exists is not an error; the library refresh will drop it.
           else if (!(entry.reason instanceof StagingError && entry.reason.status === 404)) error = true;
         }
       }
-      if (!controller.signal.aborted) setResult({ endpoint, token, keyList, jobs, error });
-    }
-    void resolve();
-    return () => controller.abort();
-  }, [endpoint, token, keyList, attempt]);
+      return { jobs, error };
+    },
+  });
 
-  const current = result?.endpoint === endpoint && result.token === token && result.keyList === keyList ? result : undefined;
-  return { jobs: current?.jobs ?? [], loading: Boolean(endpoint && token && keyList && !current),
-    error: current?.error, retry: () => setAttempt(value => value + 1) };
+  return {
+    jobs: query.data?.jobs ?? [],
+    // Loading only while there is genuinely nothing to show. Kept rows stay visible during a background refetch, so a
+    // revalidation never blanks a list the person is already using.
+    loading: Boolean(endpoint && token && keyList) && query.isPending,
+    error: query.data?.error ?? (query.isError ? true : undefined),
+    retry: () => { void query.refetch(); },
+  };
 }
+

@@ -761,6 +761,34 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `foreign.status_code == missing.status_code == 404 and foreign.json() == missing.json()` among 80 assertions. The live
   probe confirms the deployed path matches; no new test was added and none was needed.
 
+- 2026-12-05 — **Saved-library reads halved by using the endpoint that already returns both halves, and a wrong claim
+  corrected.** The saved view issued **two round trips per item** — `GET /jobs/{id}` then `GET /jobs/{id}/clips` — where
+  `GET /jobs/{id}/detail` already returns `{job, clips}` with the same fields. Measured on a two-item Favourites view:
+  **4 API calls → 2**, with both cards still rendering their filename, status and date.
+
+  | Check | Before | After |
+  | --- | ---: | ---: |
+  | Calls entering Favourites, 2 saved items | 4 | **2** |
+  | Warm revisit (Favourites → Videos → Favourites) | 0 | **0** |
+  | Cards rendered with real content | 2 | **2** |
+  | Hosted fixture suite | — | **48/48** |
+
+  **A claim of mine was wrong and is retracted.** I had reported "2 serial requests per item, each job read twice" as a
+  duplication defect. Measuring by full URL rather than by a UUID-collapsed path showed **zero duplicate URLs** before
+  and after: the 4 calls were 2 items × 2 endpoints, which is correct fan-out for the old shape. The real inefficiency
+  was the endpoint choice, not duplication. My first tally replaced UUIDs with `<id>` so two different jobs collapsed
+  into one key and looked like a repeat — the same collapsing mistake that made an earlier route-baseline figure look
+  wrong.
+
+  Also replaced the manual `useEffect` fetch with `useQuery` keyed on `(endpoint, sorted key list)`. That gives in-flight
+  de-duplication and a 30 s stale time for free, keeps known rows visible during revalidation instead of blanking the
+  list, and invalidates on `saveFavourite` so a new save appears rather than serving a list that predates it.
+
+  **Process note.** Running the hosted fixtures against the production build produced **44 failures** that looked like a
+  regression. They were the build-mode mistake the wrapper exists to prevent: fixtures must run against
+  `npm run build:fixtures`, since the production bundle inlines the Supabase values and never calls `/staging/config`.
+  On the correct build the same suite is **48/48**.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
