@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "sh scripts/build-export.sh production",
-    "preview": "serve out",
+    "preview": "node scripts/preview-server.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "export:snapshot": "sh scripts/snapshot-export.sh",

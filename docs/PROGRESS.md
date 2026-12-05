@@ -882,6 +882,30 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   resolves `render_attempt`, `render_remake` and `check_recorded_ai` from it by name. F7 is updated to say `max_fails=0`
   is intended under this decision rather than an oversight.
 
+- 2026-12-05 — **R4e-1 fixed: the preview server lied about a response header, and underneath it was a real layout bug.**
+
+  My earlier description of this task was **wrong**. I had called it a Studio spec expecting `/projects/` data the export
+  does not carry. Not true: `/projects/` is in the export, the sample media is in the export, and 6 of 8 cases already
+  passed. An export guard would have skipped working tests and hidden a real difference.
+
+  **The actual cause was the harness.** `npm run preview` used `serve`, which sends
+  `Content-Disposition: inline; filename="<basename>"`. That header overrides an anchor's `download` attribute, so the
+  saved file took the URL's name instead of the intended one. nginx sends no such header, which is why the suite passed on
+  8769 and failed under preview.
+
+  **Fixed** with `scripts/preview-server.mjs` — a small static server matching nginx: no `Content-Disposition`,
+  `trailingSlash` directory routing, real content types, range requests. `creator-preview` went **6/8 → 8/8**.
+
+  **That surfaced a genuine layout bug.** With the download cases passing, the empty-account case failed an
+  overflow assertion: **scrollWidth 394px against a 390px viewport**. The topbar's "Upload video" action ended at
+  `right: 394` while the topbar ended at 390 — the label held its full width and the action could not shrink. Fixed by
+  letting the label truncate and holding the action's width. Re-measured **390 / 390** before and after file selection.
+
+  `creator-preview` + `hosted-bootstrap` + `hosted-held-responses`: **18/18 passed**.
+
+  Worth noting: this is the third time a "product regression" turned out to be a harness difference — but here the
+  harness was right to complain, because a real 4px overflow was hiding behind the false failure.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

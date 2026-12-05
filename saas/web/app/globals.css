@@ -102,7 +102,9 @@ a, button { cursor: pointer; }
 .rail-link:hover { background: #4a352a; }
 .rail-note { margin: auto 8px 0; color: #cabbaf; font-size: 13px; }
 .topbar { min-height: 72px; border-bottom: 1px solid var(--line); background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px clamp(20px, 4vw, 56px); }
-.topbar-label { font-size: 14px; font-weight: 600; color: var(--secondary); }
+.topbar-label { font-size: 14px; font-weight: 600; color: var(--secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The row must never exceed its container. The label yields space first; actions keep their intrinsic width. */
+.topbar > a { flex: 0 0 auto; }
 .content { max-width: 1280px; margin-inline: auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 56px) 48px; }
 .page-heading { margin-bottom: 28px; }
 .page-heading h1 { font-size: clamp(30px, 4.2vw, 45px); letter-spacing: -.045em; font-weight: 730; line-height: 1.08; overflow-wrap: anywhere; }

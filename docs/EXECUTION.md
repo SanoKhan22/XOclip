@@ -533,12 +533,38 @@ Run R4a against the default and candidate before calling R2 complete. Fix reprod
   a foreground one. Pass condition: first-click latency stays near the current 11–13 ms, capped requests per page,
   and a stated waste rate for prefetches nobody opens. Do not apply a blanket mobile rule without a touch measurement.
 
-- [ ] **R4e-1. Guard Studio preview specs out of exported-build runs.** `e2e/creator-preview.spec.ts` loads `/projects/`
-  and expects Studio preview data that the static export does not carry, so it fails 2 cases against the exported build.
-  It was confirmed to fail identically on the committed state, so it is a pre-existing harness gap rather than a
-  regression. Give it the same export guard the hosted suites use (`test.skip(process.env.XOCLIP_TEST_EXPORT === "1")`)
-  or point it at a dev server, then confirm the exported-build run is clean apart from genuinely unguarded Studio cases.
-  Keep it running in the dev-server mode, where `/projects/` data exists.
+- [x] **R4e-1. Two `creator-preview` cases failed only under the preview server, and the cause was a response header.**
+  Investigated and fixed 2026-12-05. **The original description of this task was wrong**, so it is corrected rather than
+  worked around.
+
+  I had recorded this as a Studio spec expecting `/projects/` data the static export does not carry. None of that was
+  true: `/projects/` **is** in the export, the sample media **is** in the export, and **6 of 8 cases already passed**.
+  Adding an export guard would have skipped working tests and hidden a real difference.
+
+  **The failure:** `clip selection controls the playable preview and download` expected the download to be named
+  `xoclip-the-mistake-i-kept-making.mp4` and received `xoclip-demo-bounce.mp4`.
+
+  **The cause was the preview server, not the application.** `npm run preview` used `serve`, which sends
+  `Content-Disposition: inline; filename="<basename>"`. That header **overrides** an anchor's `download` attribute, so
+  the saved filename followed the URL rather than the intended name. nginx on 8769 sends no such header, which is why
+  the same suite passed there.
+
+  **Fixed** by replacing `serve` with `scripts/preview-server.mjs`, a small static server that matches nginx: no
+  `Content-Disposition`, `trailingSlash` directory routing, real content types, and range requests so video seeking
+  behaves the same. `npm run preview` now uses it. Result: **creator-preview 8/8**, up from 6/8.
+
+  **That exposed a genuine layout bug, now fixed too.** With the download cases passing, the empty-account case failed
+  on a horizontal-overflow assertion: `documentElement.scrollWidth` was **394px against a 390px viewport**. Measured
+  directly, the overflow came from the topbar's "Upload video" action at `right: 394` while the topbar itself ended at
+  390 — the label kept its full width and the action could not shrink, so the row ran 4px past the edge. Fixed by letting
+  the label truncate (`min-width: 0` plus ellipsis) and holding the action's intrinsic width (`.topbar > a { flex: 0 0
+  auto; }`). Re-measured: **390 / 390** at the empty state and after a file is selected.
+
+  **Suite:** `creator-preview` + `hosted-bootstrap` + `hosted-held-responses` → **18/18 passed**.
+
+  **General point worth keeping.** A harness that disagrees with production about response headers produces failures
+  that point at the wrong thing. This is the third time in this project a product "regression" turned out to be a harness
+  difference — and here the harness was right to complain, because it surfaced a real 4px layout bug underneath.
 
 - [ ] **R4d. Make first use and long-absence returns predictable.** Keep the composer, navigation and new-account controls usable while auth and the first bounded snapshot resolve. Use an authoritative empty state after the response. Existing accounts must issue zero provisioning writes. A new account without a workspace may call the existing idempotent POST once and then retry bootstrap. Confirm with a fresh-account fixture and a genuinely empty authenticated session when available. Run another test with a fresh document and restored auth to model a return after days. Measure session/config, bootstrap and first dashboard content separately. If session/config or the provisioning flow still dominates on the matched release, fix that measured dependency before broadening the bootstrap response.
 - [ ] **R4e. Review and verify under navigation and load.** Partly done: the fixture harness is fixed, held-response
