@@ -639,11 +639,37 @@ OpusClip.
   open shows it does. Fix the routing and Creator reloads under R4 and finish the matched rollout under R2 first, then
   re-measure cold and returning-user loads. Evaluate server rendering **only if** those measurements still miss the
   R4e targets; if they pass, record the decision to keep the export and close this task.
-- [ ] **R5d. Verify API-to-database latency.** The 0.126 ms figure proves one jobs query was cheap on this dataset; it
-  is not a measurement of the API-to-database path. Verify the pooler host region, the connection checkout time from
-  `Server-Timing db_pool`, and a warm SQL round-trip (`sql;dur`) separately, each labelled with the region it ran
-  against. Confirm `XOCLIP_HOSTED_TRANSACTION_POOLER` matches the pooler actually used. Propose moving the database
-  only if those numbers show placement is the cost, rather than assuming it from the query plan.
+- [x] **R5d. Verify API-to-database latency.** Verified 2026-12-05 against the live EU default. Supabase project
+  region is **`eu-west-1`** and the EU API is pinned `region="eu-west-1"` (`modal_api_eu.py:21`), so compute and database
+  are co-located. Pooler is **port 6543 = transaction mode**.
+
+  Warm SQL and checkout, from the committed baseline (26 samples) and re-measured under load:
+
+  | Condition | `db_pool` p50 | `db_pool` p95 | `db_pool` max | `sql` p50 | `sql` p95 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | idle, baseline | 0 ms | 0 ms | 0 ms | 35 ms | — |
+  | 40 req/s, 64 in flight | 0 ms | **38 ms** | 78 ms | 21 ms | 41 ms |
+  | 60 req/s, 96 in flight | — | **52 ms** | 125 ms | — | 41 ms |
+  | 80 req/s, 96 in flight | — | **52 ms** | 149 ms | — | 42 ms |
+
+  Every run completed with a **0.0000 error rate**, and 80 req/s was the ceiling tested, not a limit found. `sql` p95
+  stays flat at 41–42 ms while `db_pool` p95 grows, which is the expected signature of a **2-slot pool per container**
+  queueing checkouts rather than the database slowing down.
+
+  **Placement is correct, and moving the database is not indicated.** The 0.126 ms figure this task was written to
+  challenge was a single query plan; the path itself is ~20 ms of SQL plus modest checkout queueing at load.
+
+  **`XOCLIP_HOSTED_TRANSACTION_POOLER`.** The repository default is `"0"`, and the deployed value cannot be read from
+  here — the connection string lives in a Modal secret. What can be observed: **zero** prepared-statement errors
+  (no `DuplicatePreparedStatement`, `prepared statement does not exist`) across roughly 6,000 requests at up to 80 req/s
+  against a transaction-mode pooler. If `prepare_threshold` were enabled against port 6543 that class of failure would
+  appear, so the deployed path behaves as if it is disabled. Recorded as observed behaviour, not as a read config value.
+
+  **US is not a latency comparison.** The US deployment is 1.7–1.8 s per request, emits no `Server-Timing` at all, and
+  returns 404 for bootstrap, so it is running an older build rather than showing a regional penalty. It also has no
+  region pin (`modal_api.py:30`) while the database is in `eu-west-1`. Kept as a cold manual fallback per the owner's
+  decision; see the rollback note in [HOSTED-STAGING](HOSTED-STAGING.md).
+
 - [ ] **R5e. Re-measure and record the before and after.** Label every figure with the run it came from, since the
   baselines differ in date and conditions: R1a cold Home last byte about 8,110 ms, `/staging/config` 3,449 ms,
   bootstrap 404 in 635 ms, and the separate R5a clean load at 5,933 ms. Compare **the same account and the same

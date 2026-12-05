@@ -852,6 +852,36 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
   The benchmark container was disposable and has been removed. No DDL touched the production database.
 
+- 2026-12-05 — **R5d closed: the database is correctly placed, and the US endpoint is not a latency comparison.**
+  Supabase is in **`eu-west-1`** and the EU API is pinned there (`modal_api_eu.py:21`). Pooler is **port 6543 =
+  transaction mode**.
+
+  | Condition | `db_pool` p95 | `db_pool` max | `sql` p95 | error rate |
+  | --- | ---: | ---: | ---: | ---: |
+  | idle baseline | 0 ms | 0 ms | 35 ms | — |
+  | 40 req/s | 38 ms | 78 ms | 41 ms | **0.0000** |
+  | 60 req/s | 52 ms | 125 ms | 41 ms | **0.0000** |
+  | 80 req/s | 52 ms | 149 ms | 42 ms | **0.0000** |
+
+  `sql` stays flat while `db_pool` grows, which is the signature of the **2-slot pool per container** queueing checkouts
+  rather than the database slowing. 80 req/s was the ceiling tested, not a limit reached. **Moving the database is not
+  indicated**; the 0.126 ms figure this task was written to challenge was one query plan, and the real path is ~20 ms of
+  SQL plus modest checkout queueing.
+
+  **`XOCLIP_HOSTED_TRANSACTION_POOLER` recorded as observed behaviour, not a read value.** The repository default is
+  `"0"` and the deployed flag lives in a Modal secret I cannot read. What is observable: **zero** prepared-statement
+  errors across roughly 6,000 requests at up to 80 req/s against a transaction-mode pooler — the class of failure that
+  appears if `prepare_threshold` were left enabled. Stated as behaviour, not as configuration.
+
+  **US is a stale build, not a regional penalty.** It returns 404 for bootstrap, emits no `Server-Timing`, has no region
+  pin, and reads the **same EU database** — so it is neither a latency comparison nor a database failover path.
+
+  **Owner direction recorded:** one warm API in `eu-west`; US kept as a cold manual fallback until rolling back **within
+  the EU** is rehearsed. [HOSTED-STAGING](HOSTED-STAGING.md#rollback-must-be-an-eu-revision-not-a-region-switch) now
+  carries that procedure and a warning: **do not stop `xoclip-cloud-api`** to retire the web route, because the EU API
+  resolves `render_attempt`, `render_remake` and `check_recorded_ai` from it by name. F7 is updated to say `max_fails=0`
+  is intended under this decision rather than an oversight.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

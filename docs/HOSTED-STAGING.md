@@ -54,6 +54,31 @@ Restart, do not reload. `nginx -s reload` leaves the container on the old config
 
 **Deferred decision: upstream connection reuse.** Measured at R5b, not changed. With `worker_processes auto` (12 workers) nginx opens a new upstream connection per request — `up_connect` 0.089–0.159 s on every sample — because its keepalive pool is per worker process. Pinning one worker gave `up_connect 0.000` and cut TTFB from 0.19–0.30 s to 0.081–0.127 s, and 30 parallel requests still succeeded, but it serialises across CPU cores and leaves no failover. That tradeoff is a deliberate open choice for a proxy serving many users, so the shipped configuration is unchanged. Revisit with the R5c rendering decision rather than as part of a release review.
 
+### Rollback must be an EU revision, not a region switch
+
+Owner decision, 2026-12-05: keep **one warm dashboard API in `eu-west`** and treat the US web endpoint as a cold manual
+fallback only, until rolling back within the EU has been rehearsed.
+
+The reason is that a region switch is not a rollback. The US endpoint is running an older build — it returns 404 for
+bootstrap and sends no `Server-Timing` — and it has no region pin while the database is in `eu-west-1`, so it is slower
+by construction (measured 1.7–1.8 s against 250 ms) rather than proving a recovery path. It also reads the **same EU
+database**, so it provides no independent database failover.
+
+```
+modal app rollback xoclip-cloud-api-eu        # or: deploy the previous revision deliberately
+cd saas/web && npm run export:snapshot -- restore <matching snapshot>
+docker restart xoclip-creator-local           # restart, never reload
+```
+
+Pair the API revision with the export snapshot recorded in the same reviewed rollout entry — a mismatched pair is a
+worse failure than either alone. Rehearse this **before** the US route is retired, and verify a real signed-in bootstrap
+plus one recorded job afterwards.
+
+**Do not stop the `xoclip-cloud-api` app to retire the web route.** The EU API resolves `render_attempt`,
+`render_remake` and `check_recorded_ai` from it by name (`modal_api_eu.py:33`); stopping the app risks clip generation,
+remakes and AI checks even though dashboard traffic routes to EU. Migrate or keep those functions deliberately, verify
+recorded jobs, remakes and AI diagnostics through EU, and only then remove the old web route.
+
 ## EU API canary
 
 The EU API deployment is `xoclip-cloud-api-eu`. It reuses the scoped API, database and R2 settings and references the existing `xoclip-cloud-api` worker functions by name. Both its web ingress and compute region are `eu-west`. Keep the old API deployed while verifying the canary. The 8769 proxy accepts `X-XOclip-API-Canary: eu` on GET and HEAD for comparison. Writes and requests without the header use the current dashboard upstream.

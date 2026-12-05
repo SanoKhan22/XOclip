@@ -173,7 +173,18 @@ on its own, since it needs real traffic to mean anything.
 
 ---
 
-## F7. `max_fails=0` becomes wrong with a second region — **open, blocked on multi-region**
+## F7. `max_fails=0` assumes one region — **confirmed as intended for now**
+
+The EU upstream has `max_fails=0`, which stops nginx removing a healthy single upstream after one transient connect
+failure. That is correct while there is **one** regional API and wrong the moment a peer exists: a dead backend would
+never be removed and would keep taking traffic.
+
+Owner decision, 2026-12-05: **one warm API in `eu-west`**, US kept only as a cold manual fallback. So the setting is
+intended, not accidental. Revisit when a second active region or a real failover peer is added, at which point it
+becomes `max_fails=2` or `3` with genuine failover and an isolated unreachable-peer test.
+
+Related: the US endpoint reads the same EU database, so it is not a database failover path either. See the rollback note
+in [HOSTED-STAGING](HOSTED-STAGING.md#rollback-must-be-an-eu-revision-not-a-region-switch).
 
 Set during R3d-1 to stop nginx removing a healthy single upstream after one transient connect failure. Correct while
 there is one regional API and **wrong the moment a peer exists**: a genuinely dead backend would never be removed and
