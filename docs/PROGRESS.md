@@ -989,6 +989,31 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 - 2026-12-04 — Ran three waves of five simultaneous recent-jobs reads with all 15 returning 200. The `db_pool` checkout was 0.01–17.47 ms and response completion was 87.7–216.6 ms. Warm detail and clip links completed in 85.2 and 81.2 ms. The serving container showed two established database sockets and its prepare-disable flag enabled. Two read-only `pg_stat_activity` snapshots for the deployed API role each showed three sessions, all idle when sampled. These snapshots count Postgres-side sessions. The canary DSN was not the shared Supavisor transaction endpoint. The enabled compatibility setting still sets `prepare_threshold=None`.
 - 2026-12-04 — Re-ran hosted performance, admission and worker integration tests against fresh disposable PostgreSQL 17 with the canary pool configuration. The dispatch callback read the committed job and attempt from a second connection. The worker tests passed the queued claim, running checkpoint and done publication path without a missing-job race. This run used the integration-test option and submitted no live MP4. The warm sample passed the requested budgets. Sustained service promotion and live Modal dispatch evidence remain open.
 
+- 2026-12-05 — **Disposable capacity environment built, and the backlog profile re-run end to end.** R3c's measurement
+  half is now done on the documented procedure: PostgreSQL 17, all 20 migrations, the restricted test role with the CI
+  grants, and a freshly recreated database per run since the harness refuses a populated one.
+
+  | Backlog | Conc | Admission p95 | Adm/s | Status p95 | Conns | Recovery | Unexpected |
+  | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 0 | 10 | **155.1 ms** | 80.1 | 71.0 ms | 10 | 25.2 ms | 0 |
+  | 10,000 | 10 | **167.1 ms** | 75.5 | 74.7 ms | 10 | 33.0 ms | 0 |
+  | 10,000 | 20 | **314.5 ms** | 78.8 | 145.5 ms | 20 | 26.3 ms | 0 |
+
+  **A 10,000-job backlog costs about 12 ms of admission p95.** Doubling concurrency roughly doubles latency while
+  throughput hardly moves (75.5 -> 78.8/s), so the limit sits in the caller, not the queue.
+
+  **Replay integrity verified in the database rather than from harness output alone:** 10,200 jobs, 10,201 attempts and
+  10,200 distinct idempotency keys - every key mapped to exactly one job, so 20 replays produced no duplicates. The single
+  two-attempt job is the deliberate lease-expiry replacement (failed -> running), which is the recovery path under test.
+
+  **R3c stays open for its other half:** "browsing and saves keep their R3b budgets" needs R3b, which is open. The
+  generator now issues the mixed traffic that run requires, so the remaining work is R3b itself.
+
+  **Two environment notes worth keeping.** `python3 -m venv` fails in this checkout (`No module named ensurepip`), so
+  dependencies went to `/tmp/xoclip-deps` and are used via `PYTHONPATH`. The disposable database container must be running
+  for any of it; both are recorded in CAPACITY.md so the next agent does not rediscover them.
+
+
 ## Responsiveness Milestone 2
 
 - 2026-12-04 — Added a private `GET /v1/me/bootstrap` that returns the workspace, first jobs page, cursor, video favourites and optional authorized project detail. Existing accounts use a read. A new account provisions once through the existing POST. The account-scoped TanStack Query cache is shared across routes and cleared when identity changes. The UI can read older deployments through the existing endpoints.

@@ -430,30 +430,31 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   than inheriting it.
 
 - [ ] **R3b. Find the dashboard saturation point.** Start with static assets and read-only API traffic, add representative synthetic Favourites writes and status polls, then run the mixed workload at increasing rates. Use a fixed request arrival rate so a slow server cannot hide overload by reducing the offered traffic. Start at 25%, 50%, then 100% of the 1,000-browser request rate. Hold each step for at least three minutes after warm-up and collect at least 20 samples for every reported route. Compare that steady result with a 10-second arrival burst. Attempt the 10,000-browser profile only after the smaller profile passes. Use HTTP load for volume and a few Playwright sessions for user-visible checks during the run. Record achieved throughput, per-route p95, timeouts, unexpected 5xx, retries, DB checkout and connection counts. Stop raising load when the budget ceiling is reached, latency misses the target, or unexpected errors persist. A profile passes only if the planned request rate is sustained, Playwright warm transitions stay under 200 ms p75, tested warm interactive routes stay under 300 ms p95, and expected writes are neither lost nor duplicated. Report the highest passing profile and the first bottleneck. A 10,000-job database fixture is evidence about backlog behavior, not a 10,000-browser test.
-- [ ] **R3c. Blocked: its pass condition depends on budgets that do not exist yet.**
-  Re-read 2026-12-05 before starting. The task says *"Pass if browsing and saves keep their R3b budgets"*, and **R3b is
-  open** — no per-route budgets have been recorded, so there is nothing to compare against. Starting the run would
-  produce numbers with no pass condition, which is the failure mode this whole capacity sequence exists to avoid.
+- [ ] **R3c. Backlog behaviour proven on a fresh environment; the dashboard half is blocked on R3b.**
+  Ran the documented procedure end to end on 2026-12-05: disposable PostgreSQL 17, all 20 migrations, the restricted
+  `xoclip_api_test` role with the CI grants, a **freshly recreated database per run** (the harness refuses a populated
+  one), and `psycopg 3.3.9` from a throwaway dependency directory.
 
-  **What is already done.** The existing harness evidence covers most of the measurement this task describes, and is
-  recorded in [CAPACITY](CAPACITY.md#baseline-on-disposable-postgresql-17): backlog 0 and 10,000 at concurrency 10 and
-  20, with admissions and status read separately, **no duplicate attempts on replay**, cross-workspace lookups rejected,
-  an expired worker claim replaced, and one reservation per replay. Those three rows already answer "does a backed-up
-  queue change admission behaviour" for the API alone: admission p95 was 422 ms at backlog 0, 383 ms at 10,000, and
-  769 ms with 20 concurrent callers.
+  | Backlog | Concurrency | Admission p95 | Admissions/s | Status p95 | Peak conns | Recovery | Unexpected statuses |
+  | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 0 | 10 | **155.1 ms** | 80.1 | 71.0 ms | 10 | 25.2 ms | 0 |
+  | 10,000 | 10 | **167.1 ms** | 75.5 | 74.7 ms | 10 | 33.0 ms | 0 |
+  | 10,000 | 20 | **314.5 ms** | 78.8 | 145.5 ms | 20 | 26.3 ms | 0 |
 
-  **What is genuinely missing, in dependency order:**
+  **A 10,000-job backlog costs about 12 ms of admission p95** at concurrency 10. Doubling concurrency roughly doubles
+  admission and status latency while throughput barely moves, so the limit is in the caller rather than the queue.
 
-  1. **A generator that can issue writes.** `scripts/load-generator.mjs` is GET-only, so Favourites writes and status
-     polls — the traffic this task needs alongside admissions — cannot be produced. This is the root blocker for R3b,
-     R3d-1, R3c and R4e together.
-  2. **R3b's budgets**, which follow from that mixed workload.
-  3. **A disposable environment** with the 20 migrations and the restricted test role, plus Python dependencies
-     (`psycopg` is not installed in this checkout, so the harness cannot run as-is).
+  **Replay integrity confirmed directly in the database, not just from harness output.** After the large run:
+  **10,200 jobs, 10,201 attempts, 10,200 distinct idempotency keys** — every key mapped to exactly one job, so the 20
+  replays created no duplicates. The one job with two attempts is the deliberate lease-expiry replacement
+  (`failed` → `running`), which is the recovery path under test, not a duplicate reservation.
 
-  **Not started deliberately.** Beginning the environment work now would produce a suite that cannot reach a verdict,
-  and the generator change benefits four tasks rather than one. The next concrete action is the generator: add a write
-  profile (Favourites add/remove) and a status-poll profile at the mix defined by R3a, keeping the fixed arrival rate.
+  **Still open, and why the box is unchecked:** the task also requires *"browsing and saves keep their R3b budgets"* with
+  real browser traffic alongside the synthetic load. R3b is open, so no budgets exist. That half is blocked on R3b, and
+  the load generator now has the mixed traffic to serve it.
+
+  **Environment note for the next run:** `python3 -m venv` fails here (`No module named ensurepip`), so dependencies were
+  installed with `pip install --target /tmp/xoclip-deps` and used via `PYTHONPATH`.
 - [ ] **R3d. Fix only the first measured limit, then rerun the identical profile.** If excess requests dominate, inspect `saas/web/features/staging/hosted-library.ts` and the existing query hooks for polling or redundant reads. If API queueing dominates, review the container and input limits in `saas/workers/modal_api_eu.py` against pool size and the observed database connection budget before changing them. If only clip queue age rises, use `scripts/simulate_recorded_capacity.py` with measured durations and cost to review the recorded worker cap separately. For any change, record the failing target, reproduce it with the existing harness or a focused regression, review the smallest fix, and attach before/after results. Leave capacity beyond the tested profile unverified.
 
 - [ ] **R3d-1. Run the capacity gate three times: prefetch on, off and capped.** Run with

@@ -21,6 +21,31 @@ Run `python -m scripts.check_hosted_capacity --backlog 10000 --submissions 200 -
 
 The harness exercises real FastAPI routes and PostgreSQL. Supabase Auth is mocked, upload rows are seeded as ready, and the dispatcher and storage are fixtures. The preexisting backlog is inserted directly in one synthetic workspace, outside admission, and its attempts are deferred while new requests are tested across separate personal workspaces. Status reads run in a burst after admission. The harness advances the simulated failed dispatch and expired lease in Postgres to make recovery eligible without sleeping for the production schedule. Recovery duration measures one local pass once eligible.
 
+### Backlog profile re-run with the documented environment, 2026-12-05
+
+Reproduced on a fresh disposable PostgreSQL 17 built from all 20 migrations with the restricted `xoclip_api_test` role,
+using the same grants as the hosted CI job. Each configuration started from a freshly recreated database, since the
+harness refuses a populated one.
+
+| Backlog | Concurrency | Admission p95 | Admissions/s | Status p95 | Peak conns | Recovery pass | Unexpected statuses |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 10 | **155.1 ms** | 80.1 | 71.0 ms | 10 | 25.2 ms | 0 |
+| 10,000 | 10 | **167.1 ms** | 75.5 | 74.7 ms | 10 | 33.0 ms | 0 |
+| 10,000 | 20 | **314.5 ms** | 78.8 | 145.5 ms | 20 | 26.3 ms | 0 |
+
+**A 10,000-job backlog costs about 12 ms of admission p95** at concurrency 10 (155.1 → 167.1 ms). Doubling concurrency to
+20 roughly doubles admission and status latency while throughput barely moves (75.5 → 78.8 admissions/s), which is the
+limit landing in the caller, not the queue.
+
+**Correctness held in every run.** After the 10,000-backlog run the database held **10,200 jobs, 10,201 attempts and
+10,200 distinct idempotency keys** — every key mapped to exactly one job, so 20 replays created no duplicates. The single
+job with two attempts is the deliberate lease-expiry replacement (`failed` then `running`), which is the recovery path
+being tested rather than a duplicate reservation. `expired_claim_replaced` was true in all three runs.
+
+**What this does not cover:** dashboard browsing or saves alongside the synthetic load. The harness drives the API
+directly, so R3c's requirement that *"browsing and saves keep their R3b budgets"* still needs R3b's budgets and the
+mixed-traffic profile the load generator now supports. Recorded as the remaining gap rather than claimed.
+
 ### Baseline on disposable PostgreSQL 17
 
 Each run submitted 200 distinct accounts' jobs, replayed 20 keys, attempted 20 fresh keys while those accounts already had a queued job, and read 600 job statuses. The database used the restricted hosted test role. Each phase was measured separately from the others. Admission timing includes the in-process FastAPI client and simulated dispatch callback.
