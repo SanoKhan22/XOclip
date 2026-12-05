@@ -43,6 +43,9 @@ const PROFILE = arg("profile", "mixed");
 const OUT = arg("out", "");
 
 const TOKEN = process.env.XOCLIP_LOAD_TOKEN ?? "";
+// Which status codes count as success. An anonymous probe EXPECTS 401, so treating 4xx as failure would report a
+// 100% error rate on a healthy system. Default: 2xx/3xx when authenticated, plus 401 when anonymous.
+const EXPECT = (arg("expect", TOKEN ? "2xx,3xx" : "401")).split(",").map((v) => v.trim());
 const WORKSPACE = process.env.XOCLIP_LOAD_WORKSPACE ?? "00000000-0000-4000-8000-000000000000";
 
 /**
@@ -72,15 +75,24 @@ const NARRATIVE_MIX = [
   ["settings", 0.03],
 ];
 
-/** How many speculative detail reads a navigation adds, by policy. */
+/**
+ * Speculative detail reads by policy.
+ *
+ * These must match `PrefetchCompleted` in saas/web/features/projects/local-videos.tsx, which warms up to THREE
+ * completed projects and awaits each before starting the next. So the shipped policy is "up to 3, one at a time",
+ * not "3 at once" — an earlier version of this generator fired all three together and overstated the concurrency
+ * pressure. `proposed-one` is a policy that does not exist in the code yet; it is here so a future change can be
+ * compared against what ships, and it is never reported as the current behaviour.
+ */
 const SPECULATIVE_BY_PROFILE = {
-  "prefetch-on": (kind) => (kind === "home" ? SPECULATIVE : kind === "videos" ? SPECULATIVE : 0),
-  "prefetch-off": () => 0,
-  // One in flight: the first speculative read completes per navigation and the rest are skipped.
-  "prefetch-capped": (kind) => (kind === "home" || kind === "videos" ? 1 : 0),
-  mixed: (kind) => (kind === "home" ? SPECULATIVE : kind === "videos" ? SPECULATIVE : 0),
+  "prefetch-on": { perPage: true, count: SPECULATIVE, sequential: true },
+  "prefetch-off": { perPage: true, count: 0, sequential: true },
+  "proposed-one": { perPage: true, count: 1, sequential: true },
+  mixed: { perPage: true, count: SPECULATIVE, sequential: true },
 };
-const speculativeFor = SPECULATIVE_BY_PROFILE[PROFILE] ?? SPECULATIVE_BY_PROFILE.mixed;
+const policyFor = SPECULATIVE_BY_PROFILE[PROFILE] ?? SPECULATIVE_BY_PROFILE.mixed;
+/** Pages that warm a project list at all. Home and All Videos do; the rest do not. */
+const speculativeFor = (kind) => ((kind === "home" || kind === "videos") ? policyFor.count : 0);
 
 /** Pick a navigation kind from the measured mix. */
 function pickKind() {
@@ -93,16 +105,23 @@ function pickKind() {
   return "home";
 }
 
-/** Build the ordered call list for one navigation. */
+/**
+ * Build one navigation as its two real parts.
+ *
+ * `base` is everything the page fetches on load and may run in parallel. `chain` is the speculative warm-up, which
+ * `PrefetchCompleted` issues one at a time: it awaits each request before starting the next. Modelling the chain as a
+ * single sequential group is what keeps the generator's concurrency honest.
+ */
 function navigation() {
   const kind = pickKind();
-  const calls = [...BASE_CALLS[kind]];
+  const base = [...BASE_CALLS[kind]];
   const spec = speculativeFor(kind);
   // Real completed job ids, so a speculative read exercises the same detail query and signing path a person hits.
   // Fabricated ids return 404 quickly and would make the speculative profiles look cheaper than they are.
-  const ids = (process.env.XOCLIP_LOAD_JOB_IDS ?? "").split(",").filter(Boolean);
-  for (let i = 0; i < spec && ids.length; i++) calls.push(W(`/jobs/${ids[i % ids.length]}/detail`));
-  return calls;
+  const ids = JOB_IDS;
+  const chain = [];
+  for (let i = 0; i < spec && ids.length; i++) chain.push(W(`/jobs/${ids[i % ids.length]}/detail`));
+  return { base, chain };
 }
 
 /** One HTTP request, timed. Resolves rather than rejecting: a failure is data, not an exception. */
@@ -138,17 +157,22 @@ let refused = 0;
 
 function pump() {
   while (inFlight < MAX_IN_FLIGHT && queue.length) {
-    const path = queue.shift();
+    const item = queue.shift();
     inFlight++;
-    once(path).then((r) => { results.push(r); inFlight--; pump(); });
+    const work = item.chain
+      ? runChain(item)
+      : once(item.path).then((r) => { results.push({ ...r, phase: item.phase }); });
+    work.then(() => { inFlight--; pump(); });
   }
 }
 
-/** Offer one navigation's calls at the current moment. */
-function offerNavigation() {
-  const calls = navigation();
-  offered += calls.length;
-  for (const path of calls) queue.push(path);
+/** Offer one navigation's work at the current moment, tagged with the phase it belongs to. */
+function offerNavigation(phase) {
+  const { base, chain } = navigation();
+  if (phase === "measure") offered += base.length + chain.length;
+  for (const path of base) queue.push({ path, phase });
+  // The whole speculative chain is one queue entry, so the pump issues its reads one after another.
+  if (chain.length) queue.push({ chain, phase });
   if (queue.length > MAX_IN_FLIGHT * 40) {
     // The offered rate is beyond what this generator can sustain. Drop rather than silently falling behind, and
     // record it: a dropped call is a real signal that the client is the bottleneck, not the server.
@@ -156,6 +180,16 @@ function offerNavigation() {
     refused += drop;
   }
   pump();
+}
+
+/** Issue a speculative chain sequentially, matching the browser's await loop. Resolves when the whole chain settles. */
+async function runChain(item) {
+  // Deliberately does NOT check `stopping`. A chain that has begun must finish, or the drain loses it and the
+  // reported rate is deflated by work that was offered and then quietly discarded.
+  for (const path of item.chain) {
+    const r = await once(path);
+    results.push({ ...r, phase: item.phase });
+  }
 }
 
 const totalSeconds = WARMUP + DURATION;
@@ -166,28 +200,43 @@ let lagMax = 0;
 
 // The arrival rate is expressed in *navigations* per second here, derived from the profile's calls-per-navigation, so
 // every profile offers the same total request rate. That is what makes the three runs comparable.
+const JOB_IDS = (process.env.XOCLIP_LOAD_JOB_IDS ?? "").split(",").filter(Boolean);
 const callsPerNav = NARRATIVE_MIX.reduce((sum, [kind, w]) => {
-  const spec = speculativeFor(kind);
+  // Speculative reads are only emitted when real job ids are supplied; otherwise the chain is empty.
+  const spec = JOB_IDS.length ? speculativeFor(kind) : 0;
   return sum + w * (BASE_CALLS[kind].length + spec);
 }, 0);
 const navRate = RATE / callsPerNav;
 navigationInterval = 1000 / navRate;
 
 let scheduled = 0;
+let stopping = false;
 const timer = setInterval(() => {
   const elapsed = performance.now() - start;
   const target = Math.floor(elapsed / navigationInterval) + 1;
   while (scheduled < target) {
     const dueAt = start + scheduled * navigationInterval;
     lagMax = Math.max(lagMax, performance.now() - dueAt);
+    const phase = elapsed < WARMUP * 1000 ? "warmup" : "measure";
     scheduled++;
-    offerNavigation();
+    offerNavigation(phase);
   }
-  if (elapsed > totalSeconds * 1000) {
+  if (!stopping && elapsed > totalSeconds * 1000) {
+    // Stop OFFERING new work, then let everything already in flight finish. Reporting a snapshot taken while requests
+    // are outstanding drops the slowest tail, which is precisely the part a capacity gate needs to see.
+    stopping = true;
     clearInterval(timer);
-    finish();
+    drainThenFinish();
   }
 }, 5);
+
+async function drainThenFinish() {
+  const deadline = performance.now() + 60_000;
+  while ((inFlight > 0 || queue.length > 0) && performance.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  finish();
+}
 
 function percentile(values, p) {
   if (!values.length) return null;
@@ -197,34 +246,53 @@ function percentile(values, p) {
 
 function finish() {
   const elapsedS = (performance.now() - start) / 1000;
-  const warmCut = start + WARMUP * 1000;
-  // Tag each result with when it started so warm-up can be excluded without guessing.
-  const measured = results.slice(); // results arrive in completion order; duration is per-request
+  // Rate is over the measurement window only. Including drain time would deflate the achieved rate exactly when the
+  // tail is slow, hiding the effect the gate is trying to measure.
+  const measureWindowS = Math.max(DURATION, 1);
+  // Exclude warm-up by construction (each call is tagged when offered), not by trimming a completion-ordered array.
+  const measuredAll = results.filter((r) => r.phase === "measure");
+  // A failed request has no meaningful latency: it either never connected or was rejected by a proxy. Mixing those
+  // into the percentiles hides slow successes behind fast failures, so success latency is reported separately.
+  const ok = (r) => EXPECT.some((want) => {
+      if (want === "2xx") return r.status >= 200 && r.status < 300;
+      if (want === "3xx") return r.status >= 300 && r.status < 400;
+      return String(r.status) === want;
+    });
+  const measured = measuredAll.filter(ok);
+  const failed = measuredAll.filter((r) => !ok(r));
   const latencies = measured.map((r) => r.ms);
   const byPath = {};
   for (const r of measured) {
     (byPath[r.path] ??= []).push(r.ms);
   }
   const statuses = {};
-  for (const r of measured) statuses[r.status] = (statuses[r.status] ?? 0) + 1;
+  for (const r of measuredAll) statuses[r.status] = (statuses[r.status] ?? 0) + 1;
 
   const report = {
     generatedUtc: new Date().toISOString(),
     startedUtc: startUtc,
     base: BASE,
     profile: PROFILE,
+    speculativePolicy: { count: policyFor.count, sequential: policyFor.sequential, shipped: PROFILE !== "proposed-one" },
     authenticated: Boolean(TOKEN),
+    expectedStatuses: EXPECT,
     offeredRatePerSecond: RATE,
     callsPerNavigation: Number(callsPerNav.toFixed(2)),
     navigationsPerSecond: Number(navRate.toFixed(3)),
     durationSeconds: Number(elapsedS.toFixed(1)),
     warmupSeconds: WARMUP,
+    warmupExcluded: true,
+    drainedBeforeReport: true,
+    measuredRequests: measuredAll.length,
+    successfulRequests: measured.length,
+    failedRequests: failed.length,
+    errorRate: measuredAll.length ? Number((failed.length / measuredAll.length).toFixed(4)) : null,
     concurrencyCap: MAX_IN_FLIGHT,
     scheduledNavigations: scheduled,
     offeredCalls: offered,
     droppedCalls: refused,
     completed: measured.length,
-    achievedRatePerSecond: Number((measured.length / elapsedS).toFixed(2)),
+    achievedRatePerSecond: Number((measuredAll.length / measureWindowS).toFixed(2)),
     schedulerLagMaxMs: Math.round(lagMax),
     latencyMs: {
       p50: Math.round(percentile(latencies, 50) ?? 0),

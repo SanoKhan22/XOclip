@@ -634,7 +634,9 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Left open and named in the file: the Modal spend limit is still recorded as $1 against a $30 allowance and has not
   been re-verified, and the trial credit expiry date is not exposed by the CLI.
 
-- 2026-12-05 — **R3d-1 done: the capacity gate ran three ways, and it found a real production defect.** Fixed-arrival
+- 2026-12-05 — **R3d-1 first attempt: the capacity gate ran, and found a real defect. Superseded — see the review
+  corrections above; the latency figures below came from a generator with five defects and are withdrawn.**
+  Fixed-arrival
   load at **26 req/s** for 120 s after warm-up, authenticated, against the live EU default. All three runs achieved
   25.7–26.3 req/s with zero dropped calls and scheduler lag under 10 ms, so the generator was not the limit.
 
@@ -650,13 +652,12 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   trade at pilot scale and a real capacity decision at S2 scale. **Decision: keep it on for the pilot, cap it before
   wider traffic** — capping recovers about a third of the lost capacity while keeping the warm-cache benefit.
 
-  **The gate found a live reliability bug.** The capped run returned **80 × 502** in two minutes; nginx logged
-  `no live upstreams` and `upstream server temporarily disabled`. With one regional API and nginx's default
-  `max_fails=1` / `fail_timeout=10s`, **a single transient connect failure removes the only upstream and fails every
-  request for ten seconds**, while the API itself was healthy — `/healthz` returned 200 throughout. Set `max_fails=0`
-  on the single EU upstream: with no peer to fail over to, retrying beats removing the site. Identical re-run produced
-  **0 × 502**, and anon 401 plus off-origin 403 still behave. This one is kept, unlike the worker-count experiment,
-  because it is a defect affecting every user rather than a tuning preference.
+  **The gate found a live reliability bug**, though the mechanism was first described incorrectly. 80 × 502 in two
+  minutes with `no live upstreams` in the log, while `/healthz` returned 200 throughout. The hostname resolves to
+  multiple addresses that nginx tracks as separate peers, so passive failure counting across them amplified a transient
+  fault. `max_fails=0` disables that counting; retries are governed by `proxy_next_upstream`, and pacing is now bounded
+  by `proxy_connect_timeout 5s`. The rerun produced 0 × 502, but a rerun after a config change does not isolate a
+  cause — see the correction entry above for what was actually established.
 
   Two measurement traps avoided: the first probe returned 241 × 404 because the generator used the abbreviated
   `/v1/w/...` display form instead of real paths, and the speculative profiles read fabricated job ids that 404 without
@@ -664,6 +665,48 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   — it needs 100 concurrent browsers and this machine has 8 GiB free; the wall-clock p95 is labelled as the substitute.
 
   Cost: local load only, no additional cloud spend beyond the warm container already billed.
+
+- 2026-12-05 — **Review corrections: CI was broken, the load generator was wrong, and the 502 explanation was wrong.**
+  A review of the R5/R4 changes found four real problems. All four reproduced; all four are fixed.
+
+  **1. Hosted CI invoked the production build and would have failed on a clean checkout.** `npm run build` now refuses
+  to run without the public Supabase values, which CI does not provide. Confirmed by extracting `HEAD` to an empty
+  directory and running the production build: it exits with the configuration error. CI now calls
+  `npm run build:fixtures`, which omits those values on purpose so the suites can answer `/staging/config`, and the new
+  `hosted-held-responses.spec.ts` is in its list. Verified the fixtures build succeeds from the same clean checkout.
+
+  **2–3. The load generator produced unusable numbers in four ways**, which is why R3d-1's first figures were wrong:
+
+  | Defect | Effect | Fix |
+  | --- | --- | --- |
+  | Warm-up included in results | Warm first requests raised every percentile | Each call is tagged with its phase when offered |
+  | Snapshotted before in-flight requests drained | Slowest tail missing | Stop offering, then drain, then report |
+  | Failed responses mixed into success latency | Fast 502s hid slow successes | Success and error latency reported separately |
+  | Expected speculative reads not supplied | Paced for 4.90 calls/nav while emitting 2.95, offering 40% less traffic than claimed | Pace from what will actually be emitted |
+  | Three warm-ups modelled as concurrent | Overstated concurrency pressure versus the real code, which awaits each | Chain issued sequentially |
+
+  **4. The 502 explanation was wrong about the mechanism.** I wrote that nginx had one peer and that `fail_timeout`
+  bounded how long a request waits. Both wrong. The hostname resolves to **three addresses inside the container**, and
+  nginx treats each as its own peer, so passive failure counting across peers amplified a transient fault — confirmed by
+  one request failing to connect to two distinct addresses. `fail_timeout` is how long an unhealthy peer is excluded,
+  not a request time limit, and retry behaviour is `proxy_next_upstream`, not `max_fails`. Added
+  `proxy_connect_timeout 5s` to bound each attempt, and rewrote the config comment to say the rerun did **not** isolate
+  the cause. `max_fails=0` is kept for the local preview only, with the note that it becomes wrong once a real second
+  region exists.
+
+  **Corrected capacity numbers** at a fixed 26 req/s, 120 s, 0.0000 error rate:
+
+  | Profile | calls/nav | p95 | nav/s at 26 req/s |
+  | --- | ---: | ---: | ---: |
+  | prefetch off | 2.95 | 262 ms | 8.81 |
+  | proposed one (not implemented) | 3.60 | 288 ms | 7.22 |
+  | prefetch on (shipped, 3 sequential) | 4.90 | 290 ms | 5.31 |
+
+  The capacity ratios survived the correction; the latency figures moved about 20% and the earlier p95 357 ms is
+  withdrawn. **R3d-1 is unchecked again** because `click-to-clips p75` genuinely needs 100 concurrent browsers and this
+  machine cannot host them — the server-side p95 is a labelled substitute, not the browser metric.
+
+  Guards re-verified after the proxy change: anonymous bootstrap 401, off-origin POST 403.
 
 ## Responsiveness Milestone 1 canary
 

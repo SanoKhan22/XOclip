@@ -200,7 +200,10 @@ jobs:
           cache: npm
           cache-dependency-path: saas/web/package-lock.json
       - run: npm ci
-      - run: npm run build -- --webpack
+      # Fixtures build deliberately WITHOUT the public Supabase values, so the bundle calls /staging/config and the
+      # suites can answer it with a simulated provider. `npm run build` is the production mode and refuses to run
+      # without those values, which a clean checkout does not have.
+      - run: npm run build:fixtures
       - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- hosted-bootstrap.spec.ts hosted-home.spec.ts hosted-staging.spec.ts hosted-ops.spec.ts --workers=2
+      - run: npm run test:e2e -- hosted-bootstrap.spec.ts hosted-home.spec.ts hosted-staging.spec.ts hosted-ops.spec.ts hosted-held-responses.spec.ts --workers=2
