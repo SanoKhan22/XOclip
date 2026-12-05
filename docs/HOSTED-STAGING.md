@@ -37,9 +37,9 @@ Recorded at R2b on 2026-12-05. Restore exactly this combination if the default h
 | Part | Value |
 | --- | --- |
 | Proxy default | `xoclip_eu_api`, US East kept for `X-XOclip-API-Canary: us` |
-| Export snapshot | `20261205T021019Z-5739c14`, `dirty=no`, chunk `794-96ab5d7caefc5d69.js` |
-| Source commit | `5739c14` on `clip/saas-foundation` |
-| EU API | `xoclip-cloud-api-eu` v6 |
+| Export snapshot | `20261205T024351Z-f1036f3`, `dirty=no`, chunk `794-96ab5d7caefc5d69.js` |
+| Source commit | `551cd22` on `clip/saas-foundation` |
+| EU API | `xoclip-cloud-api-eu` **v7** (from `551cd22`, adds the 45 s minimum source length) |
 
 Restore, in order:
 

@@ -373,6 +373,20 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   [Pilot usage limit](HOSTED-STAGING.md#pilot-usage-limit). The server rule ships with the next API deploy; the browser
   rule is live now.
 
+- 2026-12-05 — **Minimum source length is live on the server: EU API v7.** Deployed `xoclip-cloud-api-eu` **v7** from
+  `551cd22` with the CA present (`XOCLIP_HOSTED_DB_CA_FILE` exported this time), so `healthz` returned 200 and
+  anonymous bootstrap 401 immediately after the deploy — the check that was missing during the earlier 503 incident.
+
+  **Verified by bypassing the browser entirely.** A Node script created an upload session, obtained a part URL,
+  PUT the real 5-second MP4 bytes to R2 (200) and called finalize. The server answered
+  **422 "This video is only 5 seconds long. Upload a video that is at least 45 seconds long."** The session is now
+  `rejected` with `source_seconds: null`, and `xoclip.jobs` stayed at **34** — no job was admitted and no quota was
+  charged. That is the case the browser check cannot cover, since a client that skips the UI would otherwise have got
+  through.
+
+  Also confirmed the guard order: finalizing a session with declared size but no uploaded parts returns **409** before
+  the length check, so the size and completeness checks still run first.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
