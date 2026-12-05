@@ -246,10 +246,18 @@ They are corrected in place below rather than removed, so the reasoning that pro
 | Connector and callback counts | Confirmed | 53 endpoint declarations (46 `@router.*` plus 7 `@app.*`) and 206 `onClick` declarations both re-counted against source. |
 | Query planning dominates execution "about 50×" | Corrected | The 8.4 ms planning sample was a **first-call** measurement. Warm samples on the real bootstrap query shape are planning 0.74–0.84 ms against execution 0.18–0.20 ms, so about **4×**, with both sub-millisecond. No index change is justified by the plan alone. |
 | "8 API slots against 4 DB connections is a designed queue" | Corrected | Supabase serves `6543` in **transaction mode**, so PostgreSQL connections are multiplexed server-side. What remains is the **two-slot psycopg pool per API container**, which does bound simultaneous application checkouts. The **75–94 ms** checkout waits in the prefetch trace are real observations but their cause is not yet reproduced under matched load. |
-| Most request time is TLS | Corrected | Three anonymous probes took **182–243 ms** TTFB against **1.54–1.97 ms** API time, so roughly 99% sits outside the measured handler. That does **not** attribute the whole gap to TLS and does not describe signed-in routes. The separate nginx measurement showed **89–159 ms** to establish an upstream connection including TLS, which is why reuse deserves an early production-shaped test — not why one worker is the production answer. |
+| Most request time is TLS | Corrected | Three anonymous probes took **182–243 ms** TTFB against **1.54–1.97 ms** API time, so roughly 99% sits outside the measured handler. That does **not** attribute the whole gap to TLS and does not describe signed-in routes. The separate nginx measurement showed **89–159 ms** to establish an upstream connection including TLS, which is why reuse deserves an early production-shaped test — not why one worker is the production answer. | **R5b-1 later showed the shipped configuration does reuse warm connections** (18/20, 42/60) and that worker count, not pool size, sets the hit rate; the 0/12 result was a cold-pool artefact. |
 | `/settings/ai/` at 3,420 ms | Relabelled | Kept as a separate sample alongside the **842 ms** observation. Modal logs show no container-start event for that window, so it is **not** labelled a cold start. Operator AI settings stays behind the dashboard's main latency work. |
 | Prefetch adds about 540 ms to page load | Corrected | The added requests overlap, so `3 × 180 ms` is cumulative request time. The useful figures are the request counts, **3 → 6 on Home** and **4 → 7 on All Videos**, and they are now the basis of a bounded-prefetch task rather than a headline cost. |
 | Disable prefetch on mobile | **Withdrawn** | Wrong recommendation. Touch has no hover or focus, which is exactly the case prefetch was added for. Any mobile rule must follow a touch measurement, not precede it. |
+
+**Later measurement, added after this table.** R5b-1 re-ran the upstream-reuse experiment and the shipped
+configuration **does** reuse warm connections: 18/20 and 42/60 warm sequential, against 6/20 immediately after a
+container restart. The earlier 0/12 result was taken in that cold window. Worker count is the real variable — warm
+reuse was 38/48 at four workers, 36/48 at six and 30/48 at twelve — and `keepalive 4` against `keepalive 32` changed
+nothing. Warm mean TTFB was **119 ms at two workers against 169 ms at twelve**, and 40 requests at 20 parallel took
+**551 ms against 815 ms**. Nothing has been changed in the shipped configuration; choosing a worker count is a
+production decision for R5b-1 under the R3d-1 profile.
 
 **Tracking.** The three follow-ups live in [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity) so
 completion is recorded in one place: `R5b-1` for a production-shaped reuse configuration and its new baseline,

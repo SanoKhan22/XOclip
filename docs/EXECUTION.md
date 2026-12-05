@@ -504,19 +504,18 @@ OpusClip.
   (`XOCLIP_EU_API_MIN_CONTAINERS=1`, **$8.71 per 30 days**, 29% of the $30 allowance) so a cold container stops
   presenting as random slowness. Pass condition: upstream connections reused across a page's requests, with cold
   starts and connection setup reported as separate numbers.
-- [ ] **R5b-1. Prove a production-suitable upstream-reuse configuration.** R5b measured the current configuration and
-  found that it repeats the upstream connection: with `worker_processes auto` (12 workers) `up_connect` was
-  **0.089–0.159 s on all 12 sequential samples**, and pinning **one worker** produced `up_connect 0.000` with
-  `up_hdr` falling from 0.185–0.298 s to 0.081–0.127 s. No change was kept, so the shipped configuration still pays
-  that cost. Do **not** assume one worker is the production answer: it serialises across cores and leaves no failover.
-  Compare the current configuration against at least one reuse candidate that keeps worker parallelism — for example a
-  shared connection pool, a worker count sized to core count with reuse preserved, or moving the proxy into the same
-  deployment as the API — using **the same signed-in workload**, sequential and concurrent. Record
-  `$upstream_connect_time`, `Server-Timing api;dur`, and click-to-usable-content for each, plus the worker and
-  failover tradeoff of the option chosen. Report the result as the baseline for saved-library work, since it moves
-  every API figure downstream. Pass condition: a configuration that reuses upstream connections under concurrency,
-  keeps worker parallelism, and states its failover behaviour — or a recorded decision with measurements that the
-  current configuration is the better trade.
+  **Superseded by R5b-1:** the 0/12 reuse result was taken in the cold window right after a container restart.
+  Warm traffic reuses normally (18/20, 42/60) and worker count, not pool size, is the variable.
+- [ ] **R5b-1. Prove a production-suitable upstream-reuse configuration.** Measured: the shipped configuration
+  **does** reuse warm connections, and worker count is the variable. Warm sequential reuse (48 requests each):
+  workers=4 **38/48**, workers=6 **36/48**, workers=12 **30/48**. Warm mean TTFB over 25 requests: 12 workers **169 ms**,
+  4 workers **122 ms**, 2 workers **119 ms**, 1 worker 124 ms. For 40 requests at 20 parallel: 12 workers **815 ms**,
+  2 workers **551 ms**. `keepalive 4` against `keepalive 32` changed nothing (42/60 both). Nothing was kept; the
+  config is byte-identical to committed. What remains is a **production decision, not another measurement round**:
+  choose a worker count and reuse setting, state the failover and CPU-headroom tradeoff, and verify it under the
+  R3d-1 fixed arrival profile rather than a uniform synthetic burst. Two workers is the candidate, but it must be
+  justified against failover and headroom before changing the shipped value. Pass condition: a recorded configuration
+  with its tradeoff, verified under the R3d-1 profile.
 
 - [ ] **R5c. Decide whether the dashboard moves from static export to server rendering — only after the next
   measurements.** A static export cannot deliver private account data with the first byte, so a fresh document always

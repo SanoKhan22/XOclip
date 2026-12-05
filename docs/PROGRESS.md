@@ -197,6 +197,8 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   inlined values for fixture runs. Recorded so the next agent does not mistake it for a product bug.
 
 - 2026-12-05 — **R5b measured: the proxy does not reuse its upstream connection, and the cause is the worker pool.**
+  **Superseded — see R5b-1 below.** The 0/12 result was taken in the cold window immediately after a container restart;
+  warm traffic reuses normally (18/20, 42/60) and the real variable is worker count, not pool size.
   Added a temporary `log_format` recording `$upstream_connect_time`, `$upstream_header_time`, `$upstream_status` and
   `$upstream_addr` on the API location, drove traffic through the real 8769 path, then removed the instrumentation and
   restored the file to its committed state.
@@ -442,6 +444,51 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   configuration and its baseline, since it moves every downstream API figure), **R4c-2** (bound prefetch to one
   request in flight, honour `saveData`, keep touch enabled, measure desktop and touch), and **R3d-1** (capacity gate
   run three times: prefetch on, off, capped).
+
+- 2026-12-05 — **R5b-1 measured, and it corrects R5b: the proxy does reuse its connection; the earlier 0/12 result was
+  a cold-pool artefact.** Re-ran the R5b experiment with the same instrumentation and found materially different
+  numbers, then isolated why.
+
+  **R5b's 0/12 did not reproduce.** Measured on the shipped configuration (`worker_processes auto`, 12 workers,
+  `keepalive 4`), `keepalive 4` upstream, one `/v1/me/bootstrap` every 0.3 s:
+
+  | Condition | Reuse |
+  | --- | --- |
+  | Immediately after a container restart, 20 sequential (3 independent runs) | **6/20** each time |
+  | Warm, 20 sequential, 3 runs | **18/20, 18/20, 16/20** |
+  | Warm, 60 sequential | **42/60** |
+
+  So the pool is cold for the first several requests after a restart and then reuses normally. R5b's 12 samples were
+  taken in exactly that cold window and the result was reported as a permanent property of the configuration. That was
+  wrong, and it is the second time a first-call artefact was mistaken for steady-state behaviour in this session.
+
+  **Pool size is not the constraint.** Same warm protocol at `keepalive 4` and `keepalive 32`: **42/60 both times.**
+  Raising the pool changed nothing, so the limit is elsewhere.
+
+  **Worker count is the constraint, and fewer workers is better on this workload.** Warm sequential reuse, 48
+  requests each: **workers=4 → 38/48 (79%)**, **workers=6 → 36/48 (75%)**, **workers=12 → 30/48 (62%)**. Each worker
+  keeps its own pool, so more workers means more small pools and a lower hit rate.
+
+  **That shows up in user-visible time, not just in the log.** Warm mean TTFB over 25 requests, and 40 requests at 20
+  parallel:
+
+  | Workers | Warm mean TTFB | 40 reqs @ 20 parallel | 100 reqs @ 50 parallel |
+  | ---: | ---: | ---: | ---: |
+  | 12 (shipped) | **169 ms** | 815 ms | 1001 ms |
+  | 6 | — | — | — |
+  | 4 | **122 ms** | 765 ms | — |
+  | 2 | **119 ms** | **551 ms** | **849 ms** |
+  | 1 | 124 ms | 702 ms | — |
+
+  **Two workers is the best point measured**: warm TTFB 119 ms against 169 ms shipped, and 551 ms against 815 ms for
+  the same 40-request parallel burst. One worker is worse under concurrency (702 ms), which is why R5b's "pin a single
+  worker" suggestion was not the answer. Every request returned its expected status; no failures at any setting.
+
+  **Not kept.** `deploy/nginx-local-creator.conf` and `worker_processes` are restored to `auto`/12 and the config is
+  byte-identical to the committed version (`git diff` empty). Two workers is a candidate for production, not a
+  decision: this was 40–100 request synthetic load on one machine over loopback, not a representative arrival mix, and
+  a real deployment also has to weigh failover, CPU headroom and the fact that a single user's page issues 3–7
+  requests rather than a uniform burst. Recorded so R3d-1 can test it under the fixed arrival profile.
 
 ## Responsiveness Milestone 1 canary
 
