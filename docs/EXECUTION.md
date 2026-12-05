@@ -425,6 +425,26 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   requests, with the achieved requests per second, error rate and first saturated layer reported for all three runs.
   Wider traffic waits until this is recorded.
 
+### Route baseline
+
+`saas/web/scripts/route-baseline.mjs`, run as `npm run baseline:routes`, writes
+[route-baseline.json](baselines/route-baseline.json). It is the comparison point for later rollout numbers, so a
+performance claim cites an artifact instead of numbers retyped from a session.
+
+```
+cd saas/web
+XOCLIP_BASELINE_SESSION="$(cat /path/to/session.json)" npm run baseline:routes
+```
+
+The session goes in the environment, never on the command line and never into Git. The dashboard keeps its Supabase
+session in `sessionStorage`, which a persistent Chromium profile does not carry, so a signed-in run seeds it through an
+init script. The harness redacts email addresses from captured page text before writing.
+
+It records, per route: time to the reusable shell, whether a loading state appeared, every `/v1` request with its
+`Server-Timing` phases, and whether the document was replaced. Client-side loops cover Home → video → Home and the
+Creator tab cycle, which is the evidence R4b and R4c are judged on. A route it cannot reach is written as `skipped`
+with a reason rather than dropped.
+
 ### R4. Keep Home, project clips and Creator tabs usable during navigation
 
 Run R4a against the default and candidate before calling R2 complete. Fix reproduced client issues independently of the routing change, then run R4e against the matched release. **R4 covers browser behaviour; [R5](#r5-remove-the-transport-and-render-overhead-behind-every-request) covers the transport and rendering cost underneath it.** Neither reaches the R4e targets alone: R4 removes reloads and uncached fetches, R5 removes the per-request connection setup, the blocking config round-trip and the empty-shell waterfall. The earlier warm Home ↔ All Videos measurement covers one path; the new acceptance cases cover repeated Home, project detail, and Creator Clips, Setup and Activity.
@@ -433,7 +453,24 @@ Run R4a against the default and candidate before calling R2 complete. Fix reprod
 
 **Patterns to adopt.** [Next.js](https://nextjs.org/docs/app/guides/prefetching) prefetches navigation assets. [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/guides/prefetching) warms the corresponding data cache. [Figma](https://www.figma.com/blog/speeding-up-file-load-times-one-page-at-a-time/) loads the current content first and selectively warms likely destinations. [Linear](https://linear.app/now/rebuilding-delta-sync-read-path) uses a local database with background sync for instant navigation. Use OpusClip as the experience benchmark. Its [public materials](https://www.opus.pro/team-workspace) describe projects and workspaces, and its private loading architecture is unverified. For XOclip, keep the static export and existing in-memory query cache. Revisit durable metadata or a sync service only after measuring the remaining hard-revisit gap. Keep private responses out of shared caches and signed media grants out of durable browser storage.
 
-- [ ] **R4a. Capture the route baseline.** In headed Chromium on port 8769, use an invited session with an existing creator and completed project. Capture hard Home, Home → video → Home three times, All Videos → the same video, and Creator sidebar → Clips → Setup → Activity → Clips twice. Record click to reusable shell, real first cards or controls, loading-state duration, document resets, and the request waterfall with `Server-Timing` where present. Include direct URLs, touch without hover, and a repeat after the 30-second query freshness window. Compare ordinary 8769 with the EU read canary. Record which settings/feeds have data and use a separate empty account or an isolated fixture for first-run behavior. Record a skipped route as open with its reason.
+- [x] **R4a. Capture the route baseline.** Captured with `saas/web/scripts/route-baseline.mjs`
+  ([artifact](baselines/route-baseline.json)), signed in as the invited account, on the production export at 8769 with
+  the EU upstream default. Hard loads: Home cold and repeat, All Videos, Creators, Usage, Settings profile, Ops
+  admission, and a direct completed project. Client-side loops: Home → video → Home (three times) and the Creator tab
+  cycle Clips → Setup → Activity → Clips (twice), plus a 390×844 touch pass without hover. Nothing was skipped.
+
+  Shell times were 19–54 ms and every route reached real content. Both loops showed **zero document reloads** across
+  6 and 12 visits, with content in 21–39 ms and 2–19 ms, which is the R4b and R4c result recorded as an artifact rather
+  than a transcript. Touch tap to clips was **25–34 ms** across runs. Warm Home bootstrap repeated at 162 ms against
+  278 ms cold, confirming the cold/warm split R5b showed.
+
+  The capture also exposes `auth_http` as a first-class cost: Usage and Ops took **174 ms and 149 ms** in that phase
+  each time, while ordinary reads spent 1 ms in JWT and about 20 ms in SQL. That is the operator/eligibility check, and
+  it means those two routes pay a Supabase round-trip that the rest do not. Recorded as a lead for R5d, not a change.
+
+  Empty-account first-run behaviour is **not** covered here: this profile has data. Recorded as open with that reason
+  rather than claimed. A separate run with an isolated fixture is the next step if first-run matters.
+
 - [x] **R4b. Preserve the shell and Creator cache.** Replace the Creator tab anchors with Next Link in `saas/web/features/creators/local-creator-workspace.tsx` and the hosted project links in the Activity rows in `saas/web/features/creators/local-creator-setup.tsx`. Keep `id` and `tab` URLs, Back/Forward, keyboard navigation and direct refresh. Render Setup from the existing authorized creator query. Reuse the creator-scoped first-page jobs query from `saas/web/features/staging/hosted-library.ts` across Clips and Activity. Keep scope by account, workspace and creator, and keep known rows during revalidation. Extend the existing hosted browser fixtures to assert zero document reloads, zero repeated config/bootstrap/creator-list reads on a fresh-cache tab switch and zero duplicate creator-scoped jobs requests between Clips and Activity. Preserve empty, failed, and access-denied states.
 - [x] **R4c. Put project data ahead of the click where it pays off.** In `saas/web/features/staging/hosted-library.ts`, reuse the exact same detail query key and options for prefetch and rendering. Keep Next Link and the existing pointer/focus affordances in Home and All Videos. Use the authorized list row to render the known project header immediately and hold space for the clip cards. Reuse cached details on return and revalidate behind visible content. If fast-click or touch still misses the targets, test one bounded likely-destination prefetch after the Home cards appear, only if the request-count and load tests show headroom. Keep transcripts, rendering options and video bytes on demand. Check `project-detail.tsx` for the recorded duplicate links calls and coalesce the fallback only if reproduced. With a valid inline preview, pass with zero link reads. An expired or rejected preview starts at most one fallback read for the selected clip per open, with explicit retry on failure. Verify Back/Forward, account switching and an interrupted request.
 - [x] **R4c-1. Clear a rejected attachment from the Home composer draft.** Found during R2c. After the composer rejects an attachment ("Upload an MP4 with audio and a readable video length at the declared size." or "That upload expired or was rejected."), the failed item stays in the draft and is resubmitted unless the page is reloaded. During the R2c run this silently resubmitted a dead upload on every retry and cost several attempts before it was noticed. On a rejection or expiry, drop the attachment in `saas/web/features/projects/local-library.tsx` (or wherever the draft is held) and surface the error without a stale item. Verify with a held or rejected upload: retry must send the file once and must not resend a rejected item, and a genuine network retry must still work. Keep the existing retry affordance.

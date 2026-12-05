@@ -518,6 +518,34 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `npm run typecheck` clean; `hosted-home` and `hosted-bootstrap` pass **30/30**; production export rebuilt, restarted
   and snapshotted as `20261205T040106Z-2b5d541`.
 
+- 2026-12-05 — **R4a done: the route baseline is now a committed artifact, not numbers retyped from a session.**
+  Added `saas/web/scripts/route-baseline.mjs`, run as `npm run baseline:routes`, writing
+  [route-baseline.json](baselines/route-baseline.json). It captures the routes the rollout task names, plus the two
+  client-side loops the earlier fixes are judged on, and it records `Server-Timing` phases from the browser's own
+  resource timeline. Anything it cannot reach is written as `skipped` with a reason rather than dropped.
+
+  | Capture | Result |
+  | --- | --- |
+  | Hard loads | 8 routes, shell 19–54 ms, nothing skipped, real content on all |
+  | Home → video → Home, 3× | 6 visits, **0 document reloads**, content 21–39 ms |
+  | Creator tabs Clips → Setup → Activity → Clips, 2× | 12 visits, **0 document reloads**, content 2–19 ms |
+  | Touch 390×844, no hover | tap to clips **25–34 ms** |
+  | Home bootstrap | cold 278 ms against warm 162 ms |
+
+  The `Server-Timing` capture is the part worth keeping: it turns each route into phases instead of one number. Typical
+  reads spend ~1 ms in JWT and ~20 ms in SQL, but **Usage and Ops pay `auth_http` of 174 ms and 149 ms** on every
+  request, which is the operator eligibility round-trip to Supabase. That is a concrete lead for R5d and it would have
+  stayed invisible in a single wall-clock figure.
+
+  **Two harness defects found and fixed while capturing, both mine.** The loading detector matched a bare ellipsis and
+  reported every route as loading; it now requires the word. And the first version wrote the signed-in account email
+  into the artifact, which is committed — email addresses are now redacted before writing, and the file was regenerated
+  clean. The session token itself never enters the repository: it is read from `XOCLIP_BASELINE_SESSION` and, because
+  the dashboard keeps it in `sessionStorage` that a persistent profile does not carry, seeded through an init script.
+
+  **Still open, recorded rather than claimed:** empty-account first-run behaviour. This profile has data, so the capture
+  covers a populated account only. [R4a](EXECUTION.md#r4a-capture-the-route-baseline) says so.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

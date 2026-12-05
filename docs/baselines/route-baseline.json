@@ -1,0 +1,1055 @@
+{
+  "generatedUtc": "2026-12-05T04:17:26.010Z",
+  "base": "http://127.0.0.1:8769",
+  "profile": "(anonymous)",
+  "runs": 3,
+  "routes": [
+    {
+      "label": "home-cold",
+      "path": "/",
+      "startedUtc": "2026-12-05T04:17:26.010Z",
+      "shellMs": 26,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 22,
+          "load": 103
+        },
+        "api": [
+          {
+            "path": "/v1/me/bootstrap",
+            "start": 148,
+            "ttfb": 465,
+            "duration": 466,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 4
+              },
+              {
+                "name": "auth_http",
+                "ms": 197
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 20
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 261
+              }
+            ]
+          },
+          {
+            "path": "/v1/me/processing-usage",
+            "start": 149,
+            "ttfb": 458,
+            "duration": 459,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "auth_http",
+                "ms": 164
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 20
+              },
+              {
+                "name": "api",
+                "ms": 232
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/creators",
+            "start": 621,
+            "ttfb": 250,
+            "duration": 251,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 35
+              },
+              {
+                "name": "api",
+                "ms": 77
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/7013572c-dd46-4e7e-b946-7569791e5a47/detail",
+            "start": 629,
+            "ttfb": 173,
+            "duration": 174,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 83
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/64033119-4081-42ea-a4c0-c1e4da360050/detail",
+            "start": 805,
+            "ttfb": 171,
+            "duration": 172,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 82
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/d2f7ad11-bfb0-4d76-9810-5c04742098b6/detail",
+            "start": 978,
+            "ttfb": 210,
+            "duration": 211,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 36
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 78
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 445,
+      "heading": "What do you want to clip today?"
+    },
+    {
+      "label": "home-repeat-warm",
+      "path": "/",
+      "startedUtc": "2026-12-05T04:17:32.711Z",
+      "shellMs": 18,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 15,
+          "load": 46
+        },
+        "api": [
+          {
+            "path": "/v1/me/bootstrap",
+            "start": 51,
+            "ttfb": 169,
+            "duration": 170,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 22
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 77
+              }
+            ]
+          },
+          {
+            "path": "/v1/me/processing-usage",
+            "start": 52,
+            "ttfb": 224,
+            "duration": 225,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 4
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 18
+              },
+              {
+                "name": "api",
+                "ms": 65
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/creators",
+            "start": 227,
+            "ttfb": 176,
+            "duration": 177,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 82
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/7013572c-dd46-4e7e-b946-7569791e5a47/detail",
+            "start": 230,
+            "ttfb": 190,
+            "duration": 191,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 35
+              },
+              {
+                "name": "api",
+                "ms": 79
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/64033119-4081-42ea-a4c0-c1e4da360050/detail",
+            "start": 422,
+            "ttfb": 176,
+            "duration": 177,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 81
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/d2f7ad11-bfb0-4d76-9810-5c04742098b6/detail",
+            "start": 600,
+            "ttfb": 277,
+            "duration": 278,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 36
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 78
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 445,
+      "heading": "What do you want to clip today?"
+    },
+    {
+      "label": "all-videos",
+      "path": "/videos/",
+      "startedUtc": "2026-12-05T04:17:38.877Z",
+      "shellMs": 24,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 22,
+          "load": 23
+        },
+        "api": [
+          {
+            "path": "/v1/me/bootstrap",
+            "start": 44,
+            "ttfb": 262,
+            "duration": 263,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 20
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 72
+              }
+            ]
+          },
+          {
+            "path": "/v1/me/processing-usage",
+            "start": 45,
+            "ttfb": 260,
+            "duration": 261,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 18
+              },
+              {
+                "name": "api",
+                "ms": 60
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/creators",
+            "start": 324,
+            "ttfb": 279,
+            "duration": 280,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "db_pool",
+                "ms": 45
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 126
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/library",
+            "start": 326,
+            "ttfb": 199,
+            "duration": 200,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 85
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/7013572c-dd46-4e7e-b946-7569791e5a47/detail",
+            "start": 339,
+            "ttfb": 217,
+            "duration": 218,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 35
+              },
+              {
+                "name": "api",
+                "ms": 81
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/64033119-4081-42ea-a4c0-c1e4da360050/detail",
+            "start": 558,
+            "ttfb": 315,
+            "duration": 316,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 35
+              },
+              {
+                "name": "api",
+                "ms": 77
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/jobs/d2f7ad11-bfb0-4d76-9810-5c04742098b6/detail",
+            "start": 876,
+            "ttfb": 205,
+            "duration": 206,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 84
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 782,
+      "heading": "All videos"
+    },
+    {
+      "label": "creators",
+      "path": "/creators/",
+      "startedUtc": "2026-12-05T04:17:45.047Z",
+      "shellMs": 31,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 29,
+          "load": 30
+        },
+        "api": [
+          {
+            "path": "/v1/me/bootstrap",
+            "start": 55,
+            "ttfb": 149,
+            "duration": 151,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 19
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 59
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/creators",
+            "start": 209,
+            "ttfb": 274,
+            "duration": 275,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 38
+              },
+              {
+                "name": "api",
+                "ms": 83
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 74,
+      "heading": "Creators"
+    },
+    {
+      "label": "usage",
+      "path": "/usage/",
+      "startedUtc": "2026-12-05T04:17:51.231Z",
+      "shellMs": 24,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 22,
+          "load": 23
+        },
+        "api": [
+          {
+            "path": "/v1/me/processing-usage",
+            "start": 46,
+            "ttfb": 146,
+            "duration": 147,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 17
+              },
+              {
+                "name": "api",
+                "ms": 57
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 190,
+      "heading": "Processing usage"
+    },
+    {
+      "label": "settings-profile",
+      "path": "/settings/profile/",
+      "startedUtc": "2026-12-05T04:17:57.390Z",
+      "shellMs": 27,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 25,
+          "load": 27
+        },
+        "api": [
+          {
+            "path": "/v1/me/profile",
+            "start": 47,
+            "ttfb": 139,
+            "duration": 140,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "api",
+                "ms": 4
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 231,
+      "heading": "Settings"
+    },
+    {
+      "label": "staging-ops",
+      "path": "/staging/ops/",
+      "startedUtc": "2026-12-05T04:18:03.552Z",
+      "shellMs": 26,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 24,
+          "load": 24
+        },
+        "api": [
+          {
+            "path": "/v1/ops/admission",
+            "start": 42,
+            "ttfb": 239,
+            "duration": 240,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "auth_http",
+                "ms": 65
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 19
+              },
+              {
+                "name": "api",
+                "ms": 129
+              }
+            ]
+          },
+          {
+            "path": "/v1/ops/queue",
+            "start": 289,
+            "ttfb": 566,
+            "duration": 568,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 2
+              },
+              {
+                "name": "auth_http",
+                "ms": 115
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 37
+              },
+              {
+                "name": "api",
+                "ms": 193
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 299,
+      "heading": "Operations"
+    },
+    {
+      "label": "project-direct",
+      "path": "/videos/?job=7013572c-dd46-4e7e-b946-7569791e5a47",
+      "startedUtc": "2026-12-05T04:18:17.315Z",
+      "shellMs": 31,
+      "sawLoading": true,
+      "timeline": {
+        "nav": {
+          "domContentLoaded": 29,
+          "load": 29
+        },
+        "api": [
+          {
+            "path": "/v1/me/bootstrap",
+            "start": 57,
+            "ttfb": 207,
+            "duration": 208,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 23
+              },
+              {
+                "name": "signing",
+                "ms": 2
+              },
+              {
+                "name": "api",
+                "ms": 64
+              }
+            ]
+          },
+          {
+            "path": "/v1/w/library",
+            "start": 272,
+            "ttfb": 300,
+            "duration": 301,
+            "status": 200,
+            "serverTiming": [
+              {
+                "name": "jwt",
+                "ms": 1
+              },
+              {
+                "name": "db_pool",
+                "ms": 0
+              },
+              {
+                "name": "sql",
+                "ms": 37
+              },
+              {
+                "name": "api",
+                "ms": 79
+              }
+            ]
+          }
+        ]
+      },
+      "contentLength": 120,
+      "heading": "valid.mp4"
+    }
+  ],
+  "loops": [
+    {
+      "label": "home-video-home",
+      "steps": [
+        {
+          "name": "home-to-video",
+          "click": "a.saved-video-card, button.saved-video-card",
+          "expect": "clips of this video"
+        },
+        {
+          "name": "video-to-home",
+          "path": "/",
+          "expect": "what do you want to clip"
+        }
+      ],
+      "visits": [
+        {
+          "run": 0,
+          "step": "home-to-video",
+          "contentMs": 32,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 0,
+          "step": "video-to-home",
+          "contentMs": null,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "home-to-video",
+          "contentMs": 24,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "video-to-home",
+          "contentMs": null,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "home-to-video",
+          "contentMs": 26,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "video-to-home",
+          "contentMs": null,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        }
+      ]
+    },
+    {
+      "label": "creator-tabs",
+      "steps": [
+        {
+          "name": "to-clips",
+          "click": ".creator-workspace-tabs a:has-text(\"Clips\")",
+          "expect": "clips"
+        },
+        {
+          "name": "to-setup",
+          "click": ".creator-workspace-tabs a:has-text(\"Setup\")",
+          "expect": "."
+        },
+        {
+          "name": "to-activity",
+          "click": ".creator-workspace-tabs a:has-text(\"Activity\")",
+          "expect": "."
+        },
+        {
+          "name": "back-to-clips",
+          "click": ".creator-workspace-tabs a:has-text(\"Clips\")",
+          "expect": "clips"
+        }
+      ],
+      "visits": [
+        {
+          "run": 0,
+          "step": "to-clips",
+          "contentMs": 17,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 0,
+          "step": "to-setup",
+          "contentMs": 3,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 0,
+          "step": "to-activity",
+          "contentMs": 6,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 0,
+          "step": "back-to-clips",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "to-clips",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "to-setup",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "to-activity",
+          "contentMs": 14,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 1,
+          "step": "back-to-clips",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "to-clips",
+          "contentMs": 3,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "to-setup",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "to-activity",
+          "contentMs": 2,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        },
+        {
+          "run": 2,
+          "step": "back-to-clips",
+          "contentMs": 3,
+          "documentReloaded": false,
+          "navBefore": 1,
+          "navAfter": 1
+        }
+      ]
+    }
+  ],
+  "skipped": [],
+  "touch": {
+    "tapToClips": 31,
+    "cards": 10,
+    "viewport": "390x844"
+  }
+}
