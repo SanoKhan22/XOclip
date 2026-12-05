@@ -598,6 +598,42 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   on, off and capped. Two arithmetic errors were caught and corrected while writing: a sensitivity range computed with
   the wrong denominator and a crossover quoted as "near 8%" when it is 22.3%.
 
+- 2026-12-05 — **Money is now a tracked document: [BUSINESS-COST.md](BUSINESS-COST.md).** Added because cost decisions
+  were being made from scattered notes with no record of which system state a figure described. It holds the allowance,
+  the verified rates, the per-operation and at-scale arithmetic, and a dated ledger naming the commit each spending run
+  happened at. [AGENTS.md](../AGENTS.md) now points to it before any run that spends.
+
+  Verified against the live account: **December metered $0.8762**, credits −$0.86, **billed $0.00**. Two commands
+  disagreed while writing this — `modal billing summary` read $0.88, while `billing report --start 2026-12-01` with no
+  end date silently truncated its window and read $0.6863. The rule is now recorded: quote a report figure only with an
+  explicit `--end`.
+
+  Cost structure, from `billing report --start 2026-12-01 --end 2026-12-06`:
+
+  | App | Cost | Share |
+  | --- | ---: | ---: |
+  | `xoclip-cloud-api` (US, now rollback target) | $0.3630 | 41% |
+  | `xoclip-cloud-api-eu` (promoted default) | $0.2881 | 33% |
+  | `xoclip-hosted-staging` | $0.1935 | 22% |
+  | `xoclip-recorded-worker` | $0.0155 | 1.8% |
+
+  **74% of spend so far is idle API containers, not video processing.** That is the useful finding: the US container is
+  still warm as the rollback target and costs $0.36 on its own, which makes `MIN_CONTAINERS=0` on the non-default
+  deployment the cheapest saving available before anything else is touched.
+
+  Arithmetic recorded with its formula: the warm EU container is **$8.74 per 30 days, 29% of the allowance**, computed
+  from 0.125 core and 128 MiB at $0.0473/core-h and $0.008/GiB-h with the 1.75× EU multiplier. One render costs
+  **$0.0080** at the measured 130.7 s mean source, or $0.0028 at the 45 s minimum. At 1,000 users × 4 jobs a month the
+  projection is **$87**, so the trial allowance is a pilot budget and video processing — not the dashboard — is what
+  scales cost.
+
+  Two figures were corrected during review: the warm container is $8.74, and API containers are 74% of spend rather
+  than the 89% first written. The earlier **$8.71** figure is noted as unexplained rather than called rounding, since
+  its working was never recorded.
+
+  Left open and named in the file: the Modal spend limit is still recorded as $1 against a $30 allowance and has not
+  been re-verified, and the trial credit expiry date is not exposed by the CLI.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

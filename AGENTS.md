@@ -16,6 +16,14 @@ and check [Up next](docs/PROGRESS.md#up-next) for the latest handoff. Use the [c
 for offline load tests and budgeted cloud verification. Prefer local fixtures and disposable PostgreSQL for
 routine tests. Verify the workspace budget before enabling scheduled recovery or running cloud load tests.
 
+**Money.** [Business cost](docs/BUSINESS-COST.md) is the financial record and the tool for any cost question: the
+allowance, the verified per-hour and per-job rates, what a month costs at a given scale, and a dated ledger of
+spending runs with the commit each happened at. The allowance is a **$30 trial credit, not a subscription** — when it is
+spent, the next cent is real money. Read that file before promising a free run, changing a container minimum, enabling a
+schedule, or answering "can we afford this". Append a ledger row after anything that spends, naming the commit and the
+metered figure, so a later reader knows which state of the system a number describes. Quote a
+`modal billing report` figure only with an explicit `--end`, or the window truncates silently and looks precise.
+
 Keep hosted application code separate from the shared Python engine. Make code moves in small, testable changes
 and describe any effect on deployment, upgrades, or rollback.
 
@@ -114,6 +122,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `saas/api/` | Hosted FastAPI entry point and Supabase user verification |
 | `saas/data/` | Hosted PostgreSQL migrations and workspace membership |
 | `saas/web/` | Shared hosted Next.js dashboard for creators and operators |
+| `docs/BUSINESS-COST.md` | Allowance, verified rates, cost at scale, and the dated spending ledger |
+| `docs/CAPACITY.md` | Workload in requests per second, and the offline capacity harness |
 | `web/index.html` | Legacy dashboard behavior reference |
 | `web/dashboard.css`, `web/dashboard.js` | Dashboard styles and behavior, with no build step |
 
