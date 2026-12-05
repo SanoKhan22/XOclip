@@ -400,12 +400,11 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   (`88c630f8-8b16-4164-a7d8-f1c4860c3b83`, `source_seconds: 50`) — the rejected file produced no job and no quota
   charge.
 
-  **Unrelated bug found while verifying, left open.** That 50-second job then became `cancelled` four seconds after
-  creation with `cancel_requested_at` set, and the nginx log shows a `POST …/jobs/<id>/cancel` from
-  `http://127.0.0.1:8769/videos/?job=<id>` — the project page issued a cancel without anyone pressing Stop.
-  `stopGeneration` is only wired to the `StopGeneration` button in `project-detail.tsx`, which requires a confirm
-  click, so something else on that page calls it on mount. Not caused by the rejected-tile change (which touches only
-  the composer) and not fixed here. Recorded as [R4c-2](EXECUTION.md#r4c-2-stop-a-project-page-silently-cancelling-a-live-job).
+  **Correction, same day.** The first version of this entry reported the 50-second job being cancelled as an
+  unexplained defect, based on a `POST …/cancel` in the proxy log attributed to the project page. The owner
+  confirmed they cancelled it themselves through the Stop button to save Modal compute and credits. That is the
+  intended behaviour, the log is consistent with a confirmed click, and there is no bug. The false finding is
+  retracted and the task opened for it has been removed.
 
 ## Responsiveness Milestone 1 canary
 
