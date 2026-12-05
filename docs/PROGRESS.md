@@ -789,6 +789,29 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `npm run build:fixtures`, since the production bundle inlines the Supabase values and never calls `/staging/config`.
   On the correct build the same suite is **48/48**.
 
+- 2026-12-05 — **F1 investigated and closed with no change: `auth_http` is cached, by design, and owner-scoped.**
+  The baseline showed `auth_http` of 174 ms on Usage and 149 ms on Ops, and I recorded it as "a creator-facing page pays
+  a live Supabase round-trip". Measurement says otherwise.
+
+  A **60 s profile cache** already covers ordinary traffic (`PROFILE_TTL`, `saas/api/auth.py:25`). Six warm
+  `/v1/me/processing-usage` calls paid **`auth_http` zero times**, at 60–64 ms each. The baseline figures were the first
+  call after expiry, not a per-request cost.
+
+  Two operator routes do pay it every time, deliberately: `/v1/ops/admission` and `/v1/ops/queue` use `fresh_user`,
+  which skips the cache so operator powers stop when a session is revoked. Measured **118 / 86 / 58 / 48 ms** across
+  four calls. That is the right trade, not a defect.
+
+  `has_job_quota_exemption` also forces a live check, but only for the single configured exempt account — it returns
+  `False` immediately for everyone else — and it runs on `POST /v1/workspaces/personal`, which existing accounts never
+  call.
+
+  **No code changed.** Removing the fresh check would let a revoked operator session act for up to 60 s, and the
+  remaining cost is on an operator-only screen already outside ordinary navigation.
+
+  Pattern worth naming: this is the **fourth** time a first-call sample was read as steady-state — after the TLS
+  columns, R5b's cold-pool reuse, and the route baseline. The rule now recorded: when a `Server-Timing` phase looks
+  large, sample it twice before calling it a cost.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

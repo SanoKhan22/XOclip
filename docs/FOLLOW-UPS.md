@@ -8,30 +8,51 @@ Status key: **open** · **blocked** · **done**
 
 ---
 
-## F1. `auth_http` adds 149–174 ms to the two operator-adjacent routes — **open**
+## F1. `auth_http` is by design, cached, and owner-scoped — **closed, no change**
 
-**Found:** R4a route baseline, [`route-baseline.json`](baselines/route-baseline.json).
+**Found:** R4a route baseline. **Investigated:** 2026-12-05. **Outcome: working as intended.**
 
-Every response carries `Server-Timing` phases. Ordinary reads spend about **1 ms in `jwt`** and **20 ms in `sql`**, but
-`/v1/me/processing-usage` and `/v1/ops/admission` each pay a separate **`auth_http` of 174 ms and 149 ms** on every
-request:
+`Server-Timing` showed `auth_http` of 174 ms on Usage and 149 ms on Ops. I recorded that as a cost on a page creators use.
+Measurement contradicts part of that, so the finding is corrected rather than fixed.
 
-```
-usage         api=234ms jwt=1ms auth_http=174ms sql=19ms
-staging-ops   api=212ms jwt=1ms auth_http=149ms sql=21ms
-```
+**There is already a cache.** `CreatorSessions` verifies the JWT locally against JWKS and keeps a **60 s profile cache**
+(`PROFILE_TTL`, `saas/api/auth.py:25`). `_authenticate` returns from it unless a route asks for `fresh=True`. A burst of
+six warm `/v1/me/processing-usage` requests paid **`auth_http` zero times**:
 
-That is a live Supabase round-trip to `/auth/v1/user` ([`saas/api/auth.py:179`](../saas/api/auth.py)), which the other
-reads do not make. It roughly triples those two routes' server time.
+| Request | `api` | `auth_http` |
+| --- | ---: | ---: |
+| usage, first after expiry | 796 ms | 348 ms |
+| usage ×6 warm | 60–64 ms | **absent** |
+| bootstrap | 144 ms | absent |
+| creators | 85 ms | absent |
 
-**Why it matters:** Usage is a page a paying creator will open. 174 ms of a 234 ms response is a network hop to verify a
-session the local JWKS check already verified.
+So the 174/149 ms figures in the baseline were the **first call after the 60 s window**, not a per-request cost. My
+claim that a creator "pays a live Supabase round-trip on every request" was wrong.
 
-**First step:** confirm whether the call is needed on a path where the token is already verified, or whether its result
-is cacheable per session. Do not remove it before checking what fails without it — it is the fallback that catches a
-revoked session. Measure before and after with `Server-Timing auth_http`.
+**Two routes do pay it every time, deliberately.** `/v1/ops/admission` and `/v1/ops/queue` depend on `fresh_user`, which
+sets `fresh=True` and skips the cache by design, because operator powers should stop the moment a session is revoked.
+Measured 48–118 ms of `auth_http` per call:
 
----
+| Call | `api` | `auth_http` |
+| --- | ---: | ---: |
+| ops/admission, 1st | 180 ms | 118 ms |
+| ops/admission, 2nd | 145 ms | 86 ms |
+| ops/queue, 1st | 143 ms | 58 ms |
+| ops/queue, 2nd | 124 ms | 48 ms |
+
+That is the right trade: an operator hitting a revocation-sensitive control should not act on a cached identity.
+
+**`has_job_quota_exemption` also forces a live check, but only for one configured account.** It returns `False`
+immediately for anyone else (`saas/api/auth.py:247`), so it is not a cost most users pay. It runs on
+`POST /v1/workspaces/personal`, which existing accounts do not call.
+
+**Why no change:** the cache already covers ordinary traffic, the uncached paths are privilege-sensitive by intent, and
+removing the fresh check would let a revoked operator session act for up to 60 s. The remaining cost is on an
+operator-only screen, which the rollout already keeps out of ordinary navigation.
+
+**What was learned:** `Server-Timing` reports per-request phases, and reading one sample as a steady-state cost is the
+same first-call mistake this project has now made four times — TLS columns, R5b's cold-pool reuse, the route baseline,
+and this. When a phase is large, sample it twice before calling it a cost.
 
 ## F2. No index matches the general workspace job list — **open**
 
@@ -157,11 +178,12 @@ unreachable peer plus its recovery in isolation. Recorded here so it is not disc
 
 ## Order I would take them
 
-1. **F1** — the largest avoidable cost on a page creators use.
-2. **F6** — decides whether the prefetch policy is right; needs the 100-session gate.
-3. **F2** — benchmark before migrating; harmless until scale.
-4. **F4**, **F3** — tidy-ups, no user impact.
-5. **F7** — only when a second region exists.
+F1 was investigated and closed without a change; it is kept below as the corrected record.
+
+1. **F6** — decides whether the prefetch policy is right; needs the 100-session gate.
+2. **F2** — benchmark before migrating; harmless until scale.
+3. **F4**, **F3** — tidy-ups, no user impact.
+4. **F7** — only when a second region exists.
 
 ## Not follow-ups
 
