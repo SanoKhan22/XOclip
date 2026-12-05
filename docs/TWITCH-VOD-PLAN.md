@@ -46,6 +46,31 @@ R2 upload and session row it needs, and surface acquisition state. No new downlo
 `store.stage(claim.key, ...)`. A VOD has metadata but **no object in R2**, so no VOD can become a job. Nothing in the
 current API writes one.
 
+## Verified constraints for 03a (signed-out visitors, no Twitch credentials)
+
+03a is narrower and stricter than the authenticated flow this plan first described: it requires **signed-out visitors**
+and must work **with Helix unavailable and no Twitch app credentials**. The existing
+`POST /v1/workspaces/{ws}/creators/{cid}/twitch-vod/preview` cannot serve that: it is workspace- and creator-scoped and
+needs a bearer token.
+
+Checked 2026-12-05 against live Twitch, with no credentials in the environment:
+
+| Need | Result |
+| --- | --- |
+| Public metadata without auth | **Works** — `POST https://gql.twitch.tv/gql` with the public web client id returns id, title, `lengthSeconds`, `broadcastType`, owner login and display name |
+| Real VOD sample | id `2947296751`, "GTAVI Countdown", **4,255 s**, owner `twitch` |
+| Thumbnail | `previewThumbnailURL` with `{width}x{height}` placeholders; substituting `320x180` returns **200 `image/jpeg`** |
+| Unavailable / expired / restricted VOD | returns **`{"video": null}`**, not an error — so the client must treat null as "not available", not as a transport failure |
+| yt-dlp metadata | also reaches Twitch without credentials (reports "does not exist" rather than an auth error), but **the hosted API image does not install yt-dlp** |
+| API image contents | `saas/api/requirements.txt` only — `yt-dlp` is declared in the root `requirements.txt`, which only the **render** image installs |
+
+**Consequence for the design.** 03a's metadata step should be a small server-side GQL lookup, not a yt-dlp call: it needs
+no new dependency in the API image, no Twitch credentials, and it returns everything the source card displays. yt-dlp
+stays where it already is — in the render image for actual acquisition (03b/03c).
+
+This also means the signed-out metadata lookup cannot reuse the workspace-scoped preview route. It needs its own
+anonymous endpoint with its own rate limit, because it is the first route in this API that answers without a session.
+
 ## Design
 
 ### 1. A VOD is a source that must be acquired
