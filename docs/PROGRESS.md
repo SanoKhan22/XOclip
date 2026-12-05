@@ -147,6 +147,31 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   old chunk from cache and appeared unchanged, so verification requires a cache-busted load — the deployed HTML
   referenced the new chunk while the open document did not. Only the publishable key is inlined; no service key.
 
+- 2026-12-05 — **R2c done: the bootstrap endpoint is the default path and the fallback no longer runs.** Flipped the
+  loopback proxy so dashboard traffic uses `xoclip_eu_api` by default, with US East kept as the rollback target through
+  `X-XOclip-API-Canary: us`. `nginx -t` passed before reload. **The reload alone was not enough**: the container kept
+  the old file inode, exactly like the `out/` mount, so `nginx -T` still showed `default xoclip_us_api` and ordinary
+  traffic still returned 404 until the container was restarted. This is now the second bind mount to go stale after an
+  edit, so any change to the proxy config or the export requires `docker restart xoclip-creator-local` and a check of
+  the loaded config, not just a reload.
+
+  Verified on ordinary 8769 traffic with no header injection:
+
+  | Check | Result |
+  |---|---|
+  | `GET /v1/me/bootstrap`, signed in | **200**, `job_quota_exempt` present, 10 jobs |
+  | Provisioning `POST /workspaces/personal` on load | **absent from the trace** |
+  | API requests, cold Home | **3** (bootstrap, usage, creators) |
+  | Last API byte, cold Home | **1,496 ms**, from 8,909 ms before R5a and 5,933 ms after it |
+  | Warm All Videos / Creators / Home | 42 / 21 / 21 ms, zero or one request |
+  | Anonymous private reads | 401 for bootstrap and `/workspaces/personal` |
+  | Off-origin write | 403 |
+  | Writes through the new default | 200 on the idempotent workspace POST |
+
+  An existing account therefore gets its workspace and initial jobs in one bootstrap read with zero provisioning
+  writes, which is the acceptance condition R2c and the owner review both asked for. The 978 ms bootstrap in that trace
+  is network and cold start, not the query; `sql` measured 19–22 ms warm.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
