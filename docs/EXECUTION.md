@@ -472,7 +472,7 @@ OpusClip.
   requests** in the trace and a **successful sign-in**. Whether the variable name survives somewhere in generated
   JavaScript is secondary, since the fallback branch may legitimately remain in the bundle. Keep the endpoint for
   deployments that cannot inline it, and keep using the publishable key only — never the service key.
-- [ ] **R5b. Measure whether the proxy actually reuses its upstream connection.** The browser already talks to a
+- [x] **R5b. Measure whether the proxy actually reuses its upstream connection.** The browser already talks to a
   single origin and `deploy/nginx-local-creator.conf` already configures upstream `keepalive`, so "serve the dashboard
   and API from the same origin" is **not** an outstanding change. Measure what the live path actually does before
   changing anything: instrument nginx to count upstream connections and confirms reuse under sequential and concurrent

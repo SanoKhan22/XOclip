@@ -196,6 +196,29 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   against an inlined build: either let the suites override the project through an init script or keep a build without
   inlined values for fixture runs. Recorded so the next agent does not mistake it for a product bug.
 
+- 2026-12-05 — **R5b measured: the proxy does not reuse its upstream connection, and the cause is the worker pool.**
+  Added a temporary `log_format` recording `$upstream_connect_time`, `$upstream_header_time`, `$upstream_status` and
+  `$upstream_addr` on the API location, drove traffic through the real 8769 path, then removed the instrumentation and
+  restored the file to its committed state.
+
+  With the shipped config (`worker_processes auto`, **12 workers**) every sequential request reconnected:
+  `up_connect` was **0.089–0.159 s on all 12 samples**, `up_hdr` 0.185–0.298 s. Switching to a static `proxy_pass`
+  instead of the variable did **not** help, so the variable was not the cause. Pinning **one worker** changed the
+  result immediately: `up_connect` became **0.000 on every request after the first**, and `up_hdr` fell to
+  **0.081–0.127 s**. nginx's upstream keepalive pool is **per worker process**, so with 12 workers consecutive
+  requests land on different pools and each pays a fresh TLS handshake. A raw socket test confirmed Modal accepts
+  persistent HTTP/1.1 connections, so the upstream is not refusing reuse.
+
+  Thirty parallel requests through the single-worker configuration all succeeded, and `worker_connections` is 1024.
+  The tradeoff is that one worker serialises across CPU cores and leaves nothing for failover, which is acceptable on a
+  loopback proxy handling one user but not obviously right in general. **No change was kept**: the instrumented
+  `log_format` and `access_log` lines were removed, `worker_processes` was restored to `auto`, and
+  `deploy/nginx-local-creator.conf` is byte-identical to the committed version. The finding is recorded so the decision
+  is made deliberately rather than applied silently.
+
+  Implication for R5c: a per-request TLS handshake of about 0.09 s, repeated across the three to six requests a page
+  makes, is a large share of the remaining cold-load time, and it is fixable without changing the rendering model.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

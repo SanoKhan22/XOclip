@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XOclip loading details</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #281d19; background: #fcf8f3; }
+body { margin: 0; }
+main { max-width: 62rem; margin-inline: auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; line-height: 1.6; }
+h1, h2 { line-height: 1.2; }
+h2 { margin-top: 2rem; }
+a { color: #823919; text-underline-offset: .15em; }
+code { background: #f1e7de; padding: .08em .25em; overflow-wrap: anywhere; }
+li + li { margin-top: .55rem; }
+table { display: block; overflow-x: auto; border-collapse: collapse; }
+th, td { padding: .55rem .65rem; border: 1px solid #d5c4ba; vertical-align: top; }
+th { background: #f3e8de; }
+@media print { main { padding: 0; } :root { background: #fff; } }
+</style>
+</head>
+<body>
+<main>
+<h1>XOclip loading details</h1>
+<p><strong>Investigation date</strong> 2026-12-05<br><strong>Environment</strong> Signed-in Chromium, normal dashboard traffic through port <code>8769</code>.<br><strong>Status</strong> Causes documented and fixes proposed. <a href="EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation">R4 in the execution plan</a> tracks implementation and review.</p>
+<h2>What users experience</h2>
+<p>All Videos and repeated opens of a cached project can feel fast. The first open of a video&#39;s clips can pause on a loading state. Creator Clips, Setup, and Activity can show the loading state again every time the user switches tabs. A hard refresh on Home can take several seconds before real project cards appear.</p>
+<p>Two issues account for most of the reproduced wait. The default upstream returns <code>404</code> for the new bootstrap route, so the browser runs the legacy workspace-and-jobs sequence. Separately, Creator tab clicks reload the entire page, clearing the browser&#39;s in-memory query cache and forcing that sequence to start again. On a project with no cached detail, one slow API response delays the clip cards even when navigation itself is fast.</p>
+<h2>Measured in Chromium</h2>
+<p>These are individual wall-clock observations from the signed-in run. Request TTFB is measured from that request&#39;s start. The action times below run from refresh or click to the visible content listed. These samples do not establish percentiles or capacity under load.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th align="right">Time</th>
+<th>What the trace showed</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Hard refresh Home → real project cards</td>
+<td align="right">7,888 ms</td>
+<td>HTML TTFB was 1 ms. Config took 234 ms to first byte, bootstrap returned 404 at 294 ms, the fallback workspace POST took 3,862 ms, and the jobs read then took 3,103 ms.</td>
+</tr>
+<tr>
+<td>First project open from Home → clip cards</td>
+<td align="right">2,349 ms</td>
+<td>The same document stayed open. The project detail API took 2,289 ms to first byte.</td>
+</tr>
+<tr>
+<td>Reopen the same project → clip cards</td>
+<td align="right">76 ms</td>
+<td>Same document and zero API reads in this observation.</td>
+</tr>
+<tr>
+<td>Return to Home with warm cache</td>
+<td align="right">63–84 ms</td>
+<td>The document stayed open and already-loaded cards returned.</td>
+</tr>
+<tr>
+<td>Warm All Videos → existing cards</td>
+<td align="right">24 ms</td>
+<td>Same document. No API responses arrived during this transition.</td>
+</tr>
+<tr>
+<td>Warm sidebar entry → Creator tabs</td>
+<td align="right">44 ms</td>
+<td>Same document. The creator-filtered jobs read then took 2,226 ms to first byte.</td>
+</tr>
+<tr>
+<td>Creator → Setup controls</td>
+<td align="right">7,408–8,411 ms</td>
+<td>Both visits triggered a document reload and the workspace and creator startup sequence.</td>
+</tr>
+<tr>
+<td>Creator → Clips content</td>
+<td align="right">11,456 ms</td>
+<td>The document reloaded before the creator-scoped view could show content.</td>
+</tr>
+<tr>
+<td>Creator → Activity content</td>
+<td align="right">9,438 ms</td>
+<td>The document reloaded and Activity needed a creator-filtered jobs read. Earlier samples showed the header and tabs at 7,908 and 7,917 ms.</td>
+</tr>
+</tbody></table>
+<p>The five Creator tab clicks in the initial loop all loaded a new document. The follow-up Clips and Activity samples also loaded new documents. The follow-up used selectors for actual content or the confirmed empty state. <a href="PROGRESS.md#home-project-and-creator-navigation-investigation">Dated trace summary</a></p>
+<h2>Why it happens</h2>
+<table>
+<thead>
+<tr>
+<th>Confirmed problem</th>
+<th>Where it happens</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The optimized API is still behind the canary</td>
+<td><a href="../deploy/nginx-local-creator.conf#L50">nginx upstream selection</a> and <a href="../saas/web/features/staging/hosted-library.ts#L35">bootstrap fallback</a></td>
+<td>Normal 8769 traffic uses the older upstream. The EU opt-in applies to reads. A bootstrap 404 leads to a personal-workspace POST and then the needed library read.</td>
+</tr>
+<tr>
+<td>Creator tabs break client-side navigation</td>
+<td><a href="../saas/web/features/creators/local-creator-workspace.tsx#L164">Creator tab links</a> and <a href="../saas/web/features/creators/local-creator-setup.tsx#L471">Activity project links</a></td>
+<td>Plain links create a new document. Session startup, the workspace read or fallback, and the creator list can recur. Activity adds a creator-filtered jobs read. Setup can render from the already authorized creator record once it is available.</td>
+</tr>
+<tr>
+<td>Uncached clip detail blocks the first clip cards</td>
+<td><a href="../saas/web/features/projects/local-videos.tsx#L332">Project route</a>, <a href="../saas/web/features/projects/local-videos.tsx#L561">completed-card prefetch</a>, and <a href="../saas/web/features/staging/hosted-library.ts#L179">shared detail query</a></td>
+<td>Hover or keyboard focus can warm detail. A quick click, touch, or direct open can reach the project before the query has data. The measured cache hit shows what the same route can do when detail is available.</td>
+</tr>
+<tr>
+<td>Clip cards and clip playback have different critical paths</td>
+<td><a href="../saas/web/features/projects/project-detail.tsx#L449">Clip Inspector</a> and <a href="PROGRESS.md#eu-rollout-verification">earlier player trace</a></td>
+<td>Project detail provides the cards. The first frame also needs a valid preview grant and a media response. An earlier trace recorded duplicate links calls. Reproduce that separately on the matched release before changing the fallback.</td>
+</tr>
+</tbody></table>
+<p>The difference between a 1 ms document response and nearly 8 seconds to Home cards shows where this run spent time. These traces establish the browser waits and request order. They do not split the old API&#39;s first-byte time between ingress, authentication, and database work.</p>
+<h2>First sign-in, returning users, and 100 active sessions</h2>
+<p>XOclip stores each account&#39;s data in its authorized workspace on shared PostgreSQL. <a href="../saas/api/bootstrap.py#L33">The bootstrap handler</a> reads the signed-in account&#39;s bounded dashboard snapshot. <a href="../saas/data/workspaces.py#L27">Workspace provisioning</a> is idempotent and can create the personal workspace and membership when absent. On the intended path, an existing account makes zero provisioning writes. A new account without a workspace can provision once, then retry bootstrap. The composer, navigation, and onboarding controls can appear while that resolves. Show an empty library once the authenticated response confirms it.</p>
+<p>The <a href="../saas/web/features/staging/hosted-query.tsx#L8">query client</a> is scoped to the signed-in account. Its default freshness window is 30 seconds, and unused queries are retained for five minutes. A fresh document or a return after days still needs session restoration and a snapshot. Within a session, keep known content visible while it revalidates. Keep private responses out of shared caches and signed playback URLs out of durable browser storage.</p>
+<p>A 100-session test should use a realistic mix of hard starts, cached navigation, project reads, Creator tabs, writes, and active-job polling. For scale, 100 active tabs making one polling request every three seconds would add about 33 requests per second before any clicks. That is a workload assumption. Measure the actual request mix, API p95, timeouts, database checkout, and browser time to content. Verify that one account can never see another account&#39;s data. Include a render backlog to check that browsing, saving and playing existing clips remain usable. <a href="CAPACITY.md">Capacity runbook</a> · <a href="EXECUTION.md#r3-measure-dashboard-capacity-separately-from-video-processing">Traffic test plan</a></p>
+<h2>What to do, in order</h2>
+<ol>
+<li><strong>Finish the paired baseline.</strong> On the same authorized account, compare normal 8769 with the EU read canary. Cover repeated Home and Creator navigation, direct URLs, touch without hover, and a return after the freshness window. Record time to shell, real cards or controls, loading duration, document resets, and per-request timing. Preserve the existing <a href="EXECUTION.md#r2-promote-the-matched-release-on-port-8769">promotion and rollback checks</a>.</li>
+<li><strong>Preserve Creator navigation and reuse data.</strong> Replace the Creator tab and Activity project anchors with Next Link. Keep deep links, keyboard access, and Back/Forward. Share the creator-scoped first-page jobs query across Clips and Activity. Render Setup from the authorized creator query. A fresh-cache tab switch should cause zero document reloads and zero repeated config, bootstrap, creator-list, or duplicate creator-jobs reads.</li>
+<li><strong>Make project opens work on quick click and touch.</strong> Share the same detail query key and options for prefetch and rendering. Use the authorized list row to show the project header immediately. Keep known clip cards during revalidation. Test a bounded likely-project prefetch only if trace data shows a remaining gap and request-count tests show headroom. Fetch transcripts, render options and media bytes on demand. A valid inline preview should make zero separate link requests. Exercise expiry and a failed fallback.</li>
+<li><strong>Verify first use and long-absence returns.</strong> Test an established account and an empty authenticated account or isolated fixture. Measure config, bootstrap, provisioning, and first content individually. The established account should make zero provisioning POSTs. A missing personal workspace should need one successful provisioning path. Fix whichever dependency still blocks content on the matched release.</li>
+<li><strong>Review and verify on the production export.</strong> Add held-response regressions to the existing Playwright suites and run desktop and touch cases. Require <strong>under 200 ms p75 to usable content on warm same-account transitions</strong> and <strong>under 300 ms p95 for warm interactive API responses</strong> when testing rollout capacity. Record cold loads and first decoded frame separately. Run the 100-session profile and leave later capacity claims open until they are tested. <a href="EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation">Detailed acceptance checks</a></li>
+</ol>
+<h2>Published patterns and the XOclip decision</h2>
+<ul>
+<li>Next.js prefetches route assets. TanStack Query separately warms the actual application data, using the same query key when navigation renders the destination. <a href="https://nextjs.org/docs/app/guides/prefetching">Next.js prefetching</a> · <a href="https://tanstack.com/query/latest/docs/framework/react/guides/prefetching">TanStack Query prefetching</a></li>
+<li>Figma starts with the visible page or frame and warms likely destinations. Linear keeps workspace data on the client and applies background updates. Their published designs favor fast access to the data the user needs next. <a href="https://www.figma.com/blog/speeding-up-file-load-times-one-page-at-a-time/">Figma engineering</a> · <a href="https://linear.app/now/rebuilding-delta-sync-read-path">Linear engineering</a></li>
+<li>OpusClip is a benchmark for how quick switching should feel. Its public materials describe projects and workspaces. Its private loading implementation is unverified. <a href="https://www.opus.pro/team-workspace">OpusClip workspace</a></li>
+</ul>
+<p>Keep the existing static export, FastAPI, and TanStack Query. Prioritize client-side navigation, targeted prefetch, preserved data during refresh, and the matched regional API. Consider durable client metadata or a broader sync system only if the measured hard-revisit gap persists after those changes.</p>
+<p><strong>Verification still open</strong> Full paired EU route matrix, new-account and long-absence checks, default promotion, and the 100-session test. The browser investigation and this report made no application or routing changes.</p>
+</main>
+</body>
+</html>
