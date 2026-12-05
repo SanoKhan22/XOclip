@@ -429,37 +429,34 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   capped. Then 50% and 100% of S2 before anything near S3. Assumptions A1–A3 are labelled so R3b tests the model rather
   than inheriting it.
 
-- [x] **R3b. Highest passing profile: 50 req/s. First bottleneck: the nginx proxy, not the API.**
-  Fixed arrival rate, authenticated, EU default, mixed traffic (navigation + Favourites writes + status polls), each
-  sustained step held 180 s after a 20 s warm-up. Full detail in [CAPACITY](CAPACITY.md#dashboard-saturation-ramp-r3b-2026-12-05).
+- [x] **R3b. Highest passing profile: 50 req/s. First bottleneck: Modal's concurrency cap.**
+  Fixed arrival rate, authenticated, EU default, mixed traffic, 180 s per step after a 20 s warm-up. Detail and the
+  superseded first conclusion are in [CAPACITY](CAPACITY.md#correction-the-ceiling-is-modals-concurrency-cap-not-the-proxy-2026-12-05).
 
   | Offered | Achieved | Complete | `api` p95 | Wall p95 | Failures |
   | ---: | ---: | --- | ---: | ---: | --- |
   | 50 req/s | **50.0** | yes | 147 ms | — | 0 |
-  | 75 req/s | **66.8** | **no**, 1,058 queued | 150 ms | 2,455 ms | 0 |
-  | 100 req/s | **63.0** | **no**, 3,676 queued | 149 ms | 3,104 ms | 0 |
-  | 150 req/s, 10 s | **157.0** | yes | 155 ms | 3,106 ms | 0 |
-  | 75 req/s **direct** | **74.6** | **yes** | 140 ms | 2,329 ms | 0 |
+  | 75 req/s | 70.7–71.3 | **no**, ~500 queued | 150 ms | 2,297 ms | 0 |
+  | 100 req/s | 63.0 | **no**, 3,676 queued | 149 ms | 3,104 ms | 0 |
+  | 150 req/s, 10 s burst | **157.0** | yes | 155 ms | 3,106 ms | 0 |
 
-  **The bottleneck is the proxy.** The same 75 req/s offered directly to the EU API completed **74.6 of 75**; through
-  nginx it completed **66.8** with 1,058 calls still queued after a 60 s drain. `api` p95 stayed at 140–155 ms in every
-  run including the ones that queued, so the handler was never the constraint. The container runs `worker_processes auto`
-  on 12 CPUs with `keepalive 4` per worker and no `proxy_cache`, and pays a fresh TLS handshake to Modal per request —
-  which is the transport term R5c measured as 76% of the interactive path.
+  **The bottleneck is Modal's concurrency cap: `max_containers=2` × `max_inputs=4` = 8 in-flight requests.** Little's Law
+  with the measured `api` p50 of 112 ms gives 8 / 0.112 = **71.4 req/s**; the observed served rate was **71.6** direct and
+  70.7–71.3 through both proxies. The agreement is exact and it is the same with, without, and with a larger nginx
+  `keepalive`, so the proxy is not involved.
 
-  **Pass conditions:** Playwright warm transitions **p75 47 ms** (p95 83) with 10 transitions and 0 failures while 50
-  req/s ran — passes the 200 ms target. Writes **neither lost nor duplicated**: 77 writes at 50 req/s, all 200, none
-  failed. Zero unexpected 5xx in every sustained step. Warm interactive p95 passes on `api` (147–155 ms) but **fails on
-  wall time (2.4–3.1 s)** once the proxy queues — so the 300 ms target holds only at the passing profile.
+  **Corrected mid-task.** R3b first reported the nginx proxy as the bottleneck, based on 75 req/s through the proxy
+  (66.8, queued) versus 75 req/s direct (74.6, complete). That comparison was uncontrolled — 180 s `prefetch-on` against
+  90 s `prefetch-off`. Rerunning all three paths identically gave 70.7 / 71.3 / 71.6, which falsifies the proxy
+  hypothesis outright. The corrected finding is recorded rather than the original.
 
-  **One transient, recorded so nobody re-derives it:** an early 50 req/s run produced 97 × 502 and 1 × 504 with nginx
-  logging `connect() failed (113: Host is unreachable)`. All three upstream IPs answered normally from the host and from
-  inside the container minutes later, and the repeat at the same rate had zero errors. Transient egress, not capacity.
+  **Pass conditions:** Playwright warm transitions **p75 47 ms** (p95 83, 0 failures) while 50 req/s ran — passes the
+  200 ms target. Writes neither lost nor duplicated (77 writes, all 200). Zero unexpected 5xx. Warm interactive p95 passes
+  on `api` (147–155 ms) at every rate, but wall time exceeds 300 ms once the 8-slot limit is passed.
 
-  **Both remediation paths are already blocked elsewhere.** Raising `keepalive` needs the image's `nginx.conf` (R5b-1,
-  blocked), and lowering `worker_processes` to 2 measured *better* on warm TTFB and burst in R5b-1 but is unreachable for
-  the same reason. That makes the proxy ceiling the single highest-value unblock in the capacity sequence, and it is a
-  deployment change rather than a tuning one.
+  **Next action:** the ceiling moves by raising `max_containers` or `max_inputs`, a Modal deployment change whose cost must
+  be checked against A3 first. Not applied. This also means **R5b-1's worker-count question is moot for throughput** —
+  the proxy never was the constraint — which lowers its priority rather than unblocking it.
 - [ ] **R3c. Backlog behaviour proven on a fresh environment; the dashboard half is blocked on R3b.**
   Ran the documented procedure end to end on 2026-12-05: disposable PostgreSQL 17, all 20 migrations, the restricted
   `xoclip_api_test` role with the CI grants, a **freshly recreated database per run** (the harness refuses a populated

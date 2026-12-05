@@ -1014,6 +1014,32 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
   for any of it; both are recorded in CAPACITY.md so the next agent does not rediscover them.
 
 
+- 2026-12-05 — **CORRECTION to the R3b entry below: the bottleneck is Modal's concurrency cap, not the nginx proxy.**
+  I reported the proxy as the bottleneck from a comparison that was not controlled — 75 req/s through the proxy for 180 s
+  at `prefetch-on` versus 75 req/s direct for 90 s at `prefetch-off`. Two variables differed, and I concluded from one
+  apparent difference.
+
+  Rerunning all three paths with identical conditions:
+
+  | Path | Achieved | Complete | Queued | Wall p95 | `api` p50 |
+  | --- | ---: | --- | ---: | ---: | ---: |
+  | Baseline proxy 8769, `keepalive 4` | 70.7 / 75 | no | 498 | 2,297 ms | 112 ms |
+  | Tuned proxy 8770, `keepalive 64` | 71.3 / 75 | no | 536 | 2,283 ms | 111 ms |
+  | Direct to EU API, no proxy | 71.6 / 75 | no | 423 | 2,268 ms | 112 ms |
+
+  All equivalent within noise. **The proxy is not the constraint**, and raising `keepalive` 4 → 64 changes nothing.
+
+  **The real ceiling is `max_containers=2` × `max_inputs=4` = 8 in-flight requests.** Little's Law with the measured `api`
+  p50 of 112 ms gives 8 / 0.112 = **71.4 req/s**, against **71.6 observed** on the direct path. The agreement is exact, and
+  the ceiling is identical through both proxies and with none.
+
+  **Consequences worth acting on.** The 50 req/s passing profile stands (it is below 71.4). Raising the ceiling means
+  raising `max_containers` or `max_inputs` — a Modal change to price against A3, not an nginx tuning task. And **R5b-1's
+  worker-count question is moot for throughput**: the proxy was never the limit, so that task drops in priority rather than
+  being the unblock I called it.
+
+  A throwaway proxy container was used for the A/B and has been removed; the live 8769 container was never reconfigured.
+
 - 2026-12-05 — **R3b closed: 50 req/s is the highest passing profile, and the nginx proxy is the first bottleneck.**
 
   Fixed arrival rate, authenticated, mixed traffic (navigation + Favourites writes + status polls), 180 s per step after

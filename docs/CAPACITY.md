@@ -69,6 +69,39 @@ learn repeatedly.
 Modal render cost, or provider scheduling. The 150 req/s burst completing in full while 100 req/s sustained queued is
 consistent with a proxy that absorbs short bursts but cannot hold a sustained connection rate.
 
+### Correction: the ceiling is Modal's concurrency cap, not the proxy, 2026-12-05
+
+**The R3b conclusion above was wrong, and this supersedes it.** R3b compared 75 req/s through the proxy (66.8 achieved,
+queued) with 75 req/s direct to the API (74.6 achieved, complete) and concluded the proxy was the bottleneck. That
+comparison was **not controlled**: the proxy run was 180 s at `prefetch-on` and the direct run was 90 s at `prefetch-off`.
+Rerunning all three paths with identical conditions overturns the finding.
+
+| Path | Achieved | Complete | Queued | Wall p95 | `api` p50 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Baseline proxy 8769, `keepalive 4` | 70.7 / 75 | no | 498 | 2,297 ms | 112 ms |
+| Tuned proxy 8770, `keepalive 64` | 71.3 / 75 | no | 536 | 2,283 ms | 111 ms |
+| **Direct to EU API**, no proxy | **71.6 / 75** | no | 423 | 2,268 ms | 112 ms |
+
+All three are equivalent within noise, so **the proxy is not the constraint** and raising `keepalive` from 4 to 64 changes
+nothing measurable. That hypothesis is falsified.
+
+**The real ceiling is the Modal concurrency cap.** The EU API is deployed with `max_containers=2` and
+`@modal.concurrent(max_inputs=4)`, so at most **8 requests** are in flight no matter what is in front of it. Little's Law
+with the measured `api` p50 of 112 ms gives 8 / 0.112 = **71.4 req/s**, against **71.6 observed on the direct path**. The
+agreement is exact, and the same ceiling appears through both proxies and with none.
+
+**What actually limits the system, in order:** 8 concurrent request slots, then above that a queue that grows without
+bound (the client sees wall p95 of ~2.3 s while the handler still answers in 112 ms). Raising it means raising
+`max_containers`, `max_inputs`, or both — a Modal deployment change whose cost must be checked against A3 before it is
+proposed, not an nginx setting.
+
+**The 50 req/s passing profile from R3b is unaffected** — it sits below 71.4 req/s, which is why it completed cleanly.
+Every failing step was above the concurrency ceiling.
+
+**Process note, third time in one task.** A single comparison that differed in two variables produced a confident and
+wrong bottleneck claim. The correction required rerunning all three paths under identical conditions, which is what should
+have happened before the first conclusion was recorded.
+
 ### Backlog profile re-run with the documented environment, 2026-12-05
 
 Reproduced on a fresh disposable PostgreSQL 17 built from all 20 migrations with the restricted `xoclip_api_test` role,
