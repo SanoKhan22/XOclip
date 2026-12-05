@@ -267,6 +267,32 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   loading that same chunk. Documented in [Rolling back the dashboard export](HOSTED-STAGING.md#rolling-back-the-dashboard-export),
   including the requirement to roll back proxy and export **together** and to restart the container afterwards.
 
+- 2026-12-05 — **R2c closed: one synthetic job ran the full lifecycle through the promoted default.** Submitted a
+  6-second generated MP4 (h264 video plus an AAC tone) through the ordinary 8769 Home composer, with no header
+  injection, against `default xoclip_eu_api`.
+
+  | Step | Evidence |
+  |---|---|
+  | Job | `64033119-4081-42ea-a4c0-c1e4da360050`, `source_seconds` 6 |
+  | Attempt | `70c0150b-0f67-491d-bb2a-cef2e7de0787`, attempt 1, `done` |
+  | Lifecycle | `queued` at 02:15:05 → `running` ("Writing the transcript") at t+10 s → `done` ("No clips found") at t+20 s |
+  | Usage reservation | `used_seconds` **6**, exactly the source duration, one reservation |
+  | Publication | no clips, explained below |
+
+  **No clip was published and that is correct for this input.** The fixture is a colour test pattern with a sine tone,
+  so the transcript came back with `word_count: 0` and `size_bytes: 2`, and the worker reported "No clips found". The
+  job therefore proves admission, dispatch, claim, transcription, completion and usage accounting on the promoted
+  default, but it does **not** prove publication of a rendered clip. Playback of an already-published clip was verified
+  earlier in R2d (`50478df3-…` opened with three clips), so the promoted default serves published media correctly.
+
+  Two blocker notes worth keeping. The Home composer **rejects an MP4 with no audio track** ("Upload an MP4 with audio
+  and a readable video length"), which is correct and cost one attempt using `web/brand/xoclip-demo-clean.mp4`. And a
+  failed attachment stays in the composer draft after an error, so a retry must reload the page or the stale item is
+  resubmitted. Data after the run: 33 jobs, 35 attempts, 34 uploads.
+
+  Cost: December metered spend reads **$0.6863** after the run, so this job added about **$0.004** — under the
+  $0.012 estimate — and billed cost remains **$0.00** against the trial credits.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
