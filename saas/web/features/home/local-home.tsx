@@ -10,7 +10,7 @@ import { creatorHref, useLocalCreators } from "@/features/creators/local-creator
 import { LinkComposer } from "@/features/projects/local-library";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { dashboardJob } from "@/features/staging/hosted-library";
-import { VideoCard } from "@/features/projects/local-videos";
+import { PrefetchCompleted, VideoCard } from "@/features/projects/local-videos";
 import type { UploadLimits } from "@/features/projects/local-upload";
 
 const studio = "http://127.0.0.1:8768/app";
@@ -124,7 +124,7 @@ export function DashboardHome({ hosted = false }: { hosted?: boolean }) {
           <div className="card-head"><h2 id="recent-clip-jobs">Recent jobs</h2><Link className="back-link" href="/videos/">View all videos</Link></div>
           {cloud.library?.rows.length ? <ul className="saved-videos-grid">{cloud.library.rows.slice(0, 3).map((row) => (
             <li key={row.id}><VideoCard job={dashboardJob(row, row.filename)} hosted onIntent={() => cloud.prefetchDetail(row.id)} /></li>
-          ))}</ul> : cloud.library ? <p>Your videos will appear here after you make clips.</p>
+          ))}{hosted && <PrefetchCompleted jobs={cloud.library.rows.slice(0, 3).map((row) => dashboardJob(row, row.filename))} prefetch={cloud.prefetchDetail} />}</ul> : cloud.library ? <p>Your videos will appear here after you make clips.</p>
             : !cloud.user ? <p>Sign in to see your videos.</p>
             : !cloud.libraryError && <p role="status">Loading recent jobs…</p>}
         </section>

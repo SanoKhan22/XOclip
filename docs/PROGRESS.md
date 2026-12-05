@@ -406,6 +406,23 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   intended behaviour, the log is consistent with a confirmed click, and there is no bug. The false finding is
   retracted and the task opened for it has been removed.
 
+- 2026-12-05 — **R4c done: opening a project is now served from cache on both entry points.** Measured the gap first.
+  On All Videos the cards are `<button onClick>` with `history.pushState`, so there is no route prefetch, and
+  `prefetchDetail` only ran on `onPointerEnter` / `onFocus`. A touch screen has neither, and a fast click beats them:
+  clicking without hover cost **287 ms** with a visible loading state and two API requests
+  (`/detail` 261 ms TTFB, `/clip-choices` 200 ms TTFB).
+
+  Added `PrefetchCompleted` in `local-videos.tsx`, used by All Videos and by Recent jobs on Home. It warms the detail
+  for up to **three completed projects** through the same cache key the click uses, inside `requestIdleCallback` with a
+  2 s timeout and a 600 ms timer fallback for browsers without it. It is deliberately bounded so a long library does
+  not become a burst of requests, cached by `prefetchDetail`'s own guard, and cancelled on unmount.
+
+  Measured on the production export, fast click with no hover, three consecutive rounds: **11 ms, 11 ms, 13 ms**, no
+  loading state, **zero API requests**. Home: **19 ms**, zero requests. A project outside the prefetched three still
+  opens correctly, and a hard reload of `/videos/?job=<id>` is unaffected, so nothing depends on the warm cache.
+
+  Result: **287 ms → 11–13 ms** on the interaction that used to make opening a project feel slow.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
