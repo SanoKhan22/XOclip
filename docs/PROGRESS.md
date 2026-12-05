@@ -739,6 +739,28 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   user-facing work, then the 26 req/s rerun on corrected tooling, the proxy timeout tested against an unreachable peer,
   and the 100-session mixed gate with synthetic identities plus a few instrumented browsers.
 
+- 2026-12-05 — **F5 closed: both live journeys verified, and my "no evidence" claim was wrong.** I had recorded that
+  nothing showed a real spoken video becoming captioned clips. That came from generalising one smoke test's outcome
+  instead of querying the database. Three real jobs over the 45 s minimum have published stored, captioned clips:
+
+  | Job | Source | Clips | Captions | Stored |
+  | --- | ---: | ---: | ---: | --- |
+  | `9a0ac023…` | **1,225 s** | 5 | 3 | 11.6 MB files in R2 |
+  | `50478df3…` | 129 s | 3 | 3 | yes |
+  | `a11e7350…` | 61 s | 2 | 2 | yes |
+
+  Titles come from real speech ("Shrimp Uses Bubble to Stun Fish"), object keys resolve to workspace-scoped R2 paths,
+  and clip durations match the requested spans.
+
+  **Second-account isolation tested against the live default**, signed in as one account while requesting another's
+  resources: own workspace and own job detail **200**; foreign workspace, foreign job, and — the case that matters — **a
+  foreign job id paired with a workspace I do own** all returned **404** with the not-found body. Using 404 rather than
+  403 is correct: a distinct forbidden would confirm the object exists.
+
+  This was already covered by [`tests/test_hosted_identity.py:161`](../tests/test_hosted_identity.py), which asserts
+  `foreign.status_code == missing.status_code == 404 and foreign.json() == missing.json()` among 80 assertions. The live
+  probe confirms the deployed path matches; no new test was added and none was needed.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

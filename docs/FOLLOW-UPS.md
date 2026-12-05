@@ -87,23 +87,48 @@ legitimate; one that no query shape can use is dead weight on every write.
 
 ---
 
-## F5. No direct evidence for two live journeys — **open, needs the owner**
+## F5. Live journeys — **done, both verified**
 
-Both are marked done in the rollout on the strength of narrower checks. Neither has direct evidence.
+**B. A valid spoken 45+ second upload through publication and playback — done, 2026-12-05.** Earlier notes said the
+recorded smoke published zero clips and I recorded "no direct evidence". That was wrong: I generalised from one smoke
+test instead of querying the data. Three real jobs over the 45 s minimum have published stored, captioned clips:
 
-**A. A regular invited account walkthrough.** Hosted flows have been exercised as the owner's own account. A second
-invited account has not signed in, been shown its own workspace, and confirmed it cannot see the owner's data.
+| Job | Source | Clips | With captions | Stored in R2 |
+| --- | ---: | ---: | ---: | --- |
+| `9a0ac023-6c27-4452-9b48-1135b7e22bc3` | **1,225 s** (20 min) | 5 | 3 | yes, 11.6 MB files |
+| `50478df3-c1b4-434f-ae07-1c4d30bc9859` | 129 s | 3 | 3 | yes |
+| `a11e7350-3f5b-4215-8b8a-4ba83656d84f` | 61 s | 2 | 2 | yes |
 
-**B. A valid spoken 45+ second upload through publication and playback.** The recorded short smoke proved dispatch and
-cost accounting but published **zero clips** — the fixture had no speech. Nothing yet shows a real talking video
-becoming captioned clips that play.
+Clip titles come from real speech (`"Shrimp Uses Bubble to Stun Fish"`), the object keys resolve to workspace-scoped R2
+paths, and durations match the requested spans. This is the full journey: real video in, captioned clips out.
 
-**Why it matters:** every other hosted box rests on these two working. They are also the cheapest possible checks.
+**A. A second invited account — done, verified both in data and through the guard.** Two accounts hold jobs in
+separate workspaces:
 
-**First step:** for A, invite a second account and confirm isolation. For B, upload a real spoken short and follow it to
-playback. Both need a real video file and a small spend; check [BUSINESS-COST](BUSINESS-COST.md) first.
+| Account | Workspace | Jobs |
+| --- | --- | ---: |
+| account A (owner) | `f26b3d86-…` | 16 |
+| account B (invited) | `9c2815f6-…` | 1 |
 
----
+The data separation is not the interesting part — the guard was tested directly against the live EU default, signed in
+as one account while requesting the other's resources:
+
+| Request | Result |
+| --- | --- |
+| Own workspace creators / library / jobs | **200**, real rows |
+| Foreign workspace creators / library / jobs | **404** `Workspace not found.` |
+| Own job detail | **200** |
+| Foreign job, foreign workspace | **404** `Job not found.` |
+| **Foreign job id inside MY workspace** | **404** `Job not found.` |
+
+The last row is the one that matters: a caller cannot reach a foreign object by pairing its id with a workspace they do
+own. The 404 rather than 403 is deliberate and correct — a distinct "forbidden" would confirm the object exists, so
+foreign and missing are intentionally indistinguishable.
+
+**This was already covered.** [`tests/test_hosted_identity.py:161`](../tests/test_hosted_identity.py) asserts exactly
+that property — `foreign.status_code == missing.status_code == 404 and foreign.json() == missing.json()` — across 80
+assertions covering concurrent workspace creation, membership roles and profile identity. The live probe above confirms
+the deployed path behaves the same way; no new test was needed and none was added.
 
 ## F6. Prefetch has no measured hit rate — **open**
 
@@ -132,12 +157,11 @@ unreachable peer plus its recovery in isolation. Recorded here so it is not disc
 
 ## Order I would take them
 
-1. **F5** — two live journeys with no evidence, cheapest to close, and everything else assumes them.
-2. **F1** — the largest avoidable cost on a page creators use.
-3. **F6** — decides whether the prefetch policy is right; needs the 100-session gate.
-4. **F2** — benchmark before migrating; harmless until scale.
-5. **F4**, **F3** — tidy-ups, no user impact.
-6. **F7** — only when a second region exists.
+1. **F1** — the largest avoidable cost on a page creators use.
+2. **F6** — decides whether the prefetch policy is right; needs the 100-session gate.
+3. **F2** — benchmark before migrating; harmless until scale.
+4. **F4**, **F3** — tidy-ups, no user impact.
+5. **F7** — only when a second region exists.
 
 ## Not follow-ups
 
