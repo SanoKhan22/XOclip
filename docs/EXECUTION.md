@@ -466,6 +466,13 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   concurrent polling and a few instrumented browsers measuring real clicks under load — browser responsiveness under
   server load does not require 100 Chromium instances on one machine, which is what the first pass wrongly assumed.
 
+### Follow-ups outside the rollout checklist
+
+[FOLLOW-UPS.md](FOLLOW-UPS.md) holds findings that surfaced while measuring and are not rollout tasks: the `auth_http`
+cost on Usage and Ops, the missing index for the general job list, a redundant and misnamed index, nine never-scanned
+indexes, two live journeys with no direct evidence, the prefetch hit rate, and the multi-region change `max_fails=0`
+will need. Read it before deciding a measurement is done.
+
 ### Route baseline
 
 `saas/web/scripts/route-baseline.mjs`, run as `npm run baseline:routes`, writes

@@ -124,6 +124,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `saas/web/` | Shared hosted Next.js dashboard for creators and operators |
 | `docs/BUSINESS-COST.md` | Allowance, verified rates, cost at scale, and the dated spending ledger |
 | `docs/CAPACITY.md` | Workload in requests per second, and the offline capacity harness |
+| `docs/FOLLOW-UPS.md` | Findings outside the rollout checklist, with reproductions and an order |
 | `web/index.html` | Legacy dashboard behavior reference |
 | `web/dashboard.css`, `web/dashboard.js` | Dashboard styles and behavior, with no build step |
 
