@@ -483,7 +483,7 @@ export function CreatorActivity({ creator, jobs }: { creator: LocalCreator; jobs
           <li key={job.id}>
             {job.created_at && <time dateTime={job.created_at} title="Submitted">{when(Date.parse(job.created_at) / 1000)}</time>}
             <div>
-              <a className="font-medium underline underline-offset-2" href={`/videos/?job=${encodeURIComponent(job.id)}`}>{job.filename}</a>
+              <Link className="font-medium underline underline-offset-2" href={`/videos/?job=${encodeURIComponent(job.id)}`}>{job.filename}</Link>
               <div>{recordedActivityStatus(job)}{(job.attempt_count ?? 0) > 1 ? ` · ${job.attempt_count} attempts` : ""}</div>
             </div>
           </li>

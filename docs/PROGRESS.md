@@ -172,6 +172,30 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   writes, which is the acceptance condition R2c and the owner review both asked for. The 978 ms bootstrap in that trace
   is network and cold start, not the query; `sql` measured 19–22 ms warm.
 
+- 2026-12-05 — **R4b done: Creator tabs no longer reload the document.** Clicking a Creator tab used to destroy the
+  document, which wiped the account-scoped query cache and replayed session startup, the workspace read and the
+  creator list. Replaced the plain anchors with Next `Link` in `local-creator-workspace.tsx` (the Clips, Setup,
+  Activity and Live tabs) and in the Activity project rows in `local-creator-setup.tsx`. The `id` and `tab` query
+  parameters, `aria-current`, deep links and keyboard access are unchanged.
+
+  Measured on the production export with ordinary traffic, after the R2c promotion:
+
+  | Transition | Before | After |
+  |---|---|---|
+  | Clips → Setup → Activity → Clips | 7,408–11,456 ms, **new document each time** | **101–103 ms**, one document, **zero API calls** |
+  | Back / Forward across tabs | — | correct `tab` restored, still one document |
+
+  The tab switch now costs nothing because the shell and the creator-scoped rows are already in the cache. The one
+  remaining plain anchor in this area is `local-creator-live.tsx`, which links to `/project/?localJob=…`; that is a
+  Studio-only route and the hosted shell does not reach it.
+
+  **Fixture wrinkle found while verifying.** The hosted browser suites inject their fake Supabase project by mocking
+  `/staging/config`. R5a deliberately removed that request, so a fully inlined build makes 30 of those cases fail with
+  "element not found" even though the dashboard is correct. They pass (30/30) against a build without the inlined
+  values. This is a test-harness limitation, not a regression, and it needs a fixture change before R4e can run
+  against an inlined build: either let the suites override the project through an init script or keep a build without
+  inlined values for fixture runs. Recorded so the next agent does not mistake it for a product bug.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

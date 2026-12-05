@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDownWideNarrow, Film, Filter, LayoutGrid, List } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -165,8 +166,8 @@ export function LocalCreatorWorkspace() {
         {tabs.map(([tab, title]) => {
           const total = tab === "clips" ? count : tab === "activity" ? activity : 0;
           const live = tab === "live" && creator.live_job;
-          return <a key={tab} href={`/creators/?id=${encodeURIComponent(creator.id)}&tab=${tab}`}
-            aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</a>;
+          return <Link key={tab} href={`/creators/?id=${encodeURIComponent(creator.id)}&tab=${tab}`}
+            aria-current={section === tab ? "page" : undefined}>{title}{total ? ` (${total > 99 ? "99+" : total})` : ""}{live ? " · recording" : ""}</Link>;
         })}
       </nav>
       {hosted && section === "clips" ? <HostedCreatorClips key={creator.id} creatorId={creator.id} preferences={preferences} update={update} panel={panel} setPanel={setPanel} /> : showCloudActivity ? (
