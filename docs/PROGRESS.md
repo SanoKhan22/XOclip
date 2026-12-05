@@ -219,6 +219,39 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Implication for R5c: a per-request TLS handshake of about 0.09 s, repeated across the three to six requests a page
   makes, is a large share of the remaining cold-load time, and it is fixable without changing the rendering model.
 
+- 2026-12-05 — **R2d rehearsed: the proxy rollback works, and data survives it. The export rollback has a real gap.**
+  Rehearsed on the live environment by moving the default back to US East, verifying, then restoring EU.
+
+  **Rollback target works.** With `default xoclip_us_api` restored: bootstrap returned **404** (the old behaviour),
+  `/v1/workspaces/personal` **401**, and the EU canary stayed reachable through the header at **401**, so both origins
+  were available at once. The dashboard degraded gracefully exactly as designed: the trace showed bootstrap 404, then
+  usage, the provisioning POST, jobs and creators all 200, and **Home rendered** with the composer. A saved project
+  (`50478df3-c1b4-434f-ae07-1c4d30bc9859`) opened with its three clips and scores intact.
+
+  **Data survived.** Counts before and after the whole cycle were identical: **32 jobs, 34 attempts, 28 clips,
+  13 workspaces, 32 uploads, 3 library items**. No commit in `0c72ad6..HEAD` touches `saas/data/migrations/`, so the
+  promotion carried no schema change and there is no reverse-migration risk.
+
+  **Restore verified.** `deploy/nginx-local-creator.conf` is byte-identical to `HEAD` (`git diff` empty). After
+  restoring, bootstrap returned **200**, no provisioning POST appeared, three API requests, last API byte **1,189 ms**,
+  and Home rendered.
+
+  **The gap: the export is not versioned.** `saas/web/out` is gitignored (`saas/web/.gitignore:3`), so rolling back the
+  frontend means rebuilding from an older commit, which needs a `git archive` plus a full `npm install` and build —
+  measured as 119 source files and no `node_modules` in an extracted copy. The rehearsal could not finish that step in
+  place. This matters because the export and the proxy are promoted independently: reverting the upstream alone leaves
+  the new frontend running, and that pair was never the reviewed combination. **Recommended fix, not yet done:** keep
+  the last known-good export alongside `out/` (3.0 MB) and record its commit, or tag the commit the export was built
+  from so the rebuild target is unambiguous. Until then, record the export commit next to any promotion.
+
+- 2026-12-05 — **R2c reopened: the promotion checks passed but the submit-one-job check was never run.** The earlier
+  checkoff covered bootstrap 200, zero provisioning POSTs, anonymous 401 and off-origin 403, which all still hold. It
+  did **not** cover the last clause of R2c: submit one short synthetic MP4 through ordinary 8769 and correlate
+  admission, worker claim and publication through queued → running → done, one usage reservation and playback of the
+  published clip. `xoclip.jobs` shows **zero jobs created on 2026-12-05**, so no submission was made against the
+  promoted default. The box is reopened rather than left checked. Remaining action: run that one bounded job under the
+  agreed ceiling, then close R2c with the job and attempt ids.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
