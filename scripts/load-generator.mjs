@@ -13,12 +13,18 @@
  *   --duration   seconds after warm-up (default 180)
  *   --warmup     seconds excluded from the report (default 20)
  *   --concurrency  max requests in flight (default 32)
- *   --profile    prefetch-on | prefetch-off | prefetch-capped | mixed (default mixed)
+ *   --profile    prefetch-off | proposed-one | prefetch-on (required)
  *   --out        JSON output path
  *
- * Profiles reproduce the measured navigation mix from docs/baselines/route-baseline.json. `prefetch-on` is the shipped
- * build (4.90 calls per navigation), `prefetch-off` is 2.95, and `prefetch-capped` sits between them because one
- * speculative read succeeds per navigation instead of three.
+ * Profiles reproduce the measured navigation mix from docs/baselines/route-baseline.json. They are named for what the
+ * code actually does, because a profile name that no longer matches a policy silently produces numbers for the wrong
+ * system:
+ *
+ *   prefetch-off    0.00 speculative reads per page  (2.95 calls/navigation)
+ *   proposed-one   1 read per page                 (3.60) - NOT IMPLEMENTED, for comparison only
+ *   prefetch-on    up to 3 reads, one at a time    (4.90) - what `PrefetchCompleted` ships today
+ *
+ * `--profile` is required. There is no default: a default silently measures whichever policy happens to be first.
  *
  * Uses anonymous requests by default, which exercise the same routing, nginx hop, Modal container and SQL path as a
  * signed-in read while returning 401 quickly. Signed-in runs need XOCLIP_LOAD_TOKEN, and are far more expensive per
@@ -39,7 +45,7 @@ const RATE = Number(arg("rate", "26"));
 const DURATION = Number(arg("duration", "180"));
 const WARMUP = Number(arg("warmup", "20"));
 const MAX_IN_FLIGHT = Number(arg("concurrency", "32"));
-const PROFILE = arg("profile", "mixed");
+const PROFILE = arg("profile", undefined);
 const OUT = arg("out", "");
 
 const TOKEN = process.env.XOCLIP_LOAD_TOKEN ?? "";
@@ -85,12 +91,27 @@ const NARRATIVE_MIX = [
  * compared against what ships, and it is never reported as the current behaviour.
  */
 const SPECULATIVE_BY_PROFILE = {
-  "prefetch-on": { perPage: true, count: SPECULATIVE, sequential: true },
-  "prefetch-off": { perPage: true, count: 0, sequential: true },
-  "proposed-one": { perPage: true, count: 1, sequential: true },
-  mixed: { perPage: true, count: SPECULATIVE, sequential: true },
+  "prefetch-off": { count: 0, sequential: true, shipped: false },
+  "proposed-one": { count: 1, sequential: true, shipped: false },
+  "prefetch-on": { count: SPECULATIVE, sequential: true, shipped: true },
 };
-const policyFor = SPECULATIVE_BY_PROFILE[PROFILE] ?? SPECULATIVE_BY_PROFILE.mixed;
+
+// Refuse an unknown profile. Falling back to a default would label a run with a policy it did not use, which is the
+// exact failure this file exists to avoid: a plausible number attached to the wrong system.
+if (PROFILE && PROFILE in SPECULATIVE_BY_PROFILE && SPECULATIVE_BY_PROFILE[PROFILE].count > 0
+    && !(process.env.XOCLIP_LOAD_JOB_IDS ?? "").trim()) {
+  // A speculative profile cannot emit its reads without real job ids, so it would silently collapse onto the
+  // prefetch-off profile while still reporting itself as prefetch-on. Refuse rather than mislabel.
+  console.error(`--profile ${PROFILE} warms project details, so it needs XOCLIP_LOAD_JOB_IDS.\n` +
+    `Without real job ids it would measure the prefetch-off policy while reporting this one.`);
+  process.exit(2);
+}
+if (!PROFILE || !(PROFILE in SPECULATIVE_BY_PROFILE)) {
+  const known = Object.keys(SPECULATIVE_BY_PROFILE).join(", ");
+  console.error(`Unknown --profile ${PROFILE ? `"${PROFILE}"` : "(missing)"}.\nUse one of: ${known}.`);
+  process.exit(2);
+}
+const policyFor = SPECULATIVE_BY_PROFILE[PROFILE];
 /** Pages that warm a project list at all. Home and All Videos do; the rest do not. */
 const speculativeFor = (kind) => ((kind === "home" || kind === "videos") ? policyFor.count : 0);
 
@@ -273,7 +294,7 @@ function finish() {
     startedUtc: startUtc,
     base: BASE,
     profile: PROFILE,
-    speculativePolicy: { count: policyFor.count, sequential: policyFor.sequential, shipped: PROFILE !== "proposed-one" },
+    speculativePolicy: { count: policyFor.count, sequential: policyFor.sequential, shipped: policyFor.shipped },
     authenticated: Boolean(TOKEN),
     expectedStatuses: EXPECT,
     offeredRatePerSecond: RATE,
