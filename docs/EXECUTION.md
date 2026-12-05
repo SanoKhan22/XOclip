@@ -416,6 +416,76 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
 - [ ] **R3c. Prove a backed-up render queue leaves the dashboard usable.** Use disposable PostgreSQL and the existing [capacity harness](CAPACITY.md#local-api-and-database-load-check). Run `python -m scripts.check_hosted_capacity --backlog 0 --submissions 200 --concurrency 10`, then repeat with `--backlog 10000` at concurrency 10 and 20, starting with the fresh test database as documented. Run the dashboard checks from R3b against the isolated backlog environment with real browsing and save requests alongside synthetic admissions and polls. The existing harness measures admissions and status in separate phases, so collect mixed traffic separately. Pass if browsing and saves keep their R3b budgets, existing clip playback works, pending clips show a queued state, and replays keep one reservation and one attempt. Reuse A1 for scheduled recovery, Stop and rollback. Use [A3](#a3-capacity-and-budget-release-gate) to measure worker cost and duration before proposing a worker cap.
 - [ ] **R3d. Fix only the first measured limit, then rerun the identical profile.** If excess requests dominate, inspect `saas/web/features/staging/hosted-library.ts` and the existing query hooks for polling or redundant reads. If API queueing dominates, review the container and input limits in `saas/workers/modal_api_eu.py` against pool size and the observed database connection budget before changing them. If only clip queue age rises, use `scripts/simulate_recorded_capacity.py` with measured durations and cost to review the recorded worker cap separately. For any change, record the failing target, reproduce it with the existing harness or a focused regression, review the smallest fix, and attach before/after results. Leave capacity beyond the tested profile unverified.
 
+### R4. Keep Home, project clips and Creator tabs usable during navigation
+
+Run R4a against the default and candidate before calling R2 complete. Fix reproduced client issues independently of the routing change, then run R4e against the matched release. **R4 covers browser behaviour; [R5](#r5-remove-the-transport-and-render-overhead-behind-every-request) covers the transport and rendering cost underneath it.** Neither reaches the R4e targets alone: R4 removes reloads and uncached fetches, R5 removes the per-request connection setup, the blocking config round-trip and the empty-shell waterfall. The earlier warm Home ↔ All Videos measurement covers one path; the new acceptance cases cover repeated Home, project detail, and Creator Clips, Setup and Activity.
+
+**Known behavior.** The 8769 default still maps to the older API. On a bootstrap 404, `saas/web/features/staging/hosted-library.ts` waits for the personal-workspace POST before the legacy reads. Creator tab links in `saas/web/features/creators/local-creator-workspace.tsx` use plain anchors and navigate the entire document. This drops the account-scoped React Query cache and repeats session startup, then Creator loading can wait for both workspace and creator list. Setup uses the loaded creator record. Hosted Clips and Activity use the same creator-filtered jobs route. Home and All Videos already use Next Link and offer completed-project pointer/focus prefetch. A click without a cache hit can still wait for project detail before showing clip cards. Time project metadata and first clip cards separately from preview signing and the first decoded frame.
+
+**Patterns to adopt.** [Next.js](https://nextjs.org/docs/app/guides/prefetching) prefetches navigation assets. [TanStack Query](https://tanstack.com/query/latest/docs/framework/react/guides/prefetching) warms the corresponding data cache. [Figma](https://www.figma.com/blog/speeding-up-file-load-times-one-page-at-a-time/) loads the current content first and selectively warms likely destinations. [Linear](https://linear.app/now/rebuilding-delta-sync-read-path) uses a local database with background sync for instant navigation. Use OpusClip as the experience benchmark. Its [public materials](https://www.opus.pro/team-workspace) describe projects and workspaces, and its private loading architecture is unverified. For XOclip, keep the static export and existing in-memory query cache. Revisit durable metadata or a sync service only after measuring the remaining hard-revisit gap. Keep private responses out of shared caches and signed media grants out of durable browser storage.
+
+- [ ] **R4a. Capture the route baseline.** In headed Chromium on port 8769, use an invited session with an existing creator and completed project. Capture hard Home, Home → video → Home three times, All Videos → the same video, and Creator sidebar → Clips → Setup → Activity → Clips twice. Record click to reusable shell, real first cards or controls, loading-state duration, document resets, and the request waterfall with `Server-Timing` where present. Include direct URLs, touch without hover, and a repeat after the 30-second query freshness window. Compare ordinary 8769 with the EU read canary. Record which settings/feeds have data and use a separate empty account or an isolated fixture for first-run behavior. Record a skipped route as open with its reason.
+- [ ] **R4b. Preserve the shell and Creator cache.** Replace the Creator tab anchors with Next Link in `saas/web/features/creators/local-creator-workspace.tsx` and the hosted project links in the Activity rows in `saas/web/features/creators/local-creator-setup.tsx`. Keep `id` and `tab` URLs, Back/Forward, keyboard navigation and direct refresh. Render Setup from the existing authorized creator query. Reuse the creator-scoped first-page jobs query from `saas/web/features/staging/hosted-library.ts` across Clips and Activity. Keep scope by account, workspace and creator, and keep known rows during revalidation. Extend the existing hosted browser fixtures to assert zero document reloads, zero repeated config/bootstrap/creator-list reads on a fresh-cache tab switch and zero duplicate creator-scoped jobs requests between Clips and Activity. Preserve empty, failed, and access-denied states.
+- [ ] **R4c. Put project data ahead of the click where it pays off.** In `saas/web/features/staging/hosted-library.ts`, reuse the exact same detail query key and options for prefetch and rendering. Keep Next Link and the existing pointer/focus affordances in Home and All Videos. Use the authorized list row to render the known project header immediately and hold space for the clip cards. Reuse cached details on return and revalidate behind visible content. If fast-click or touch still misses the targets, test one bounded likely-destination prefetch after the Home cards appear, only if the request-count and load tests show headroom. Keep transcripts, rendering options and video bytes on demand. Check `project-detail.tsx` for the recorded duplicate links calls and coalesce the fallback only if reproduced. With a valid inline preview, pass with zero link reads. An expired or rejected preview starts at most one fallback read for the selected clip per open, with explicit retry on failure. Verify Back/Forward, account switching and an interrupted request.
+- [ ] **R4d. Make first use and long-absence returns predictable.** Keep the composer, navigation and new-account controls usable while auth and the first bounded snapshot resolve. Use an authoritative empty state after the response. Existing accounts must issue zero provisioning writes. A new account without a workspace may call the existing idempotent POST once and then retry bootstrap. Confirm with a fresh-account fixture and a genuinely empty authenticated session when available. Run another test with a fresh document and restored auth to model a return after days. Measure session/config, bootstrap and first dashboard content separately. If session/config or the provisioning flow still dominates on the matched release, fix that measured dependency before broadening the bootstrap response.
+- [ ] **R4e. Review and verify under navigation and load.** Use the production-export command from R1b with the hosted fixture flag. Add a held-response regression for each changed path, run desktop and mobile, and review auth isolation, mutation invalidation, long-idle, and expired previews before promoting. Pass at under 200 ms p75 to real content on a warm same-account transition, with cached content remaining usable even when the background request is held. Track first visits, reloads and first decoded frame separately. In R3, add a 100-active-session rung with a realistic mix of these actions and concurrent background polling. Compare default versus proposed request counts, per-route API p95, pool checkout, response sizes, and UI p75. Keep per-account data isolation and zero lost mutations. Check off the parent only after the actual route matrix and 100-session profile pass and review findings are resolved.
+
+### R5. Remove the transport and render overhead behind every request
+
+R4 removes the *client* causes: hard reloads, missing prefetch, uncached detail. This section records the layer
+underneath it, measured on 2026-12-05, because R4 alone cannot reach the target while each request costs more to
+transport than to answer.
+
+**Measured.** The database is not the bottleneck. `EXPLAIN (ANALYZE, BUFFERS)` on the workspace jobs list returns in
+**0.126 ms** (`Seq Scan on jobs`, 13 rows, 7 shared buffers). The dominant cost is per-request network setup:
+
+| Target | DNS | TCP | TLS | TTFB |
+| --- | ---: | ---: | ---: | ---: |
+| EU canary, `eu-west` | 0.003 s | 0.048 s | 0.101 s | 0.191 s |
+| US default, `us-east` | 0.003 s | 0.120 s | 0.333 s | 0.659 s |
+
+Reusing one connection for five requests drops each repeat from 0.329 s to **0.085 s**, so the cost is per connection,
+not per byte. A single cold Home load issues six such connections, and three of them are serial. `/staging/config`
+alone measured **3,449 ms** and must resolve before anything else starts.
+
+**Two avoidable dependencies.** `browserAuthConfig` in `saas/web/features/staging/browser-auth-config.ts` already
+returns inlined values when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set. The serving
+export contains the **variable names, not the values**, so every first load pays a blocking round-trip for
+configuration that could be baked in at build time. Separately, `output: "export"` ships an empty shell, so no data
+can arrive with the first byte and every route begins with a client-side waterfall.
+
+**How the benchmark products differ.** OpusClip-class dashboards feel instant because the first response carries the
+rendered data, the app and database sit on the same network, and navigation prefetches before the click. XOclip
+currently sends an empty shell, fetches across regions through a loopback proxy, and keeps its API cold. Keep the
+published references already cited in R4 (Next.js prefetching, TanStack prefetching, Figma, Linear) and treat OpusClip
+as the experience benchmark only; its implementation is not public.
+
+- [x] **R5a. Inline the browser auth configuration at build time.** Build the export with
+  `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` populated, so `browserAuthConfig` returns
+  without a request. Confirm the literal project URL appears in the served chunks and the variable name does not.
+  Verify `/staging/config` no longer appears in a cold trace. Keep the endpoint for deployments that cannot inline it,
+  and keep using the publishable key only — never the service key.
+- [ ] **R5b. Stop paying a connection per request.** Serve dashboard and API from the **same origin** so one
+  connection is reused for every call, and confirm with a trace that repeat requests skip TLS setup. Until that is
+  possible, parallelise the independent reads that the client currently chains, and keep the EU upstream warm
+  (`XOCLIP_EU_API_MIN_CONTAINERS=1`, **$8.71 per 30 days**, 29% of the $30 allowance) so cold starts stop appearing
+  as random slowness. Verify that a warm repeat completes without TLS setup and that no route serialises an
+  independent read behind another.
+- [ ] **R5c. Decide whether the dashboard moves from static export to server rendering.** A static export cannot
+  deliver data with the first byte, so the client waterfall is structural, not a bug. Evaluate rendering the hosted
+  dashboard with server-side data so the first response contains the workspace, recent jobs and the selected project,
+  with TanStack Query hydrating from that payload. Record the cost honestly: the deployment model changes, the
+  build serves HTML per request instead of static files, and the offline-checks workflow changes with it. If the
+  measured R5a and R5b results already meet the R4e targets, stop here and leave the export model alone.
+- [ ] **R5d. Bring the database closer to the API.** The API runs in `eu-west`; confirm the pooler host region and the
+  measured round-trip. With the query at 0.126 ms and the network at roughly 100 ms per setup, placement dominates
+  database time. Keep the connection pool warm, keep `XOCLIP_HOSTED_TRANSACTION_POOLER` configured for the pooler
+  actually used, and record which region each measurement ran against.
+- [ ] **R5e. Re-measure and record the before and after.** Compare against the R1a baseline (cold Home last byte
+  about 8,110 ms; `/staging/config` 3,449 ms; bootstrap 404 in 635 ms). Report first byte, first meaningful content,
+  first clip card and first decoded frame separately, warm and cold. State clearly which improvements came from R4
+  (client behaviour) and which from R5 (transport and rendering), so a later reader can tell them apart.
+
 ### After the responsiveness pilot rollout
 
 - [ ] **Finish verification on existing pilot workflows.** Use existing records for [Creator Activity](#creator-activity-from-recorded-jobs) and a second workspace for isolation. Review [Profile and Processing Usage](#phases-2-and-3--learn-then-expand) with the signed-in owner. Reconcile [AI Settings](#b1-ai-selection-and-usage-parity) against shipped NVIDIA discovery, candidate testing and saved-default evidence. Keep any unverified role, workflow or second-provider check open in its owning section.

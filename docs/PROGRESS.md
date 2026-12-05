@@ -9,7 +9,10 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-- **Start with R1a.** Identify the active export and upstream, then verify the matched EU release with a regular invited account. The implementation and fixture checks remain in [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity). The default rollout, warm-service headroom and dashboard load limit are open.
+- **R4 — Home, project clips and Creator navigation.** Follow the [navigation checklist](EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation) alongside the rollout. Confirm actual content timing across repeat navigation, expected first-use behavior and the 100-session workload. R4 tracks browser defects and load evidence separately from the API rollout.
+- **R5 — transport and rendering.** The database answers in 0.126 ms, but each request pays 0.1–0.33 s of TLS setup, `/staging/config` blocks for 3.4 s before anything starts, and Creator tabs reload the document. Start with R5a (inline the browser config) and R5b (same-origin connection reuse, warm EU service), then R5c decides whether the static export still fits. See [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request). R4 alone cannot reach its own targets while this layer is unfixed.
+
+- **Complete the candidate comparison from R1 and R4a.** The active export/upstream baseline and production-export fixture runs are recorded below. A regular-account live walkthrough, the default rollout, warm-service headroom and the dashboard load limit remain open. See [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity).
 - **After R1.** Review and verify default promotion in R2. Use R3 before widening traffic or claiming readiness for 1,000 or 10,000 active users. Reuse the existing pilot checklist for recovery, Creator Activity and Twitch intake.
 
 Follow the [delivery checklist](ROADMAP.md) for order and release gates. Move verified results into the evidence sections below.
@@ -107,6 +110,39 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `openssl s_client -CAfile`, and redeploying. Supabase's download URLs for `prod-ca-2021.crt` currently return 404
   and 403, so the chain is the practical source. **Check `/healthz` and one authenticated bootstrap immediately after
   any deploy** — this outage was silent at deploy time and reported success.
+
+## Home, project and Creator navigation investigation
+
+- 2026-12-05 — Reproduced the reported delays in headed Chromium with an authorized account against the ordinary 8769 upstream. These are individual observations, not percentiles. Hard Home showed the first real project cards in **7,888 ms**. Document TTFB was **1 ms**, config **234 ms**, bootstrap returned **404** at **294 ms**, the fallback personal-workspace POST took **3,862 ms**, and jobs then took **3,103 ms** (request-relative TTFB). Opening a project's clips from Home took **2,349 ms**, including **2,289 ms** TTFB for detail. Reopening the same project in the same document took **76 ms** with zero API reads in that observation. Separate warm samples reached existing All Videos cards in **24 ms** and Home cards in **84 ms**, with no API responses during those transitions. Evidence and remaining checks are tracked in [R4](EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation).
+
+- 2026-12-05 — All five in-Creator tab clicks in the signed-in Chromium run triggered full document requests. Setup controls became usable in **8,411 ms** and **7,408 ms** on two visits. Activity showed the creator header and tabs at **7,908 ms** and **7,917 ms**, then issued a jobs read with **2,233 ms** and **3,463 ms** TTFB respectively. The warm sidebar entry reused the document and showed Creator tabs in **44 ms**, followed by a creator-filtered jobs read with **2,226 ms** TTFB. The ordinary upstream log shows each route then requesting config, bootstrap (404), personal-workspace POST and creator list, in that order. Activity adds the creator-filtered jobs read. A follow-up with selectors for rendered rows or the confirmed empty state measured **11,456 ms** for Clips and **9,438 ms** for Activity. Both changed the document. R4a stays open for the full repeated route matrix, paired EU readings, touch, and first-use/long-absence scenarios.
+
+- 2026-12-05 — **Loading investigation: cause is transport and rendering, not the database.** Owner reported that
+  Home, Creator tabs and Setup still pause on loading states. Reproduced in signed Chromium through 8769 with the
+  database analysed directly. `EXPLAIN (ANALYZE, BUFFERS)` on the workspace jobs list answers in **0.126 ms**
+  (`Seq Scan on jobs`, 13 rows, 7 buffers), so the schema and query are not the problem. Transport is: TLS to the US
+  default costs **0.333 s** before the request begins and TTFB is **0.659 s**, against EU `eu-west` at 0.101 s and
+  0.191 s. Reusing one connection makes repeats 0.085 s instead of 0.329 s, so the cost is per connection. A single
+  cold Home load opens six connections, three of them serial, and `/staging/config` measured **3,449 ms** before
+  anything else could start. Two structural causes sit under it: the export ships the `NEXT_PUBLIC_*` variable names
+  rather than values, so `browserAuthConfig` always pays that round-trip, and `output: "export"` sends an empty shell,
+  so no data can arrive with the first byte. Creator tabs also destroy the document: clicking one made Playwright
+  report `Execution context was destroyed`, because `local-creator-workspace.tsx` uses plain anchors, wiping the query
+  cache and replaying the whole sequence. Benchmarks such as OpusClip feel instant because data arrives with the
+  first response, the app and database share a network, and navigation prefetches before the click. Recorded as
+  **R5 in [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request)** alongside the
+  existing R4 client work. This entry records the investigation only; no application or routing change was made.
+
+- 2026-12-05 — **R5a done: the blocking config round-trip is gone.** Rebuilt the hosted export with
+  `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` populated, so `browserAuthConfig` returns
+  inlined values instead of calling `/staging/config`. Verified the literal project URL is present in the served
+  chunks (`617-4ab410d98a697e43.js`, `816-7a390213ac18ac9a.js`) and `NEXT_PUBLIC_SUPABASE_URL` no longer appears as
+  a variable name anywhere in the bundle. On a clean load of `/` through 8769: **`/staging/config` appears 0 times**
+  in the trace, against a measured 3,449–5,064 ms cost before. Cold Home last API byte fell from **8,909 ms to
+  5,933 ms**; DOM content loaded at 41 ms and the load event at 43 ms. Bootstrap still returns 404, so the remaining
+  5,933 ms is the fallback sequence and needs R5b and R2c. One caveat found while verifying: the running tab kept an
+  old chunk from cache and appeared unchanged, so verification requires a cache-busted load — the deployed HTML
+  referenced the new chunk while the open document did not. Only the publishable key is inlined; no service key.
 
 ## Responsiveness Milestone 1 canary
 
