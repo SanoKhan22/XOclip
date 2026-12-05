@@ -33,6 +33,104 @@ Each run submitted 200 distinct accounts' jobs, replayed 20 keys, attempted 20 f
 
 All three runs returned the expected statuses, rejected cross-workspace lookups, created no duplicate attempts on replay, and replaced an expired worker claim. The queue summary saw 10,200 jobs in each large-backlog run. At the same backlog depth, 20 callers increased latency and the sampled connection count with little change in admission throughput. This identifies where to investigate with profiling. The test does not measure hosted Supabase limits, signed R2 transfers, dashboard polling in real browsers, provider scheduling delay or render capacity.
 
+## Dashboard workload in requests per second (R3a)
+
+Every figure below is tagged **measured** or **assumed**. The measured ones come from
+[the route baseline](baselines/route-baseline.json), captured from the browser's own resource timeline. A model built
+on one measured number and four assumed ones is a model, not a capacity result, and this section exists so R3b and R3d-1
+test the right thing rather than a guess hidden inside a test script.
+
+### Measured: what one navigation costs
+
+| Route | API calls | Composition |
+| --- | ---: | --- |
+| Home | 6 | bootstrap, usage, creators, 3 speculative project details |
+| All Videos | 7 | the above plus saved library |
+| Direct project | 2 | bootstrap, library |
+| Creators | 2 | bootstrap, creators |
+| Usage | 1 | processing usage |
+| Settings profile | 1 | profile |
+| Ops admission | 2 | admission, queue |
+
+The three speculative detail reads on Home and All Videos are the prefetch R4c added and R4c-2 bounded. They are a
+real share of the total, not a rounding error: see the mix below.
+
+### Assumed: how people move through it
+
+**Assumption A1 — navigation mix.** 30% Home, 35% All Videos, 25% direct project, 5% Creators, 2% Usage, 3% Settings.
+Anything else is equally defensible; a product with more returning users will skew toward the project view, and one with
+more new users will skew toward Home.
+
+Applying A1 to the measured counts gives the mean calls per navigation:
+
+| Build | Mean API calls per navigation |
+| --- | ---: |
+| Prefetch on (shipped) | **4.90** |
+| Prefetch off | **2.95** |
+
+**Speculative prefetch raises requested work by 66%.** That is the number R3d-1 exists to test, and it is why the
+capacity gate runs the same profile three ways rather than once.
+
+**Assumption A2 — click rate.** One navigation per session every 30 seconds while active. The rollout task already uses
+this figure, so it is kept for comparability rather than re-derived.
+
+**Assumption A3 — polling only happens with an active job.** Measured from the code: both pollers are gated on a
+queued or running job (`hosted-library.ts:103`, `hosted-library.ts:204`). The list poll runs every 3 s and an open
+project poll every 2.5 s. A signed-in tab with nothing processing issues **zero** poll requests. This matters because
+treating every tab as polling overstates the load by up to 2.5×.
+
+### Derived scenarios
+
+**S1, light**, 100 active sessions, 1% processing at any moment:
+
+| Source | req/s |
+| --- | ---: |
+| Navigation, 100 ÷ 30 s × 4.90 | 16.3 |
+| Polling, 1 tab × (1/3 + 1/2.5) | 0.7 |
+| **Total** | **17.1** |
+
+**S2, typical**, 1,000 sessions, 5% processing:
+
+| Source | req/s |
+| --- | ---: |
+| Navigation, 1,000 ÷ 30 s × 4.90 | 163.3 |
+| Polling, 50 tabs | 36.7 |
+| **Total** | **200.0** |
+
+**S3, processing-heavy**, 1,000 sessions, 25% processing:
+
+| Source | req/s |
+| --- | ---: |
+| Navigation | 163.3 |
+| Polling, 250 tabs | 183.3 |
+| **Total** | **346.7** |
+
+**Sensitivity, which is the point of writing this down.** At 1,000 sessions the total ranges from **170.7 to 346.7
+req/s** depending only on the share of tabs processing — a **2× spread from one assumption**. Polling overtakes
+navigation at about **22% of sessions processing** (some 223 active tabs at 1,000 sessions); below that the navigation
+mix dominates, above it the pollers do. Any single figure quoted without that share is not honest.
+
+### The first rung to actually run
+
+R3d-1 runs **100 active sessions** because it is cheap, it can be repeated three times inside a budget window, and it
+still spans every action that matters. Profile to offer, with the arrival rate fixed so a slow server cannot hide
+overload by reducing offered traffic:
+
+| Component | Rate | Notes |
+| --- | ---: | --- |
+| Navigation | 16.3 req/s | mix A1, prefetch on, as shipped |
+| Polling | 7.3 req/s | 10% of sessions processing, the mid case |
+| Startup | ~2 req/s | new sign-ins, bootstrap each |
+| **Offered total** | **~26 req/s** | sustained for at least 3 minutes after warm-up |
+
+Run it three times — prefetch on, off, and capped — at the **same** 26 req/s. Pass condition, from R4e: interactive API
+p95 **under 300 ms**, Playwright warm transition p75 **under 200 ms**, no lost or duplicated writes, no unexpected 5xx.
+Then raise to 50% and 100% of S2 (100 and 200 req/s) before attempting anything near S3.
+
+**What this does not establish.** Byte volume, R2 transfer, and Modal render cost are absent by design; this section
+sizes the interactive dashboard only. R3b measures the real saturation point, and a queue backlog is a separate
+profile (R3c) rather than a higher request rate.
+
 ## Verification sequence
 
 - [x] Run the local simulator at 200 jobs per hour and a 10,000-job burst. Check repeat submissions, quota limits, retries, and decimal budget accounting.

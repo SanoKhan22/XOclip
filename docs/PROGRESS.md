@@ -571,6 +571,33 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   rung are genuinely unverified, and both need R3a to define the workload first. Marking the parent complete here would
   be the same mistake as the earlier premature checkoffs.
 
+- 2026-12-05 — **R3a done: the dashboard workload is defined in requests per second, with assumptions labelled.**
+  Written into [CAPACITY.md](CAPACITY.md#dashboard-workload-in-requests-per-second-r3a) so R3b and R3d-1 test the model
+  instead of inheriting an unstated guess.
+
+  Measured from the R4a baseline: Home 6 API calls, All Videos 7, direct project 2, Creators 2, Usage 1, Settings 1.
+  Against an assumed navigation mix that is **4.90 calls per navigation with prefetch on and 2.95 with it off** —
+  speculative prefetch raises requested work by **66%**, considerably more than the 3 → 6 headline suggested.
+
+  The finding worth keeping is that **polling is gated on a queued or running job**, so a signed-in tab with nothing
+  processing issues zero poll requests. Treating every tab as polling overstates the load by up to 2.5×. Three scenarios
+  at one click per 30 s:
+
+  | Scenario | Sessions | Processing | req/s |
+  | --- | ---: | ---: | ---: |
+  | S1 light | 100 | 1% | **17.1** |
+  | S2 typical | 1,000 | 5% | **200.0** |
+  | S3 heavy | 1,000 | 25% | **346.7** |
+
+  At 1,000 sessions the total ranges **170.7–346.7 req/s** on that one assumption, and polling overtakes navigation at
+  about **22% of sessions processing**. Any single figure quoted without that share would be misleading, which is why
+  the scenarios are named rather than averaged.
+
+  **Rung handed to R3d-1:** 100 sessions offering **~26 req/s** (16.3 navigation, 7.3 polling at the 10% mid case, ~2
+  startup), fixed arrival rate, at least 3 minutes after warm-up, repeated three times at the same rate for prefetch
+  on, off and capped. Two arithmetic errors were caught and corrected while writing: a sensitivity range computed with
+  the wrong denominator and a crossover quoted as "near 8%" when it is 22.3%.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
