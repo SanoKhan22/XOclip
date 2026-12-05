@@ -134,6 +134,7 @@ Append one row per cost decision or spending run. This is the audit trail.
 | 2026-12-05 | `7172548` | EU API v7 deployed with the 45 s minimum source length | — | $0.00 | Deploy only, no render |
 | 2026-12-05 | `2b5d541` | R5b-1 nginx measurements | — | $0.00 | Local only; no cloud spend |
 | 2026-12-05 | `5b01c35` | R3a workload model written | **$0.8762** | **$0.00** | Reconciliation point for this document |
+| 2026-12-05 | R3d-1 | Capacity gate: 3 × 120 s at 26 req/s, authenticated | **$0.8762** | **$0.00** | Local load only; warm container already billed, no new spend measurable |
 
 Two API containers currently run warm — US (`xoclip-cloud-api`) and EU (`xoclip-cloud-api-eu`). US was the pre-promotion
 default and is now the rollback target. **It still costs $0.36 of the $0.88 spent.** Setting its minimum to zero is a

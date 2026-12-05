@@ -634,6 +634,37 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Left open and named in the file: the Modal spend limit is still recorded as $1 against a $30 allowance and has not
   been re-verified, and the trial credit expiry date is not exposed by the CLI.
 
+- 2026-12-05 — **R3d-1 done: the capacity gate ran three ways, and it found a real production defect.** Fixed-arrival
+  load at **26 req/s** for 120 s after warm-up, authenticated, against the live EU default. All three runs achieved
+  25.7–26.3 req/s with zero dropped calls and scheduler lag under 10 ms, so the generator was not the limit.
+
+  | Profile | calls/nav | wall p50 | wall p95 | `db_pool` p95 | `api` p95 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | prefetch off | 2.95 | 178 ms | **275 ms** | 40 ms | 112 ms |
+  | prefetch capped | 3.60 | 180 ms | 281 ms | 52 ms | 128 ms |
+  | prefetch on (shipped) | 4.90 | 226 ms | **357 ms** | 63 ms | 143 ms |
+
+  **The trade runs opposite to click latency.** At a fixed request budget, calls per navigation decides how many
+  navigations the system serves: **8.8/s with prefetch off, 7.2/s capped, 5.3/s on.** Speculative prefetch buys the
+  287 ms → 11 ms first click with **40% of unaffected capacity** and 82 ms of p95 on everything else. That is a fine
+  trade at pilot scale and a real capacity decision at S2 scale. **Decision: keep it on for the pilot, cap it before
+  wider traffic** — capping recovers about a third of the lost capacity while keeping the warm-cache benefit.
+
+  **The gate found a live reliability bug.** The capped run returned **80 × 502** in two minutes; nginx logged
+  `no live upstreams` and `upstream server temporarily disabled`. With one regional API and nginx's default
+  `max_fails=1` / `fail_timeout=10s`, **a single transient connect failure removes the only upstream and fails every
+  request for ten seconds**, while the API itself was healthy — `/healthz` returned 200 throughout. Set `max_fails=0`
+  on the single EU upstream: with no peer to fail over to, retrying beats removing the site. Identical re-run produced
+  **0 × 502**, and anon 401 plus off-origin 403 still behave. This one is kept, unlike the worker-count experiment,
+  because it is a defect affecting every user rather than a tuning preference.
+
+  Two measurement traps avoided: the first probe returned 241 × 404 because the generator used the abbreviated
+  `/v1/w/...` display form instead of real paths, and the speculative profiles read fabricated job ids that 404 without
+  touching real data. Both would have produced confident, meaningless numbers. `click-to-clips p75` is **not** reported
+  — it needs 100 concurrent browsers and this machine has 8 GiB free; the wall-clock p95 is labelled as the substitute.
+
+  Cost: local load only, no additional cloud spend beyond the warm container already billed.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

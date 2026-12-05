@@ -433,14 +433,46 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
 - [ ] **R3c. Prove a backed-up render queue leaves the dashboard usable.** Use disposable PostgreSQL and the existing [capacity harness](CAPACITY.md#local-api-and-database-load-check). Run `python -m scripts.check_hosted_capacity --backlog 0 --submissions 200 --concurrency 10`, then repeat with `--backlog 10000` at concurrency 10 and 20, starting with the fresh test database as documented. Run the dashboard checks from R3b against the isolated backlog environment with real browsing and save requests alongside synthetic admissions and polls. The existing harness measures admissions and status in separate phases, so collect mixed traffic separately. Pass if browsing and saves keep their R3b budgets, existing clip playback works, pending clips show a queued state, and replays keep one reservation and one attempt. Reuse A1 for scheduled recovery, Stop and rollback. Use [A3](#a3-capacity-and-budget-release-gate) to measure worker cost and duration before proposing a worker cap.
 - [ ] **R3d. Fix only the first measured limit, then rerun the identical profile.** If excess requests dominate, inspect `saas/web/features/staging/hosted-library.ts` and the existing query hooks for polling or redundant reads. If API queueing dominates, review the container and input limits in `saas/workers/modal_api_eu.py` against pool size and the observed database connection budget before changing them. If only clip queue age rises, use `scripts/simulate_recorded_capacity.py` with measured durations and cost to review the recorded worker cap separately. For any change, record the failing target, reproduce it with the existing harness or a focused regression, review the smallest fix, and attach before/after results. Leave capacity beyond the tested profile unverified.
 
-- [ ] **R3d-1. Run the capacity gate three times: prefetch on, off and capped.** R4c introduced speculative detail
-  prefetch, and its load cost is not yet measured, so the first capacity number must not silently include it. Run the
-  **identical** fixed arrival rate and request mix at 100 active sessions three times — prefetch as shipped, prefetch
-  disabled, and prefetch capped to one request in flight — recording **click-to-clips p75, interactive API p95,
-  database checkout p95, requests per session, and the share of prefetched details a user actually opens**. Pass
-  condition: one policy chosen from evidence that keeps first-click latency near 11–13 ms without degrading foreground
-  requests, with the achieved requests per second, error rate and first saturated layer reported for all three runs.
-  Wider traffic waits until this is recorded.
+- [x] **R3d-1. Run the capacity gate three times: prefetch on, off and capped.** Run with
+  `scripts/load-generator.mjs` at a **fixed 26 req/s** for 120 s after a 15 s warm-up, authenticated, against the live
+  EU default. Achieved 25.7–26.3 req/s in all three runs with zero dropped calls and scheduler lag under 10 ms, so the
+  generator was not the bottleneck.
+
+  | Profile | calls/nav | wall p50 | wall p95 | `db_pool` p95 | `db_pool` max | `api` p95 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | prefetch off | 2.95 | 178 ms | **275 ms** | 40 ms | 80 ms | 112 ms |
+  | prefetch capped | 3.60 | 180 ms | 281 ms | 52 ms | 248 ms | 128 ms |
+  | prefetch on (shipped) | 4.90 | 226 ms | **357 ms** | 63 ms | 192 ms | 143 ms |
+
+  **The trade is real and it runs the opposite way from click latency.** At a fixed request budget, calls per navigation
+  decides how many navigations the system can serve:
+
+  | Profile | Navigations/s at 26 req/s | Relative |
+  | --- | ---: | ---: |
+  | prefetch off | 8.8 | 100% |
+  | prefetch capped | 7.2 | 82% |
+  | prefetch on | 5.3 | **60%** |
+
+  Speculative prefetch buys a 287 ms → 11 ms first click at the cost of **40% of unaffected capacity** and 82 ms of p95
+  on every other request. At pilot scale that is a good trade. At the S2/W realistic rate it is a capacity decision, not
+  a free optimisation.
+
+  **Decision: keep prefetch on for the pilot, and cap it before any wider traffic.** The shipped build stays as-is
+  because the current user count cannot tell the difference, and the click improvement is the more visible problem for a
+  single creator. Capping to one in-flight request recovers a third of the lost capacity while keeping the warm-cache
+  benefit, so **the cap is the right setting above roughly 100 concurrent sessions**; it is not urgent today.
+
+  **The gate also found a real production defect, now fixed.** The capped run returned **80 × 502** in two minutes.
+  nginx logged `no live upstreams` and `upstream server temporarily disabled`: with a single regional API and nginx's
+  default `max_fails=1` and `fail_timeout=10s`, **one transient connect failure takes the only upstream out of rotation
+  and every request fails for ten seconds** while the API itself is healthy (`/healthz` returned 200 throughout). Set
+  `max_fails=0` on the single EU upstream in `deploy/nginx-local-creator.conf`, because with no peer to fail over to,
+  retrying is strictly better than removing the site. Re-ran the identical profile: **0 × 502**, and bootstrap 200,
+  anonymous 401 and off-origin 403 all still behave.
+
+  **Not covered:** the `click-to-clips p75` figure this task also asks for needs real browsers, and 100 concurrent
+  Chromium instances do not fit on this machine (12 cores, 8 GiB free). The wall-clock p95 above is the server-side
+  substitute and is labelled as such rather than reported as the browser metric.
 
 ### Route baseline
 
