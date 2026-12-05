@@ -12,7 +12,8 @@ settings are kept for the pilot. This document covers the feature path only.
 | VOD preview | Done — `POST .../twitch-vod/preview`, resolves a URL to metadata and validates a selected range |
 | Job admission | Done for uploads — requires an `xoclip.upload_sessions` row with `status = 'ready'` |
 | Render worker | Done — `render_attempt` stages the source from R2 by object key, then renders |
-| **VOD to job** | **Missing** — the link does not exist |
+| **VOD downloader** | **Done** — `saas/workers/twitch_source.py` prepares and verifies an MP4 with yt-dlp, including a time-window fetch |
+| **VOD to job** | **Missing** — nothing calls the downloader from the application |
 
 The gap is a single missing step, and it is architectural rather than cosmetic:
 
@@ -20,7 +21,10 @@ The gap is a single missing step, and it is architectural rather than cosmetic:
 VOD metadata (Twitch Helix)
         │
         ▼
-   [ MISSING: fetch media into R2 ]     ← nothing here today
+  prepare_twitch_source(...)             ← EXISTS, tested, but only called by a script
+        │
+        ▼
+   [ MISSING: upload to R2 + session row ]  ← the actual gap
         │
         ▼
 xoclip.upload_sessions row, status='ready', object_key
@@ -28,6 +32,15 @@ xoclip.upload_sessions row, status='ready', object_key
         ▼
 job admission (unchanged)  →  dispatch  →  render_attempt  →  clips
 ```
+
+**Correction to the first draft of this plan.** I wrote that VOD acquisition had to be built. It largely does not:
+`saas/workers/twitch_source.py::prepare_twitch_source` already downloads a VOD with yt-dlp, enforces a
+`max_seconds` limit, supports `--download-sections` for a time window with `--force-keyframes-at-cuts`, caps the file at
+512 MB, and verifies the produced MP4's duration against the request. It builds the public VOD URL itself so a
+browser-supplied media URL cannot reach yt-dlp. Its only caller is `scripts/check_audio_first_hls.py`.
+
+So the work is narrower than the first draft implied: **wire the existing downloader into a hosted job path**, add the
+R2 upload and session row it needs, and surface acquisition state. No new download mechanism and no new dependency.
 
 `jobs.ready_source` requires an `upload_sessions` row with a real `object_key`, and `run_attempt` calls
 `store.stage(claim.key, ...)`. A VOD has metadata but **no object in R2**, so no VOD can become a job. Nothing in the
@@ -110,7 +123,10 @@ engineering one, and it should be answered before the acquisition worker is writ
 ## Order of work
 
 1. **Schema**: `source_kind`, `source_ref`, partial unique index, migration `0021`.
-2. **Acquisition worker**: `acquire_vod` with a bounded download, R2 upload, and terminal states.
+2. **Acquisition worker**: `acquire_vod(session_id)` in the worker app. It calls the existing
+   `prepare_twitch_source`, uploads the result to R2 (`store.put`/`store.upload`), and sets the session row `ready` — or
+   `failed` with a reason. This is the only genuinely new code in the feature, and it is mostly plumbing around functions
+   that already exist.
 3. **Admission endpoint**: `POST /twitch-vod/jobs`, reusing preview validation, returning 202.
 4. **Status surface**: `GET` the source's acquisition state so the dashboard can show "Fetching from Twitch…" and a
    failure reason. This is user-visible, so it needs a real empty, pending and failed state.
@@ -126,12 +142,20 @@ engineering one, and it should be answered before the acquisition worker is writ
 - Serving VOD media from Twitch at playback time. Clips are rendered to R2 as today; only the *source* is acquired.
 - R3c, R3d-1, R4e. They wait until before a wider pilot, and only if they expose a defect in this release.
 
-## Open questions to settle before step 2
+## Open questions
 
-1. **Download mechanism.** Twitch exposes an HLS playlist for VODs; which client does the worker use, and does it need a
-   new dependency in the worker image?
-2. **Maximum accepted length.** Needs a number, not a policy paragraph.
-3. **Range fetch.** Can Twitch give a byte or time window cheaply, or is the only option to pull the whole recording?
-4. **Retention.** Whether source objects are deleted after a terminal job.
-5. **Concurrency.** How many VOD acquisitions may run at once, given `max_containers=2` on the worker app and that
+**Answered by reading the existing downloader:**
+
+1. ~~Download mechanism~~ — **yt-dlp in the worker image**, invoked through `prepare_twitch_source`. No new dependency.
+2. ~~Range fetch~~ — **yes**, `--download-sections` with `--force-keyframes-at-cuts`, already implemented and already
+   used by the existing verification script. A range download is the default path, not a fallback.
+
+**Still open:**
+
+3. **Maximum accepted length.** `prepare_twitch_source` takes `max_seconds` and the worker caps the file at 512 MB, but
+   the value the app should pass is a product decision. A 512 MB cap probably binds before a duration cap does at 720p.
+4. **Retention.** Whether the source R2 object is deleted after a terminal job.
+5. **Concurrency.** How many acquisitions may run at once, given `max_containers=2` on the worker app and that
    acquisition competes with rendering for the same container budget.
+6. **Where the acquisition runs.** The downloader lives in the worker image, so acquisition should be a worker function
+   rather than API-side code. Confirm the worker app's container budget can hold a download and a render at once.
