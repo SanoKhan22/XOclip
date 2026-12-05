@@ -936,7 +936,38 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
   R5b-1 is left open with the decision recorded and the next concrete action named, which is the honest state.
 
-## Responsiveness Milestone 1 canary
+- 2026-12-05 — **All four offline tasks turned out to be blocked, so I built the actual unblocker: the generator can now
+  issue writes and status polls.** R3c was the recommended next task and it cannot pass, which is worth stating plainly
+  rather than starting work that has no verdict.
+
+  **Why R3c cannot run.** Its pass condition is *"browsing and saves keep their R3b budgets"*, and R3b is open, so no
+  budgets exist to compare against. The dependency chain is: R3c needs R3b's budgets → R3b needs mixed traffic → the
+  generator was **GET-only**. Extending the generator unblocks four tasks at once (R3b, R3c, R3d-1, R4e), so that is what
+  was built instead.
+
+  **What the generator now does.** `once()` takes a method and optional body; two new parameters control the mix:
+
+  | Flag | Default | Traffic |
+  | --- | ---: | --- |
+  | `--write-share` | 0.05 | fraction of navigations that also toggle a favourite (PUT/DELETE) |
+  | `--poll-share` | 0.10 | fraction of navigations that read job status |
+
+  Reads and writes are reported **separately** — `byMethod` gives count, p50 and p95 per HTTP method, with `writeStatuses`
+  for write response codes — because a write's latency is not comparable to a read's and R3c asks specifically whether
+  writes were applied exactly once.
+
+  **Verified against a local echo server**, so no real account data was mutated: 146 GET / 5 DELETE / 3 PUT with all
+  writes reported apart, zero failures, and **19.2 achieved against 20 offered req/s**.
+
+  **One defect in my own change, found and fixed.** The first version paced on reads alone, so a run asking for 20 req/s
+  offered **24.9** — 25% too much — because writes and polls were emitted but not counted in `callsPerNavigation`. Now the
+  shares are included in the pacing calculation and the rate matches. The write path was also confirmed against the real
+  route: `/v1/workspaces/{ws}/favourites/job/{id}` exists on an unrestricted router, with the nginx allowlist permitting
+  PUT and DELETE there.
+
+  **Not yet done:** an actual mixed run at R3a's rates. That is R3b's job, and it needs the disposable environment for
+  R3c. Recorded so the next agent starts from a working tool rather than a GET-only one.
+
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
 - 2026-12-04 — Ran the seven hosted backend test scripts on Python 3.11 in the XOclip Docker image with FFmpeg and disposable PostgreSQL 17. Identity, performance, uploads, jobs, worker, artifacts and remakes passed. A separate clean database passed identity, uploads, jobs, artifacts and remakes with the two-connection interactive pool and prepared statements disabled. The new test checks local ES256 verification, role and invite enforcement, separation from a slow unknown-key refresh, fresh operator Auth, timing headers and connection reuse after rollback.

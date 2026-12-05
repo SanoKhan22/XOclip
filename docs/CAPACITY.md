@@ -33,6 +33,24 @@ Each run submitted 200 distinct accounts' jobs, replayed 20 keys, attempted 20 f
 
 All three runs returned the expected statuses, rejected cross-workspace lookups, created no duplicate attempts on replay, and replaced an expired worker claim. The queue summary saw 10,200 jobs in each large-backlog run. At the same backlog depth, 20 callers increased latency and the sampled connection count with little change in admission throughput. This identifies where to investigate with profiling. The test does not measure hosted Supabase limits, signed R2 transfers, dashboard polling in real browsers, provider scheduling delay or render capacity.
 
+### Mixed traffic in the load generator
+
+`scripts/load-generator.mjs` can now issue the writes and polls that R3a's model includes, which the read-only profiles
+could not:
+
+```
+node scripts/load-generator.mjs --rate 26 --duration 180 --profile prefetch-on \
+  --write-share 0.05 --poll-share 0.10
+```
+
+`--write-share` is the fraction of navigations that also toggle a favourite (a real PUT or DELETE), and `--poll-share` the
+fraction that read job status. Results report `byMethod` (count, p50, p95 per HTTP method) and `writeStatuses` separately,
+because write latency is not comparable to read latency and R3c asks whether writes were applied exactly once.
+
+Both shares are included in the pacing calculation. That matters: an earlier version emitted writes without counting them,
+so a 20 req/s request offered 24.9. Verify `achievedRatePerSecond` against `offeredRatePerSecond` after any change to the
+mix.
+
 ## Dashboard workload in requests per second (R3a)
 
 Every figure below is tagged **measured** or **assumed**. The measured ones come from

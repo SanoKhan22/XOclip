@@ -96,6 +96,12 @@ const SPECULATIVE_BY_PROFILE = {
   "prefetch-on": { count: SPECULATIVE, sequential: true, shipped: true },
 };
 
+// Write and poll shares, from R3a's model. A navigation occasionally saves a favourite, and a session with a queued or
+// running job polls status. Both are real traffic the read-only profiles never generated, which is why R3b and R3c could
+// not be run before this. Kept as explicit numbers rather than hidden constants so a caller can see the mix.
+const WRITE_SHARE = Number(arg("write-share", "0.05"));   // fraction of navigations that also toggle a favourite
+const POLL_SHARE = Number(arg("poll-share", "0.10"));     // fraction of sessions polling a status endpoint
+
 // Refuse an unknown profile. Falling back to a default would label a run with a policy it did not use, which is the
 // exact failure this file exists to avoid: a plausible number attached to the wrong system.
 //
@@ -147,16 +153,30 @@ function navigation() {
   const ids = JOB_IDS;
   const chain = [];
   for (let i = 0; i < spec && ids.length; i++) chain.push(W(`/jobs/${ids[i % ids.length]}/detail`));
+  // A favourite toggle: the write path R3c needs. Uses a stable key so repeats exercise the same row rather than
+  // growing the library without bound.
+  if (ids.length && Math.random() < WRITE_SHARE) {
+    const add = Math.random() < 0.5;
+    base.push({ path: `${W("/favourites/job/")}${ids[0]}`, method: add ? "PUT" : "DELETE" });
+  }
+  // A status poll: what a session with an active job issues in the background.
+  if (Math.random() < POLL_SHARE) base.push(`${W("/jobs")}?limit=1`);
   return { base, chain };
 }
 
 /** One HTTP request, timed. Resolves rather than rejecting: a failure is data, not an exception. */
-function once(path) {
+function once(path, method = "GET", body = null) {
   return new Promise((resolve) => {
     const started = performance.now();
     const headers = { "X-XOclip-API-Canary": "" };
     if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
-    const req = httpRequest(`${BASE}${path}`, { method: "GET", headers, timeout: 30000 }, (res) => {
+    let payload = null;
+    if (body !== null) {
+      payload = typeof body === "string" ? body : JSON.stringify(body);
+      headers["Content-Type"] = "application/json";
+      headers["Content-Length"] = Buffer.byteLength(payload);
+    }
+    const req = httpRequest(`${BASE}${path}`, { method, headers, timeout: 30000 }, (res) => {
       const timing = res.headers["server-timing"];
       // Parse the phase breakdown the API already sends. This is where db_pool checkout and sql time come from.
       const phases = {};
@@ -167,11 +187,11 @@ function once(path) {
         }
       }
       res.resume();
-      res.on("end", () => resolve({ path, status: res.statusCode, ms: performance.now() - started, phase: "body", phases }));
+      res.on("end", () => resolve({ path, method, status: res.statusCode, ms: performance.now() - started, phase: "body", phases }));
     });
     req.on("timeout", () => { req.destroy(); resolve({ path, status: 0, ms: performance.now() - started, phase: "timeout" }); });
     req.on("error", () => resolve({ path, status: 0, ms: performance.now() - started, phase: "error" }));
-    req.end();
+    req.end(payload ?? undefined);
   });
 }
 
@@ -187,7 +207,7 @@ function pump() {
     inFlight++;
     const work = item.chain
       ? runChain(item)
-      : once(item.path).then((r) => { results.push({ ...r, phase: item.phase }); });
+      : once(item.path, item.method ?? "GET").then((r) => { results.push({ ...r, phase: item.phase }); });
     work.then(() => { inFlight--; pump(); });
   }
 }
@@ -196,7 +216,11 @@ function pump() {
 function offerNavigation(phase) {
   const { base, chain } = navigation();
   if (phase === "measure") offered += base.length + chain.length;
-  for (const path of base) queue.push({ path, phase });
+  for (const call of base) {
+    // A base entry is either a path string (a plain GET) or { path, method } for a write.
+    const entry = typeof call === "string" ? { path: call, method: "GET" } : call;
+    queue.push({ path: entry.path, method: entry.method, phase });
+  }
   // The whole speculative chain is one queue entry, so the pump issues its reads one after another.
   if (chain.length) queue.push({ chain, phase });
   if (queue.length > MAX_IN_FLIGHT * 40) {
@@ -226,10 +250,15 @@ let lagMax = 0;
 
 // The arrival rate is expressed in *navigations* per second here, derived from the profile's calls-per-navigation, so
 // every profile offers the same total request rate. That is what makes the three runs comparable.
+// Write and poll traffic are emitted conditionally, so the expected rate contribution is the share, not 1.
+// Counting them matters: pacing on reads alone made the generator offer 25% more traffic than requested.
+const hasWrites = JOB_IDS.length > 0;
 const callsPerNav = NARRATIVE_MIX.reduce((sum, [kind, w]) => {
   // Speculative reads are only emitted when real job ids are supplied; otherwise the chain is empty.
   const spec = JOB_IDS.length ? speculativeFor(kind) : 0;
-  return sum + w * (BASE_CALLS[kind].length + spec);
+  const write = hasWrites ? WRITE_SHARE : 0;
+  const poll = POLL_SHARE;
+  return sum + w * (BASE_CALLS[kind].length + spec + write + poll);
 }, 0);
 const navRate = RATE / callsPerNav;
 navigationInterval = 1000 / navRate;
@@ -341,6 +370,11 @@ function finish() {
       max: Math.round(Math.max(...latencies, 0)),
     },
     statuses,
+    writeStatuses: (() => {
+      const counts = {};
+      for (const r of measuredAll) if ((r.method ?? "GET") !== "GET") counts[r.status] = (counts[r.status] ?? 0) + 1;
+      return counts;
+    })(),
     phasesMs: (() => {
       const out = {};
       const names = new Set();
@@ -357,6 +391,21 @@ function finish() {
         };
       }
       return out;
+    })(),
+    // Reads and writes reported apart: a write's p95 is not comparable to a read's, and R3c asks specifically whether
+    // expected writes were applied exactly once.
+    byMethod: (() => {
+      const out = {};
+      for (const r of measuredAll) {
+        const m = r.method ?? "GET";
+        (out[m] ??= []).push(r);
+      }
+      return Object.fromEntries(Object.entries(out).map(([m, list]) => {
+        const okList = list.filter(ok).map((r) => r.ms);
+        return [m, { count: list.length, ok: okList.length, failed: list.length - okList.length,
+          p50: okList.length ? Math.round(percentile(okList, 50)) : null,
+          p95: okList.length ? Math.round(percentile(okList, 95)) : null }];
+      }));
     })(),
     perPath: Object.fromEntries(
       Object.entries(byPath).map(([path, list]) => [path, {
