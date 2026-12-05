@@ -423,6 +423,26 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
   Result: **287 ms → 11–13 ms** on the interaction that used to make opening a project feel slow.
 
+- 2026-12-05 — **Cross-review corrections: three figures revised, one recommendation withdrawn, three follow-ups
+  opened.** Reviewed the owner's [web action audit](Uiscan.md) against the measurements taken here and recorded the
+  reconciliation in [Corrections after review](Uiscan.md#corrections-after-review). The owner also re-ran two counts
+  and confirmed them.
+
+  | Item | Outcome |
+  | --- | --- |
+  | 53 endpoints, 206 `onClick` | Confirmed. My earlier 46 / 201 came from narrower globs that missed `@app.*` and `components/`. |
+  | Planning "about 50×" execution | **Corrected.** The 8.4 ms sample was a first call. Warm planning is 0.74–0.84 ms against 0.18–0.20 ms execution, about 4×, both sub-millisecond. No index change follows from the plan. |
+  | "8 slots against 4 DB connections" | **Corrected.** `6543` is transaction mode, so PostgreSQL connections are multiplexed. The real bound is the two-slot psycopg pool per container, and the 75–94 ms checkout waits are real but unexplained under matched load. |
+  | "99% is TLS" | **Corrected.** 99% of the time is outside the measured handler; that is not the same as TLS and does not cover signed-in routes. The nginx measurement of 89–159 ms to establish an upstream connection is the reason to test reuse early, not a reason to pin one worker. |
+  | 3,420 ms AI Settings | **Relabelled**, not deleted. Kept beside the 842 ms sample. Modal logs show no container start, so it is not called a cold start. |
+  | "Prefetch adds 540 ms" | **Corrected.** The requests overlap; cumulative request time is not added page time. The request counts, 3 → 6 and 4 → 7, are what matter. |
+  | "Disable prefetch on mobile" | **Withdrawn.** Touch has no hover or focus, which is the case prefetch exists for. The rule was backwards. |
+
+  Three tasks now carry the follow-ups so completion is recorded in one place: **R5b-1** (production-shaped reuse
+  configuration and its baseline, since it moves every downstream API figure), **R4c-2** (bound prefetch to one
+  request in flight, honour `saveData`, keep touch enabled, measure desktop and touch), and **R3d-1** (capacity gate
+  run three times: prefetch on, off, capped).
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
