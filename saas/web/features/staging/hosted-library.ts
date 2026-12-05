@@ -177,8 +177,8 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
   }
 
   function prefetchDetail(jobId: string) {
-    if (!endpoint || !token || !/^[a-zA-Z0-9-]{1,64}$/.test(jobId) || hidden.has(`j:${jobId}`)) return;
-    void client.prefetchQuery({
+    if (!endpoint || !token || !/^[a-zA-Z0-9-]{1,64}$/.test(jobId) || hidden.has(`j:${jobId}`)) return Promise.resolve();
+    return client.prefetchQuery({
       queryKey: detailKey(endpoint, jobId),
       queryFn: ({ signal }) => request<Detail>(`${endpoint}/jobs/${encodeURIComponent(jobId)}/detail`, token, { signal }),
     });

@@ -490,6 +490,34 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   a real deployment also has to weigh failover, CPU headroom and the fact that a single user's page issues 3–7
   requests rather than a uniform burst. Recorded so R3d-1 can test it under the fixed arrival profile.
 
+- 2026-12-05 — **R4c-2 done: prefetch is now sequential, capped and save-data aware, without losing its benefit.**
+  R4c fired up to three project-detail warms at once, which raised requested work per page from 3 to 6 API calls on
+  Home and 4 to 7 on All Videos. The benefit is real and specific to pointer-free input, so it was bounded rather than
+  removed.
+
+  **What changed.** `PrefetchCompleted` now warms one project at a time, awaiting each before starting the next, so
+  idle work cannot crowd out a foreground request the person actually made. It skips warming entirely when the browser
+  reports `navigator.connection.saveData`. Touch stays **enabled**: the measured 287 ms → 11–13 ms gain came from
+  hover-free input, so disabling it there would have removed the reason it exists. `prefetchDetail` now returns its
+  promise so the sequence can await it, and every `onIntent` caller was updated for that signature.
+
+  **Measured on the production export.**
+
+  | Check | Result |
+  | --- | --- |
+  | Sequential, not a burst | `/videos/`: 411+287, **700**+264, **966**+169 ms — each start waits for the previous end |
+  | Hover-free click still fast | **19 / 13 / 27 ms**, no loading state, **0** API requests |
+  | `saveData` honoured | with `navigator.connection.saveData = true`: **0 detail prefetches**, 4 API calls (7 with warming) |
+  | Touch viewport 390×844 | warming active, tap to clips **55 ms** |
+  | Requests per page | unchanged at 7 on All Videos — the count is the same, the shape is now sequential |
+
+  A note for the next agent: an init script that forces `saveData` stays registered on the browser context and makes
+  later runs look like prefetch is broken. Reload with a clean context before concluding a regression, which is what
+  caught it here.
+
+  `npm run typecheck` clean; `hosted-home` and `hosted-bootstrap` pass **30/30**; production export rebuilt, restarted
+  and snapshotted as `20261205T040106Z-2b5d541`.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

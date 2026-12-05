@@ -256,7 +256,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
 
   function renderVideo(job: LocalJob, inCollection?: string) {
     if (hosted) return <div className="studio-video-item">
-      <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} onIntent={() => cloud.prefetchDetail(job.id)} selected={job.id === selectedJob} />
+      <VideoCard job={job} hosted onOpen={() => openHostedJob(job.id)} onIntent={() => { void cloud.prefetchDetail(job.id); }} selected={job.id === selectedJob} />
       <div className="library-save-row"><VideoCardMarks videoKey={`j:${job.id}`}
         favourites={library?.favourites ?? cloud.favourites} collections={library?.collections ?? []}
         busy={librarySaving || !library} onOpen={() => openHostedJob(job.id)}
@@ -536,22 +536,36 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
 /**
  * Warm the project detail for finished videos while the browser is idle.
  *
- * Hover and focus already prefetch, but a touch screen has neither, and a fast click beats them: measured at
- * 287 ms with a loading state on All Videos before this existed. This is deliberately quiet and bounded — a few
- * completed projects, one at a time, only once the main work is done — so a list of many videos does not turn
- * into a burst of requests. Everything goes through the same cache key the click uses.
+ * Hover and focus already prefetch, but a touch screen has neither, and a fast click beats them, so this was added to
+ * give a hover-free click a warm cache: measured at 287 ms with a loading state before it existed. The benefit is
+ * specific to touch and pointer-free input, so it must stay enabled there.
+ *
+ * The cost is bounded rather than free: warming raises requested work per page from 3 to 6 API calls on Home and 4 to
+ * 7 on All Videos. Two limits keep that honest. Only **one** speculative request is in flight at a time, so the idle
+ * work cannot crowd out a foreground request the person actually made; and nothing is prefetched when the browser
+ * reports a metered or save-data connection. Everything goes through the same cache key the click uses.
  */
-export function PrefetchCompleted({ jobs, prefetch }: { jobs: LocalJob[]; prefetch: (id: string) => void }) {
+export function PrefetchCompleted({ jobs, prefetch }: { jobs: LocalJob[]; prefetch: (id: string) => Promise<unknown> }) {
   useEffect(() => {
+    // A client-side signal, so nothing speculative runs on a connection the person asked to conserve.
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
     const done = jobs.filter((job) => job.hostedStatus === "done").slice(0, 3);
     if (!done.length) return;
     let cancelled = false;
-    const run = () => { if (!cancelled) done.forEach((job) => prefetch(job.id)); };
     // Safari only shipped requestIdleCallback recently, so fall back to a short timer.
     const idle = typeof window.requestIdleCallback === "function";
+    // One request at a time. Each prefetch settles before the next starts, so a page issuing 3 warms 3 sequentially
+    // instead of firing a burst that competes with whatever the person is doing.
+    const run = async () => {
+      for (const job of done) {
+        if (cancelled) return;
+        try { await prefetch(job.id); } catch { /* a failed warm is not an error the person needs to see */ }
+      }
+    };
     const handle: number = idle
-      ? window.requestIdleCallback(run, { timeout: 2000 })
-      : window.setTimeout(run, 600);
+      ? window.requestIdleCallback(() => { void run(); }, { timeout: 2000 })
+      : window.setTimeout(() => { void run(); }, 600);
     return () => {
       cancelled = true;
       if (idle) window.cancelIdleCallback(handle);

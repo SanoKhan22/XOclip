@@ -235,7 +235,7 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
   failures: boolean;
   limits?: Loaded<UploadLimits>;
   hosted?: boolean;
-  prefetchDetail?: (id: string) => void;
+  prefetchDetail?: (id: string) => Promise<unknown>;
   composer?: ReactNode;
   older?: ReactNode;
   retry: () => void;
@@ -301,7 +301,7 @@ function CreatorClips({ creator, videos, loading, failures, limits, preferences,
       </div>}
       {videos && (list.length ? (
         <ul className={preferences.layout === "grid" ? "saved-videos-grid" : "saved-videos-list"}>
-          {list.map((job) => <li key={job.id}><VideoCard job={job} hosted={hosted} onIntent={prefetchDetail ? () => prefetchDetail(job.id) : undefined} /></li>)}
+          {list.map((job) => <li key={job.id}><VideoCard job={job} hosted={hosted} onIntent={prefetchDetail ? () => { void prefetchDetail(job.id); } : undefined} /></li>)}
         </ul>
       ) : (
         <div className="empty">
