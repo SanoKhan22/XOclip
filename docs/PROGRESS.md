@@ -10,7 +10,7 @@ steps, verification, debugging, and agent handoffs.
 ## Up next
 
 - **R4 — Home, project clips and Creator navigation.** Follow the [navigation checklist](EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation) alongside the rollout. Confirm actual content timing across repeat navigation, expected first-use behavior and the 100-session workload. R4 tracks browser defects and load evidence separately from the API rollout.
-- **R5 — transport and rendering.** The database answers in 0.126 ms, but each request pays 0.1–0.33 s of TLS setup, `/staging/config` blocks for 3.4 s before anything starts, and Creator tabs reload the document. Start with R5a (inline the browser config) and R5b (same-origin connection reuse, warm EU service), then R5c decides whether the static export still fits. See [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request). R4 alone cannot reach its own targets while this layer is unfixed.
+- **R5 — transport and rendering.** The database query was cheap (0.126 ms), but the transport probe shows TLS at 0.057 s (EU) to 0.131 s (US) and TTFB at 0.19 s to 0.66 s per connection, `/staging/config` used to block for 3.4 s (now fixed under R5a), and Creator tabs reload the document. Next: R5b measures whether nginx actually reuses its upstream connection and separates Modal cold starts, R5c stays a decision after the next measurements, R5d verifies API-to-database latency. See [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request). R4 alone cannot reach its own targets while this layer is unmeasured.
 
 - **Complete the candidate comparison from R1 and R4a.** The active export/upstream baseline and production-export fixture runs are recorded below. A regular-account live walkthrough, the default rollout, warm-service headroom and the dashboard load limit remain open. See [Execution](EXECUTION.md#responsiveness-rollout-and-traffic-capacity).
 - **After R1.** Review and verify default promotion in R2. Use R3 before widening traffic or claiming readiness for 1,000 or 10,000 active users. Reuse the existing pilot checklist for recovery, Creator Activity and Twitch intake.
@@ -120,16 +120,19 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 - 2026-12-05 — **Loading investigation: cause is transport and rendering, not the database.** Owner reported that
   Home, Creator tabs and Setup still pause on loading states. Reproduced in signed Chromium through 8769 with the
   database analysed directly. `EXPLAIN (ANALYZE, BUFFERS)` on the workspace jobs list answers in **0.126 ms**
-  (`Seq Scan on jobs`, 13 rows, 7 buffers), so the schema and query are not the problem. Transport is: TLS to the US
-  default costs **0.333 s** before the request begins and TTFB is **0.659 s**, against EU `eu-west` at 0.101 s and
-  0.191 s. Reusing one connection makes repeats 0.085 s instead of 0.329 s, so the cost is per connection. A single
-  cold Home load opens six connections, three of them serial, and `/staging/config` measured **3,449 ms** before
-  anything else could start. Two structural causes sit under it: the export ships the `NEXT_PUBLIC_*` variable names
-  rather than values, so `browserAuthConfig` always pays that round-trip, and `output: "export"` sends an empty shell,
-  so no data can arrive with the first byte. Creator tabs also destroy the document: clicking one made Playwright
-  report `Execution context was destroyed`, because `local-creator-workspace.tsx` uses plain anchors, wiping the query
-  cache and replaying the whole sequence. Benchmarks such as OpusClip feel instant because data arrives with the
-  first response, the app and database share a network, and navigation prefetches before the click. Recorded as
+  (`Seq Scan on jobs`, 7 buffers), so that query was cheap on this dataset. Transport measured from this workstation
+  to Modal ingress: to the **US default** TCP 0.121 s, **TLS 0.131 s** (`appconnect − connect`) and TTFB 0.418–0.659 s;
+  to the **EU canary** TCP 0.054 s, TLS 0.057 s and TTFB 0.191 s. Corrected: the first version of this entry reported
+  `curl`'s cumulative `time_appconnect` as the TLS phase, which overstated it. A direct `curl` connection-reuse probe
+  dropped repeats from 0.329 s to 0.085 s, but that measures the probe path, **not** the dashboard, because the
+  browser already uses one origin and nginx already has upstream keepalive. A cold Home load issued six API requests,
+  three of them serial, and `/staging/config` measured **3,449 ms** before anything else could start. Two structural
+  causes sit under it: the export ships the `NEXT_PUBLIC_*` variable names rather than values, so `browserAuthConfig`
+  always paid that round-trip, and `output: "export"` sends an empty shell, so private account data cannot arrive with
+  the first byte. Creator tabs also destroy the document: clicking one made Playwright report `Execution context was
+  destroyed`, because `local-creator-workspace.tsx` uses plain anchors, wiping the query cache and replaying the whole
+  sequence. OpusClip is the experience benchmark; its private architecture is unverified and this entry does not claim
+  it uses server rendering. Recorded as
   **R5 in [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request)** alongside the
   existing R4 client work. This entry records the investigation only; no application or routing change was made.
 

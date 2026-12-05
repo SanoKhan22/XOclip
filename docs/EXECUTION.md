@@ -436,55 +436,74 @@ R4 removes the *client* causes: hard reloads, missing prefetch, uncached detail.
 underneath it, measured on 2026-12-05, because R4 alone cannot reach the target while each request costs more to
 transport than to answer.
 
-**Measured.** The database is not the bottleneck. `EXPLAIN (ANALYZE, BUFFERS)` on the workspace jobs list returns in
-**0.126 ms** (`Seq Scan on jobs`, 13 rows, 7 shared buffers). The dominant cost is per-request network setup:
+**Measured, with phases corrected.** `curl`'s timing columns are **cumulative**, so the earlier table overstated the
+TLS phase by reporting `time_appconnect`. The real TLS handshake is `time_appconnect - time_connect`. These readings
+measure the path to Modal ingress from this workstation, not the browser's behaviour:
 
-| Target | DNS | TCP | TLS | TTFB |
+| Target | DNS | TCP | TLS (`appconnect − connect`) | TTFB |
 | --- | ---: | ---: | ---: | ---: |
-| EU canary, `eu-west` | 0.003 s | 0.048 s | 0.101 s | 0.191 s |
-| US default, `us-east` | 0.003 s | 0.120 s | 0.333 s | 0.659 s |
+| EU canary, `eu-west` | 0.004 s | 0.054 s | **0.057 s** | 0.191 s |
+| US default, `us-east` | 0.003 s | 0.121 s | **0.131 s** | 0.418–0.659 s |
 
-Reusing one connection for five requests drops each repeat from 0.329 s to **0.085 s**, so the cost is per connection,
-not per byte. A single cold Home load issues six such connections, and three of them are serial. `/staging/config`
-alone measured **3,449 ms** and must resolve before anything else starts.
+One `EXPLAIN (ANALYZE, BUFFERS)` of the workspace jobs list returned **0.126 ms** on a 32-row table with 7 shared
+buffers. That proves one query was cheap on this dataset; it does **not** establish API-to-database latency, which
+R5d measures properly.
+
+Reusing one connection across five sequential requests dropped each repeat from 0.329 s to **0.085 s** in a direct
+`curl` test. That is a potential gain on the probe path only. It does **not** prove the live dashboard opens one TLS
+connection per API call, because the browser already uses a single origin and nginx already has upstream keepalive
+configured in `deploy/nginx-local-creator.conf`. R5b measures the real behaviour instead of assuming it.
 
 **Two avoidable dependencies.** `browserAuthConfig` in `saas/web/features/staging/browser-auth-config.ts` already
 returns inlined values when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` are set. The serving
 export contains the **variable names, not the values**, so every first load pays a blocking round-trip for
-configuration that could be baked in at build time. Separately, `output: "export"` ships an empty shell, so no data
-can arrive with the first byte and every route begins with a client-side waterfall.
+configuration that could be baked in at build time. Separately, `output: "export"` ships an empty shell, so private
+account data cannot arrive with the first byte and every fresh document begins with a client-side request. Subsequent
+navigation can still be served from cache — the measured 76 ms repeat project open shows that.
 
-**How the benchmark products differ.** OpusClip-class dashboards feel instant because the first response carries the
-rendered data, the app and database sit on the same network, and navigation prefetches before the click. XOclip
-currently sends an empty shell, fetches across regions through a loopback proxy, and keeps its API cold. Keep the
-published references already cited in R4 (Next.js prefetching, TanStack prefetching, Figma, Linear) and treat OpusClip
-as the experience benchmark only; its implementation is not public.
+**Benchmark note.** Treat OpusClip as the experience benchmark only. Its private architecture is unverified, so these
+notes do **not** attribute its speed to server-rendered data. The published references cited in R4 (Next.js
+prefetching, TanStack prefetching, Figma, Linear) describe patterns we can adopt; they are not evidence about
+OpusClip.
 
 - [x] **R5a. Inline the browser auth configuration at build time.** Build the export with
   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` populated, so `browserAuthConfig` returns
-  without a request. Confirm the literal project URL appears in the served chunks and the variable name does not.
-  Verify `/staging/config` no longer appears in a cold trace. Keep the endpoint for deployments that cannot inline it,
-  and keep using the publishable key only — never the service key.
-- [ ] **R5b. Stop paying a connection per request.** Serve dashboard and API from the **same origin** so one
-  connection is reused for every call, and confirm with a trace that repeat requests skip TLS setup. Until that is
-  possible, parallelise the independent reads that the client currently chains, and keep the EU upstream warm
-  (`XOCLIP_EU_API_MIN_CONTAINERS=1`, **$8.71 per 30 days**, 29% of the $30 allowance) so cold starts stop appearing
-  as random slowness. Verify that a warm repeat completes without TLS setup and that no route serialises an
-  independent read behind another.
-- [ ] **R5c. Decide whether the dashboard moves from static export to server rendering.** A static export cannot
-  deliver data with the first byte, so the client waterfall is structural, not a bug. Evaluate rendering the hosted
-  dashboard with server-side data so the first response contains the workspace, recent jobs and the selected project,
-  with TanStack Query hydrating from that payload. Record the cost honestly: the deployment model changes, the
-  build serves HTML per request instead of static files, and the offline-checks workflow changes with it. If the
-  measured R5a and R5b results already meet the R4e targets, stop here and leave the export model alone.
-- [ ] **R5d. Bring the database closer to the API.** The API runs in `eu-west`; confirm the pooler host region and the
-  measured round-trip. With the query at 0.126 ms and the network at roughly 100 ms per setup, placement dominates
-  database time. Keep the connection pool warm, keep `XOCLIP_HOSTED_TRANSACTION_POOLER` configured for the pooler
-  actually used, and record which region each measurement ran against.
-- [ ] **R5e. Re-measure and record the before and after.** Compare against the R1a baseline (cold Home last byte
-  about 8,110 ms; `/staging/config` 3,449 ms; bootstrap 404 in 635 ms). Report first byte, first meaningful content,
-  first clip card and first decoded frame separately, warm and cold. State clearly which improvements came from R4
-  (client behaviour) and which from R5 (transport and rendering), so a later reader can tell them apart.
+  without a request. Acceptance is behavioural: a cache-busted clean load of 8769 shows **zero `/staging/config`
+  requests** in the trace and a **successful sign-in**. Whether the variable name survives somewhere in generated
+  JavaScript is secondary, since the fallback branch may legitimately remain in the bundle. Keep the endpoint for
+  deployments that cannot inline it, and keep using the publishable key only — never the service key.
+- [ ] **R5b. Measure whether the proxy actually reuses its upstream connection.** The browser already talks to a
+  single origin and `deploy/nginx-local-creator.conf` already configures upstream `keepalive`, so "serve the dashboard
+  and API from the same origin" is **not** an outstanding change. Measure what the live path actually does before
+  changing anything: instrument nginx to count upstream connections and confirms reuse under sequential and concurrent
+  dashboard requests, and read the browser trace to see how many connections the page really opens per API call. The
+  direct `curl` reuse test shows a gain exists on the probe path; it does not prove the dashboard pays it. Measure
+  **Modal cold starts separately from connection setup** so the two are not conflated. Then parallelise any read the
+  client still chains needlessly, which is a real finding independent of keepalive. Keep the EU upstream warm
+  (`XOCLIP_EU_API_MIN_CONTAINERS=1`, **$8.71 per 30 days**, 29% of the $30 allowance) so a cold container stops
+  presenting as random slowness. Pass condition: upstream connections reused across a page's requests, with cold
+  starts and connection setup reported as separate numbers.
+- [ ] **R5c. Decide whether the dashboard moves from static export to server rendering — only after the next
+  measurements.** A static export cannot deliver private account data with the first byte, so a fresh document always
+  needs a client request. It can still serve subsequent navigation from cache, and the measured 76 ms repeat project
+  open shows it does. Fix the routing and Creator reloads under R4 and finish the matched rollout under R2 first, then
+  re-measure cold and returning-user loads. Evaluate server rendering **only if** those measurements still miss the
+  R4e targets; if they pass, record the decision to keep the export and close this task.
+- [ ] **R5d. Verify API-to-database latency.** The 0.126 ms figure proves one jobs query was cheap on this dataset; it
+  is not a measurement of the API-to-database path. Verify the pooler host region, the connection checkout time from
+  `Server-Timing db_pool`, and a warm SQL round-trip (`sql;dur`) separately, each labelled with the region it ran
+  against. Confirm `XOCLIP_HOSTED_TRANSACTION_POOLER` matches the pooler actually used. Propose moving the database
+  only if those numbers show placement is the cost, rather than assuming it from the query plan.
+- [ ] **R5e. Re-measure and record the before and after.** Label every figure with the run it came from, since the
+  baselines differ in date and conditions: R1a cold Home last byte about 8,110 ms, `/staging/config` 3,449 ms,
+  bootstrap 404 in 635 ms, and the separate R5a clean load at 5,933 ms. Compare **the same account and the same
+  action** on the default and the candidate. Report four numbers separately rather than as a sum: time to cards or
+  controls, API response time, request duration, and first decoded frame. Do not total the API durations — some start
+  independently (usage) and some gate others (workspace POST before jobs), so a sum describes neither path. Note where
+  each figure came from: browser Resource Timing for the page, `Server-Timing` phases for the API, and `curl` only for
+  the transport probe, with cumulative columns converted to phases (`TLS = appconnect − connect`). State clearly
+  which improvements came from R4 (client behaviour) and which from R5 (transport and rendering), so a later reader
+  can tell them apart.
 
 ### After the responsiveness pilot rollout
 
