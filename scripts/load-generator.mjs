@@ -98,20 +98,25 @@ const SPECULATIVE_BY_PROFILE = {
 
 // Refuse an unknown profile. Falling back to a default would label a run with a policy it did not use, which is the
 // exact failure this file exists to avoid: a plausible number attached to the wrong system.
-if (PROFILE && PROFILE in SPECULATIVE_BY_PROFILE && SPECULATIVE_BY_PROFILE[PROFILE].count > 0
-    && !(process.env.XOCLIP_LOAD_JOB_IDS ?? "").trim()) {
-  // A speculative profile cannot emit its reads without real job ids, so it would silently collapse onto the
-  // prefetch-off profile while still reporting itself as prefetch-on. Refuse rather than mislabel.
+//
+// Uses hasOwn, not `in`. `in` walks the prototype chain, so names like "constructor", "toString" or "__proto__" would
+// pass the check and then behave as an inherited function rather than a policy.
+// Parsed once, above every guard that needs it.
+const JOB_IDS = (process.env.XOCLIP_LOAD_JOB_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+const KNOWN_PROFILES = Object.keys(SPECULATIVE_BY_PROFILE);
+if (!PROFILE || !Object.hasOwn(SPECULATIVE_BY_PROFILE, PROFILE)) {
+  console.error(`Unknown --profile ${PROFILE ? `"${PROFILE}"` : "(missing)"}.\nUse one of: ${KNOWN_PROFILES.join(", ")}.`);
+  process.exit(2);
+}
+const policyFor = SPECULATIVE_BY_PROFILE[PROFILE];
+
+// Validate the parsed ids, not the raw string. `XOCLIP_LOAD_JOB_IDS=,` trims to a truthy "," but splits to zero
+// ids, so a speculative profile would report its own name while emitting the prefetch-off chain.
+if (policyFor.count > 0 && JOB_IDS.length === 0) {
   console.error(`--profile ${PROFILE} warms project details, so it needs XOCLIP_LOAD_JOB_IDS.\n` +
     `Without real job ids it would measure the prefetch-off policy while reporting this one.`);
   process.exit(2);
 }
-if (!PROFILE || !(PROFILE in SPECULATIVE_BY_PROFILE)) {
-  const known = Object.keys(SPECULATIVE_BY_PROFILE).join(", ");
-  console.error(`Unknown --profile ${PROFILE ? `"${PROFILE}"` : "(missing)"}.\nUse one of: ${known}.`);
-  process.exit(2);
-}
-const policyFor = SPECULATIVE_BY_PROFILE[PROFILE];
 /** Pages that warm a project list at all. Home and All Videos do; the rest do not. */
 const speculativeFor = (kind) => ((kind === "home" || kind === "videos") ? policyFor.count : 0);
 
@@ -221,7 +226,6 @@ let lagMax = 0;
 
 // The arrival rate is expressed in *navigations* per second here, derived from the profile's calls-per-navigation, so
 // every profile offers the same total request rate. That is what makes the three runs comparable.
-const JOB_IDS = (process.env.XOCLIP_LOAD_JOB_IDS ?? "").split(",").filter(Boolean);
 const callsPerNav = NARRATIVE_MIX.reduce((sum, [kind, w]) => {
   // Speculative reads are only emitted when real job ids are supplied; otherwise the chain is empty.
   const spec = JOB_IDS.length ? speculativeFor(kind) : 0;
@@ -232,6 +236,8 @@ navigationInterval = 1000 / navRate;
 
 let scheduled = 0;
 let stopping = false;
+// What the drain actually achieved. A run that gives up waiting is INCOMPLETE and must not read as a pass.
+let drainOutcome = null;
 const timer = setInterval(() => {
   const elapsed = performance.now() - start;
   const target = Math.floor(elapsed / navigationInterval) + 1;
@@ -252,10 +258,17 @@ const timer = setInterval(() => {
 }, 5);
 
 async function drainThenFinish() {
-  const deadline = performance.now() + 60_000;
+  const drainStart = performance.now();
+  const deadline = drainStart + 60_000;
   while ((inFlight > 0 || queue.length > 0) && performance.now() < deadline) {
     await new Promise((r) => setTimeout(r, 50));
   }
+  drainOutcome = {
+    finished: inFlight === 0 && queue.length === 0,
+    abandonedInFlight: inFlight,
+    abandonedQueued: queue.length,
+    drainMs: Math.round(performance.now() - drainStart),
+  };
   finish();
 }
 
@@ -303,7 +316,12 @@ function finish() {
     durationSeconds: Number(elapsedS.toFixed(1)),
     warmupSeconds: WARMUP,
     warmupExcluded: true,
-    drainedBeforeReport: true,
+    drain: drainOutcome,
+    // A run is complete only when every offered measurement-phase request produced a result. Reported explicitly so
+    // a caller cannot mistake a truncated run - slow tail dropped at the deadline - for a full one.
+    complete: drainOutcome?.finished === true,
+    incompleteReason: drainOutcome?.finished === true ? null
+      : `${drainOutcome?.abandonedInFlight ?? 0} in flight and ${drainOutcome?.abandonedQueued ?? 0} queued at the drain deadline`,
     measuredRequests: measuredAll.length,
     successfulRequests: measured.length,
     failedRequests: failed.length,

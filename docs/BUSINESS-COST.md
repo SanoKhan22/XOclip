@@ -7,6 +7,17 @@ commit it was taken at, so a later reader can tell whether a number still applie
 **Read this before assuming anything is free.** The $30 allowance is a trial credit, not a subscription. When it is
 spent, the next billed cent is real money.
 
+## Three different budgets, which must not be conflated
+
+| Budget | Value | What it does | Verified? |
+| --- | --- | --- | --- |
+| **Trial credit** | $30.00 | Prepaid allowance. Spent down as work runs. | Yes, owner-stated |
+| **Enforced usage budget** | Not exposed by the CLI | A provider-side cap that stops work when reached. | **No** — last on record as $1, cannot re-verify from here |
+| **Out-of-pocket limit** | $0.00 permitted | The owner's willingness to pay beyond credit. | Yes, by intent |
+
+The enforced budget is the one that can stop the pilot mid-run. It is **not** the same number as the credit balance,
+and a cap below the remaining credit would halt work while money appears available.
+
 ## Current position
 
 Verified 2026-12-05 against the live Modal account.
@@ -14,10 +25,10 @@ Verified 2026-12-05 against the live Modal account.
 | Figure | Value | Source |
 | --- | ---: | --- |
 | Monthly allowance (trial credit) | **$30.00** | Owner, confirmed. Hard ceiling. |
-| December metered, to date | **$0.8762** | `modal billing report --start 2026-12-01 --end 2026-12-06` |
+| December metered, to date | **$0.91** | `modal billing summary`, re-checked 2026-12-05 |
 | Credits applied | **−$0.86** | `modal billing summary` |
 | **Billed to date** | **$0.00** | Covered entirely by trial credit |
-| Share of allowance used | **2.9%** | 0.8762 ÷ 30 |
+| Share of allowance used | **3.0%** | 0.91 ÷ 30 |
 
 Note on reconciling the two commands: `modal billing summary` reports the current period and read **$0.88**, while
 `billing report --start 2026-12-01` with **no** end date silently truncated its window and read **$0.6863**. Always pass
@@ -35,8 +46,10 @@ December, by app, from `modal billing report --start 2026-12-01 --end 2026-12-06
 | `xoclip-recorded-worker` | $0.0155 | Render workers |
 | Smoke, recovery and rehearsal apps | $0.0161 | One-off verification runs |
 
-**74% of spend so far is deployed API containers, not video processing.** Render workers are 1.8% of the total. That
-matters because it means the current cost is mostly *idle capacity*, and idle capacity is the easiest cost to control.
+**74% of spend so far sits under the two API apps**, against 1.8% for render workers. Read that carefully: the report
+attributes cost by app, and **does not separate idle warm-container time from request work**, so this is a share of
+spend by app, not a measurement of waste. Only the EU deployment has a warm floor; the US cost is request and cold-start
+work on a rollback deployment, not an idle container being paid for.
 
 ## The cost model
 
@@ -57,15 +70,17 @@ Everything below was computed from those rates and the deployed configuration, n
 allocation of 0.125 core and 128 MiB.
 
 ```
-(0.125 × $0.0473 + 0.128 × $0.008) × 1.75  = $0.01215/hour
-× 720 hours                                = $8.74 per 30 days
+(0.125 × $0.0473 + 0.125 × $0.008) × 1.75  = $0.01210/hour
+× 720 hours                                = $8.71 per 30 days
 ```
 
+**128 MiB is 0.125 GiB, not 0.128 GiB.** An earlier revision of this file used 0.128 and reported $8.74, then
+"corrected" the long-standing $8.71 as unexplained. The opposite was true: **$8.71 was right and the revision was
+wrong.** The 128 MiB figure is a binary unit, so it divides by 1024.
+
 That is **29% of the entire $30 monthly allowance**, spent whether or not anyone uses the product. It buys the difference
-between a cold first request and a warm one. Earlier notes quote **$8.71**; recomputing from the documented rates gives
-**$8.74**. The 3-cent gap is not explained here — the earlier figure was never shown with its working, so the source of
-the difference is unknown rather than assumed to be rounding. The conclusion does not change, and $8.74 is used
-throughout because it can be reproduced from the rates above.
+between a cold first request and a warm one. It is the **only** warm floor in the deployment: the US rollback
+deployment has no configured `min_containers`.
 
 **Decision to keep visible:** the warm container is worth its 29% only while first-response latency is a product
 priority. Setting `XOCLIP_EU_API_MIN_CONTAINERS=0` removes it entirely. That is the single largest cost lever available.
@@ -78,11 +93,16 @@ priority. Setting `XOCLIP_EU_API_MIN_CONTAINERS=0` removes it entirely. That is 
 (2 × $0.0473 + 4 × $0.008) × 1.75 = $0.22155/hour = $0.0000615/second
 ```
 
-| Job length | Cost |
+| Billable worker runtime | Cost |
 | --- | ---: |
-| Measured mean source, 130.7 s | **$0.0080** |
-| At 318 s (longer recorded average) | **$0.0196** |
-| A 45 s minimum-length job | **$0.0028** |
+| 60 s | **$0.0037** |
+| 130.7 s | **$0.0080** |
+| 318 s | **$0.0196** |
+
+**These are function of worker runtime, not of source duration.** The rows above are labelled by runtime because using
+source length as a proxy assumes a 1:1 ratio, which is not established. The measured job set records source seconds
+(mean 130.7 s) but no per-job worker runtime, so **the true cost per job is not yet measured** — it is bounded above by
+the runtime figures and below by zero. Record worker runtime before quoting a per-job price.
 
 Usage measured 2026-12-05 from `xoclip.jobs`: 24 completed jobs averaging **130.7 s** of source, 10 cancelled at
 157.0 s, 1 failed. Cancelled jobs still cost; the container ran until the stop landed.

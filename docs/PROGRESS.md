@@ -708,6 +708,37 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
   Guards re-verified after the proxy change: anonymous bootstrap 401, off-origin POST 403.
 
+- 2026-12-05 — **Second review: three harness holes closed, the cost ledger corrected, and one arithmetic error of
+  mine reversed.** Baseline `d7b8193`.
+
+  **Load generator had two more holes, both reproducible.** `--profile constructor` exited 0 because the guard used
+  `in`, which walks the prototype chain, so inherited names behaved as policies; now uses `Object.hasOwn`.
+  `XOCLIP_LOAD_JOB_IDS=,` passed the guard — `",".trim()` is truthy — while splitting to zero ids, so a speculative
+  profile reported its own name and emitted the prefetch-off workload; the guard now validates the **parsed** ids.
+  Third: `drainedBeforeReport` was hardcoded `true`, so a run that hit the 60 s drain deadline still looked clean. It now
+  records the drain outcome and exposes `complete: false` with a reason, so a truncated run cannot pass a gate.
+
+  **A cost arithmetic error in my own favour was reversed.** I had "corrected" the long-standing **$8.71** warm-container
+  figure to $8.74 and recorded the difference as unexplained. The reverse was true: **128 MiB is 0.125 GiB, not 0.128**,
+  so the original $8.71 was right and my revision was wrong. Fixed, with the unit conversion shown.
+
+  **Also corrected in the ledger:** the US rollback deployment has **no configured warm floor** (`min_containers` appears
+  only in `modal_api_eu.py`), so describing it as an idle warm container being paid for was wrong. The **74%** figure is
+  spend attributed to the two API apps, not a measure of waste, because the report does not separate idle time from
+  request work. Render cost is now labelled by **worker runtime**, not source duration, and the true per-job cost is
+  recorded as **not yet measured** since no per-job runtime is captured. Trial credit, the enforced usage budget and the
+  out-of-pocket limit are now three separate entries; the enforced cap is still unverified and last on record as $1.
+  Metered is now **$0.91**.
+
+  **The corrected p95s are reclassified as HTTP smoke results, not the capacity gate.** They use GET templates with one
+  token and one workspace, and generate no session starts, Favourite writes, active-job polling or render backlog.
+  `22.3%` also inherits an untested assumption — that both pollers run for every processing session — now flagged in
+  CAPACITY.md as the weakest assumption in the model. **R3d-1 stays unchecked.**
+
+  Still to do in this sequence: a clean CI result on the remote, the saved-library cache change as the first
+  user-facing work, then the 26 req/s rerun on corrected tooling, the proxy timeout tested against an unreachable peer,
+  and the 100-session mixed gate with synthetic identities plus a few instrumented browsers.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

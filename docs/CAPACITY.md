@@ -79,6 +79,13 @@ queued or running job (`hosted-library.ts:103`, `hosted-library.ts:204`). The li
 project poll every 2.5 s. A signed-in tab with nothing processing issues **zero** poll requests. This matters because
 treating every tab as polling overstates the load by up to 2.5×.
 
+**A3 is the least certain assumption here, and the model compounds it.** The scenarios above assume both pollers run for
+every processing session — that is, either the list poll fires alongside the project poll, or one suffices. Neither is
+established: a session can be processing with no project open (list poll only, 1 request per 3 s rather than
+1/3 + 1/2.5), and a session can sit on a project while nothing new is queued. The **22.3%** crossover figure inherits
+that assumption directly. Measure the list and project polling shares independently before treating any of these
+numbers as sizing, and treat them as upper bounds until then.
+
 ### Derived scenarios
 
 **S1, light**, 100 active sessions, 1% processing at any moment:

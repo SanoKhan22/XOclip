@@ -459,9 +459,12 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   and modelled the browser's three sequential warm-ups as three concurrent ones. All five are fixed; the capacity ratios
   survived the correction but the latency figures moved by roughly 20%.
 
-  **Not covered:** `click-to-clips p75` needs real browsers, and 100 concurrent Chromium instances do not fit on this
-  machine (12 cores, 8 GiB free). The wall-clock p95 is the server-side substitute and is labelled as such, not reported
-  as the browser metric. The full mixed 100-session gate remains open for that reason.
+  **Scope, stated plainly: this is an HTTP smoke result, not the capacity gate.** The run used GET templates under one
+  token and one workspace. It generates no signed-in session starts, no Favourite writes, no active-job polling and no
+  render backlog, and it measures a single account's read path rather than a mixed workload. The table above therefore
+  bounds the read path only. R3d-1 stays open for the full mixed workload with synthetic identities, controlled writes,
+  concurrent polling and a few instrumented browsers measuring real clicks under load — browser responsiveness under
+  server load does not require 100 Chromium instances on one machine, which is what the first pass wrongly assumed.
 
 ### Route baseline
 
