@@ -83,6 +83,31 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   playback budget rather than the transition budget. Defect for the owning task: the clip open issues **two reads of
   the same clip route**, so one is redundant.
 
+- 2026-12-05 — **JWKS refresh fixed, and the remaining p95 tail attributed to the network.** The R1d p95 miss had
+  a real cause and a measurement cause. The real cause is fixed in `b0c93d6`: `CreatorSessions._key` made whichever
+  request arrived after `KEY_TTL` pay the whole synchronous JWKS fetch, so a warm container showed a periodic ~148 ms
+  `jwks` spike. Keys are now fetched in the background 60 s before expiry while the held snapshot keeps answering,
+  with the blocking path kept for a cold start. After redeploying the EU canary, **`jwks` appears in 0 of 40 warm
+  samples** and a known key answers in 5 ms while a refresh is pending, down from a blocking fetch.
+
+  Re-measured warm bootstrap through 8769 against the EU canary, 40 samples: median 167.5, p75 232.8, p95 329.5,
+  max 502.2, still over the 300 ms p95 target. Splitting `Server-Timing` against the browser total explains it:
+  **`api` is a steady 62–72 ms and `sql` 19–22 ms, while the browser total is 200–260 ms.** The gap is the network
+  path, not the handler. Median round-trip outside the app is 93 ms and the worst observed is 195 ms, on a loopback
+  nginx hop that proxies over the internet to the EU region. So the 300 ms p95 budget measures WAN variance as much
+  as application work, and the application itself sits well inside it. Recorded rather than tuned away: chasing this
+  p95 by changing application code would be measuring the wrong thing.
+
+- 2026-12-05 — **Deploy incident: the EU canary was broken by a missing database CA.** Redeploying the EU app without
+  `XOCLIP_HOSTED_DB_CA_FILE` set in the shell shipped an image with no Supabase CA. Every database-backed route
+  returned 503 (`root certificate file "/root/.postgresql/root.crt" does not exist`) while auth-only routes like
+  `/v1/me/profile` stayed 200, which is the signature to recognise. The var is read at import time in
+  `modal_app.py`, so it must be exported for **any** deploy that rebuilds `database_image`, including the EU canary
+  and `modal_api`. Recovered by extracting the issuer certificate from the pooler's TLS chain, verifying it with
+  `openssl s_client -CAfile`, and redeploying. Supabase's download URLs for `prod-ca-2021.crt` currently return 404
+  and 403, so the chain is the practical source. **Check `/healthz` and one authenticated bootstrap immediately after
+  any deploy** — this outage was silent at deploy time and reported success.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
