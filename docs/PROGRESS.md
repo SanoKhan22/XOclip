@@ -351,6 +351,28 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   `done`. Before this change that second attempt failed again with the stale rejected session. This is the bug that
   cost several attempts during R2c.
 
+- 2026-12-05 — **Minimum source length added: 45 seconds, enforced before upload and again at finalize.** The R2c run
+  showed how easy it is to submit material too short to hold a clip. `XOCLIP_HOSTED_MIN_SOURCE_SECONDS` now defaults
+  to **45** and is enforced in two places.
+
+  **Server, authoritative.** `finalize` in `saas/api/uploads.py` rejects a source under the minimum with
+  "This video is only N seconds long. Upload a video that is at least 45 seconds long.", deletes the stored object and
+  marks the session `rejected`, so no job is admitted and no quota is charged. The same check runs on an
+  already-`ready` upload when it is re-finalized, so raising the limit later cannot leave a short source queued.
+
+  **Browser, before any bytes move.** `local-library.tsx` reads the file's own duration from video metadata and refuses
+  a short file at attach time, with identical wording. This costs no bandwidth and gives the answer instantly; the
+  server check remains authoritative because a browser cannot decode every file. The limit travels in the existing
+  `UploadLimits` contract rather than being hard-coded in the component.
+
+  Verified. Boundary behaviour on a disposable database: **4 s rejected, 44 s rejected, 45 s accepted, 130 s accepted**,
+  and `XOCLIP_HOSTED_MIN_SOURCE_SECONDS=120` overrides the default. `test_hosted_uploads.py`, `test_hosted_identity.py`
+  and `test_hosted_jobs.py` all pass with ffmpeg available. In the browser, the 4-second brand demo was refused at
+  attach with "xoclip-demo-clean.mp4 is only 4 seconds long. Choose a video that is at least 45 seconds long." and no
+  upload appeared; a 50-second generated video then uploaded and reached `Ready`. Documented in
+  [Pilot usage limit](HOSTED-STAGING.md#pilot-usage-limit). The server rule ships with the next API deploy; the browser
+  rule is live now.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

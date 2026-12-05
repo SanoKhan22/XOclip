@@ -142,29 +142,69 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     setLinks((items) => items.filter((item) => item.url !== value));
   }
 
+  /** Length a person reads, matching the server's wording so both agree. */
+  function spokenLength(seconds: number) {
+    const whole = Math.round(seconds);
+    if (whole < 60) return `${whole} second${whole === 1 ? "" : "s"}`;
+    const minutes = Math.floor(whole / 60), rest = whole % 60;
+    const head = `${minutes} minute${minutes === 1 ? "" : "s"}`;
+    return rest ? `${head} ${rest} seconds` : head;
+  }
+
+  /** Read the length the browser can get from the file itself, before any bytes are sent. */
+  function fileSeconds(file: File): Promise<number | null> {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      let settled = false;
+      const finish = (value: number | null) => {
+        if (settled) return;
+        settled = true;
+        URL.revokeObjectURL(url);
+        resolve(Number.isFinite(value ?? NaN) && (value ?? 0) > 0 ? (value as number) : null);
+      };
+      // Metadata can fail on a file the browser cannot decode; the server still checks the final length.
+      video.onloadedmetadata = () => finish(video.duration);
+      video.onerror = () => finish(null);
+      window.setTimeout(() => finish(null), 8000);
+      video.preload = "metadata";
+      video.src = url;
+    });
+  }
+
   const attach = useCallback((selected: FileList | null) => {
     if (!selected || draft.busy || blocked) return;
-    const updated = [...files];
-    const errors: string[] = [];
-    for (const file of selected) {
-      if (hostedUpload ? !/\.mp4$/i.test(file.name) : !file.type.startsWith("video/") && !allowedVideo.test(file.name)) {
-        errors.push(hostedUpload ? "Choose an MP4 video." : `${file.name} is not a video file.`);
-        continue;
+    const chosen = [...selected];
+    void (async () => {
+      const updated = [...files];
+      const errors: string[] = [];
+      for (const file of chosen) {
+        if (hostedUpload ? !/\.mp4$/i.test(file.name) : !file.type.startsWith("video/") && !allowedVideo.test(file.name)) {
+          errors.push(hostedUpload ? "Choose an MP4 video." : `${file.name} is not a video file.`);
+          continue;
+        }
+        if (file.size === 0 || file.size > limits.max_upload_mb * bytesPerMiB) {
+          errors.push(file.size ? `${file.name} is over the ${limits.max_upload_mb} MB limit.` : `${file.name} is empty.`);
+          continue;
+        }
+        // Reject a clip that is too short here, before any megabytes are uploaded. The server checks the
+        // measured length again at finalize, because the browser cannot always read it.
+        const seconds = await fileSeconds(file);
+        if (seconds !== null && seconds < limits.min_source_seconds) {
+          errors.push(`${file.name} is only ${spokenLength(seconds)} long. Choose a video that is at least ${spokenLength(limits.min_source_seconds)} long.`);
+          continue;
+        }
+        if (updated.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
+        if (updated.length + activeLinks + Number(!!url.trim()) >= limit) {
+          errors.push(`You can send up to ${limit} videos at a time.`);
+          break;
+        }
+        updated.push({ file });
       }
-      if (file.size === 0 || file.size > limits.max_upload_mb * bytesPerMiB) {
-        errors.push(file.size ? `${file.name} is over the ${limits.max_upload_mb} MB limit.` : `${file.name} is empty.`);
-        continue;
-      }
-      if (updated.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-      if (updated.length + activeLinks + Number(!!url.trim()) >= limit) {
-        errors.push(`You can send up to ${limit} videos at a time.`);
-        break;
-      }
-      updated.push({ file });
-    }
-    setFiles(updated);
-    setFeedback(errors.length ? { text: errors.join(" "), error: true } : undefined);
-  }, [activeLinks, blocked, draft, files, hostedUpload, limit, limits.max_upload_mb, setFeedback, setFiles, url]);
+      setFiles(updated);
+      setFeedback(errors.length ? { text: errors.join(" "), error: true } : undefined);
+    })();
+  }, [activeLinks, blocked, draft, files, hostedUpload, limit, limits.max_upload_mb, limits.min_source_seconds, setFeedback, setFiles, url]);
 
   useEffect(() => {
     function dragOver(event: DragEvent) {

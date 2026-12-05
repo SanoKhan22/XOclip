@@ -1,7 +1,7 @@
 import type { LocalJob } from "./local-project";
 import type { ClipOptions } from "./local-clip-options";
 
-export type UploadLimits = { max_upload_mb: number; upload_part_mb: number; max_batch: number; styles: Record<string, string>; layouts: Record<string, string> };
+export type UploadLimits = { max_upload_mb: number; upload_part_mb: number; max_batch: number; min_source_seconds: number; styles: Record<string, string>; layouts: Record<string, string> };
 export const bytesPerMiB = 1024 * 1024;
 
 class UploadError extends Error {

@@ -16,6 +16,7 @@ class Settings:
     max_daily_jobs_per_workspace: int | None = None
     job_quota_exempt_email: str | None = field(default=None, repr=False)
     max_daily_source_seconds: int | None = None
+    min_source_seconds: int = 45
     local_jwt: bool = False
     pool_size: int = 0
     transaction_pooler: bool = False
@@ -37,6 +38,8 @@ class Settings:
             raise ValueError("XOCLIP_HOSTED_MAX_DAILY_JOBS must be positive.")
         if self.max_daily_source_seconds is not None and self.max_daily_source_seconds < 1:
             raise ValueError("XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS must be positive.")
+        if self.min_source_seconds < 1:
+            raise ValueError("XOCLIP_HOSTED_MIN_SOURCE_SECONDS must be positive.")
         if self.job_quota_exempt_email is not None and self.job_quota_exempt_email not in (self.operator_emails or ()):
             raise ValueError("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL must belong to a configured operator.")
 
@@ -59,6 +62,7 @@ class Settings:
             max_daily_jobs_per_workspace=int(daily) if daily is not None else None,
             job_quota_exempt_email=os.environ.get("XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL", "").strip().casefold() or None,
             max_daily_source_seconds=int(daily_source) if daily_source is not None else None,
+            min_source_seconds=int(os.environ.get("XOCLIP_HOSTED_MIN_SOURCE_SECONDS", "45")),
             local_jwt=os.environ.get("XOCLIP_HOSTED_LOCAL_JWT") == "1",
             pool_size=int(os.environ.get("XOCLIP_HOSTED_POOL_SIZE", "0")),
             transaction_pooler=os.environ.get("XOCLIP_HOSTED_TRANSACTION_POOLER") == "1",

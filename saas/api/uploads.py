@@ -51,6 +51,31 @@ def upload_store(request: Request):
 Storage = Annotated[object, Depends(upload_store)]
 
 
+def upload_limits(request: Request):
+    """The minimum source length a clip job needs. Enforced here, not only in the browser."""
+    return request.app.state.settings.min_source_seconds
+
+
+MinSourceSeconds = Annotated[int, Depends(upload_limits)]
+
+
+def _clock(seconds: int) -> str:
+    """A length a person reads: 45 seconds, 1 minute, 1 minute 30 seconds."""
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{seconds} second{'s' if seconds != 1 else ''}"
+    minutes, rest = divmod(seconds, 60)
+    head = f"{minutes} minute{'s' if minutes != 1 else ''}"
+    return f"{head} {rest} seconds" if rest else head
+
+
+def _require_long_enough(source_seconds: int, min_seconds: int):
+    """An already-ready upload must still satisfy the current minimum."""
+    if source_seconds < min_seconds:
+        raise HTTPException(422, f"This video is only {_clock(source_seconds)} long. Upload a video that is at least "
+                                 f"{_clock(min_seconds)} long.")
+
+
 def _session(conn, workspace_id, upload_id, user_id, *, lock=False):
     row = uploads.for_member(conn, workspace_id, upload_id, user_id, lock=lock)
     if row is None:
@@ -122,15 +147,18 @@ def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Respons
 
 
 @router.post("/{upload_id}/finalize", response_model=UploadSession)
-def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadDatabase, store: Storage):
+def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadDatabase, store: Storage,
+             min_seconds: MinSourceSeconds):
     row = _session(conn, workspace_id, upload_id, user_id, lock=True)
     if row["status"] == "ready":
         if row["source_seconds"] is not None:
+            _require_long_enough(row["source_seconds"], min_seconds)
             return _view(row)
         # Older ready uploads have a verified object but lack a measured duration.
         source_seconds = store.video_seconds(row["object_key"], row["object_etag"])
         if source_seconds is None:
             raise HTTPException(422, "Could not verify the length of this video. Upload a new copy.")
+        _require_long_enough(source_seconds, min_seconds)
         return _view(uploads.finish(conn, upload_id, "ready", row["object_etag"], source_seconds))
     if row["status"] == "rejected":
         raise HTTPException(422, "The uploaded file was rejected.")
@@ -157,4 +185,11 @@ def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadD
         uploads.finish(conn, upload_id, "rejected")
         return JSONResponse({"detail": "Upload an MP4 with audio and a readable video length at the declared size."},
                             status_code=422)
+    if source_seconds < min_seconds:
+        # There is not enough material to find a clip in. Refuse before a job is admitted and keep the
+        # message specific about what to send instead.
+        store.delete(key)
+        uploads.finish(conn, upload_id, "rejected")
+        return JSONResponse({"detail": f"This video is only {_clock(source_seconds)} long. Upload a video that is at "
+                                       f"least {_clock(min_seconds)} long."}, status_code=422)
     return _view(uploads.finish(conn, upload_id, "ready", obj["etag"], source_seconds))

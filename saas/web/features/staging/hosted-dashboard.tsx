@@ -11,7 +11,7 @@ import { processingTime, useHostedSession, useProcessingUsage, type HostedSessio
 import { uploadHostedFile } from "./staging-client";
 
 const limits = {
-  max_upload_mb: 512, upload_part_mb: 16, max_batch: 1,
+  max_upload_mb: 512, upload_part_mb: 16, max_batch: 1, min_source_seconds: 45,
   styles: { bounce: "Bounce", hype: "Hype", clean: "Clean" },
   layouts: { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" },
 };
