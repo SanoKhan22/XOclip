@@ -13,6 +13,23 @@ Keep the bucket private and the database URL in the scoped Modal secrets.
 
 For R2 troubleshooting, use a real signed part URL and send an OPTIONS request with the page origin and `Access-Control-Request-Method: PUT`. Record only its status and whether it permitted the origin. A successful command-line PUT supplies no CORS evidence. Keep signed URLs and tokens out of logs.
 
+### Rolling back the dashboard export
+
+`saas/web/out` is gitignored, so a frontend rollback cannot be a `git checkout`. Without a kept copy, the only way back is `git archive` plus a full install and build. Take a snapshot after every export you accept:
+
+```
+cd saas/web
+npm run export:snapshot            # writes out-releases/<timestamp>-<commit>/
+npm run export:snapshot -- list    # name, size, dirty flag, shared chunk
+npm run export:snapshot -- restore <name>
+```
+
+The manifest records the commit **and** `dirty`, because an export can be built from uncommitted files — during the R1a baseline the serving build contained a `globals.css` change that `523a724` did not. A commit hash alone would overstate provenance. The manifest also records the shared chunk name, which is visible in the served HTML, so a restored export can be matched to what the browser loads.
+
+`restore` moves the current `out/` aside instead of deleting it, then copies the snapshot back. **Restart the proxy container afterwards** — `xoclip-creator-local` holds the old directory inode and keeps serving the previous files, or an empty directory, until it restarts. That failure has already taken 8769 down twice.
+
+Roll back proxy and export **together**. Reverting one without the other produces a pair that was never reviewed, and R2d's rehearsal showed the promoted pair and the old pair must be restored as a unit.
+
 ## EU API canary
 
 The EU API deployment is `xoclip-cloud-api-eu`. It reuses the scoped API, database and R2 settings and references the existing `xoclip-cloud-api` worker functions by name. Both its web ingress and compute region are `eu-west`. Keep the old API deployed while verifying the canary. The 8769 proxy accepts `X-XOclip-API-Canary: eu` on GET and HEAD for comparison. Writes and requests without the header use the current dashboard upstream.

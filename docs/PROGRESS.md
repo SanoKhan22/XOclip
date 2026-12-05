@@ -252,6 +252,21 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   promoted default. The box is reopened rather than left checked. Remaining action: run that one bounded job under the
   agreed ceiling, then close R2c with the job and attempt ids.
 
+- 2026-12-05 — **Export versioning added: the frontend now has a real rollback path.** `saas/web/out` is gitignored,
+  so R2d found that rolling the export back needed a `git archive` plus a full install and build. Added
+  `saas/web/scripts/snapshot-export.sh`, run as `npm run export:snapshot`, keeping timestamped copies under
+  `saas/web/out-releases/` with a `MANIFEST`. It records the commit **and** a `dirty` flag, because the R1a baseline
+  proved an export can contain uncommitted files that the commit does not describe; it also records the shared chunk
+  name, which is visible in the served HTML, so a restored export can be matched against what the browser loads.
+  `restore` moves the current `out/` aside rather than deleting it. Three commands, no deployment service:
+  `snapshot` (default), `list`, `restore <name>`.
+
+  Verified by damaging `out/` (`index.html` removed, a marker file added) and restoring: `index.html` came back, the
+  marker did not, and 8769 served 200 after the container restart. First snapshot is
+  `20261205T021019Z-5739c14`, 3.1 MB, `dirty=no`, shared chunk `794-96ab5d7caefc5d69.js`, and the browser was confirmed
+  loading that same chunk. Documented in [Rolling back the dashboard export](HOSTED-STAGING.md#rolling-back-the-dashboard-export),
+  including the requirement to roll back proxy and export **together** and to restart the container afterwards.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

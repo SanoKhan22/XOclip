@@ -7,7 +7,8 @@
     "build": "next build",
     "preview": "serve out",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "export:snapshot": "sh scripts/snapshot-export.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
