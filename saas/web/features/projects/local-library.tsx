@@ -12,6 +12,7 @@ import { VideoSourceDetails } from "./video-source-details";
 import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
 import { draftFor, type Attachment, type ComposerScope, type LinkAttachment } from "./local-composer-draft";
 import { bytesPerMiB, uploadLocalFile, type UploadLimits } from "./local-upload";
+import { StagingError } from "@/features/staging/staging-client";
 
 export type LocalLibrary = {
   favourites: string[];
@@ -253,7 +254,12 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           queued++;
         } catch (error) {
           const message = error instanceof Error ? error.message : "Upload failed.";
-          updateFile(file, { progress: undefined, error: message });
+          // A 4xx means these bytes cannot be accepted however many times they are sent (no audio track,
+          // unreadable length, wrong size). Keep the message but drop the attachment, so Make clips is not
+          // offered a retry that cannot succeed. Transport failures keep the file so a real retry still works.
+          const permanent = error instanceof StagingError && error.status >= 400 && error.status < 500;
+          if (permanent) setFiles((items) => items.filter((item) => item.file !== file));
+          else updateFile(file, { progress: undefined, error: message });
           errors.push(`${file.name}: ${message}`);
         }
       }

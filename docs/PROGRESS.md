@@ -327,6 +327,30 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   rejected attachment stays in the Home composer draft and is resubmitted until the page reloads. It cost several
   attempts during R2c. Not a blocker for R2b.
 
+- 2026-12-05 — **R4c-1 fixed: a rejected attachment no longer poisons the next attempt.** Reproduced the R2c
+  behaviour and found two causes, not one.
+
+  **Cause 1, the real one: a cached upload session outlived its rejection.** `uploadHostedFile` in
+  `saas/web/features/staging/staging-client.ts` keeps a `WeakMap<File, {id, key}>` so a retry resumes an existing
+  session. On rejection the error paths called `uploads.delete(file)`, but the `finalize` rejection — the one that
+  fires for "no audio" — did **not**, so the dead session id and its idempotency key stayed cached. Every later
+  attempt for that same `File` re-read the rejected session and reported "expired or was rejected" even after the
+  underlying cause was gone. Now every permanent failure clears the cache, `finalize` stores the session only after a
+  successful response, and a 404/410 on a stale id drops it so the retry starts clean.
+
+  **Cause 2, the visible one: the composer kept the file.** `local-library.tsx` treated every failure as retryable,
+  so the rejected attachment stayed in the draft and was resubmitted by the next "Make clips" press. A 4xx now
+  removes the attachment (the bytes can never be accepted) while the message is still reported; transport failures
+  keep the file so a genuine retry still works. Local mode is unaffected because `uploadLocalFile` throws plain
+  `Error`, not `StagingError`.
+
+  **Verified end to end in the browser.** Uploaded `web/brand/xoclip-demo-clean.mp4` (video, no audio track). The
+  server rejected it with "Upload an MP4 with audio and a readable video length at the declared size.", the
+  **attachment cleared** — the composer returned to "Drop an MP4 here" — and the message was preserved. Immediately
+  uploading a valid 4-second file with audio then queued job `7013572c-dd46-4e7e-b946-7569791e5a47`, which ran to
+  `done`. Before this change that second attempt failed again with the stale rejected session. This is the bug that
+  cost several attempts during R2c.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

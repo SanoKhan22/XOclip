@@ -64,26 +64,49 @@ export async function sendParts(
 
 const uploads = new WeakMap<File, { endpoint: string; id: string; key: string }>();
 
+// A rejected or expired upload must not poison the next attempt for the same File. Without this the cached
+// id is reused, the GET on an already-rejected session keeps reporting that status, and every retry fails with
+// the same "expired or was rejected" message even after the underlying cause is gone. Clearing the cache also
+// gives the retry a fresh idempotency key, so a rejected attempt cannot be replayed into a duplicate job.
+function forgetUpload(file: File) { uploads.delete(file); }
+
 export async function uploadHostedFile(endpoint: string, token: string, file: File, onProgress: (percent: number) => void, creator = "", options: object = {}) {
   const saved = uploads.get(file);
   const draft = saved?.endpoint === endpoint ? saved : { endpoint, id: "", key: crypto.randomUUID() };
   uploads.set(file, draft);
   const uploadPath = `${endpoint}/uploads`;
-  const upload = draft.id
-    ? await request<Upload>(`${uploadPath}/${draft.id}`, token)
-    : await request<Upload>(uploadPath, token, {
-      method: "POST", body: JSON.stringify({ filename: file.name, size: file.size }),
-    });
+  let upload: Upload;
+  try {
+    upload = draft.id
+      ? await request<Upload>(`${uploadPath}/${draft.id}`, token)
+      : await request<Upload>(uploadPath, token, {
+        method: "POST", body: JSON.stringify({ filename: file.name, size: file.size }),
+      });
+  } catch (error) {
+    // A stale session id that the server no longer knows about is permanent for this draft, so start over.
+    if (error instanceof StagingError && (error.status === 404 || error.status === 410)) {
+      forgetUpload(file);
+      throw new Error("That upload expired or was rejected. Choose a valid MP4 and try again.");
+    }
+    throw error;
+  }
   draft.id = upload.id;
   const path = `${uploadPath}/${upload.id}`;
   if (upload.status === "pending") {
     await sendParts(path, token, upload, file, (sent) => onProgress(Math.min(99, Math.round(sent / file.size * 100))));
   } else if (upload.status !== "ready") {
-    uploads.delete(file);
+    forgetUpload(file);
     throw new Error("That upload expired or was rejected. Choose a valid MP4 and try again.");
   }
   if (upload.status === "pending" || upload.source_seconds === null) {
-    await request<Upload>(`${path}/finalize`, token, { method: "POST" });
+    try {
+      await request<Upload>(`${path}/finalize`, token, { method: "POST" });
+    } catch (error) {
+      // Finalize rejects the media itself (no audio, unreadable length, wrong size). Retrying the same bytes
+      // cannot succeed, so drop the cached session and let the composer clear the file.
+      if (error instanceof StagingError && error.status >= 400 && error.status < 500) forgetUpload(file);
+      throw error;
+    }
   }
   const job = await request<Job>(`${endpoint}/jobs`, token, {
     method: "POST", headers: { "Idempotency-Key": draft.key }, body: JSON.stringify({ source_id: upload.id, ...(creator ? { creator_id: creator } : {}), options }),
