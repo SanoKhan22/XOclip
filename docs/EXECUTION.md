@@ -387,6 +387,50 @@ Use this section for render service time, worker sizing and cost. Follow [R3](#r
 - [x] **Clip Inspector.** Update `features/projects/project-detail.tsx` and `recorded-transcript.tsx`. Build a clip navigator, playback pane and details inspector. Stack these at narrow widths. Show the real score and available AI reasoning. Load transcript only when requested and preserve signed playback, focus return and edit/remake actions.
 - [x] **Release candidate.** Run the hosted static build, request-count, upload, marks, Undo, playback and editor tests. Capture desktop and phone screenshots. Compare initial compressed JavaScript against the existing hosted build and record results before rollout.
 
+## Roadmap 03a — public Twitch recording on Home
+
+Implementation recorded 2026-12-05. Built and verified against a live public recording; **the deployed EU API does not yet
+serve the new route**, so the box stays unchecked.
+
+### What was built
+
+| Piece | File | Purpose |
+| --- | --- | --- |
+| Public metadata reader | `saas/api/public_vod.py` | Queries Twitch's public GraphQL endpoint with the public web client id. No session, no app credentials, no Helix. |
+| Anonymous route | `saas/api/public_sources.py` | `POST /v1/public/twitch-vod`, the first session-free route in this API. Token-bucket limited to 12 lookups a minute per address. |
+| Signed-out Home surface | `saas/web/features/projects/home-vod-preview.tsx` | Paste, card, range, clearing, and an MP4 fallback when a recording is unavailable. |
+| Composer wiring | `saas/web/features/staging/hosted-dashboard.tsx` | `scope === "home"` and no session now renders the lookup instead of returning null. Other scopes still return null. |
+| Proxy allowlist | `deploy/nginx-local-creator.conf` | Added `v1/(public/twitch-vod)` to the forwarded group. |
+
+### Checks run
+
+- [x] **Public metadata with no credentials.** `POST https://gql.twitch.tv/gql` returned id, title, `lengthSeconds`,
+      `broadcastType`, owner and `previewThumbnailURL` for a real recording, with no Twitch credentials in the environment.
+      Sample: id `2947296751`, "GTAVI Countdown", **4,255 s**, owner `twitch`, thumbnail `320x180` → **200 `image/jpeg`**.
+- [x] **Unavailable recording is a normal answer.** An unknown id returns `{"video": null}` from Twitch, which the route
+      maps to **404** with a message offering the MP4 fallback. A private and a nonexistent recording are deliberately
+      indistinguishable.
+- [x] **Malformed input rejected before any network call.** `https://example.com/video` → **422**; a bare non-numeric id →
+      **422**.
+- [x] **Rate limit bounds one address without affecting others.** 12 allowed, 13th and 16th refused, a different address
+      unaffected, and the bucket refilled after 60 s.
+- [x] **Card renders real data signed out.** With all auth state cleared, Home showed the composer, and a live recording
+      produced a card reading `GTAVI Countdown`, `@twitch`, `1:10:55`, a real thumbnail, and a range of `00:00`–`20:00`.
+- [x] **Failure and clearing paths.** Unavailable → alert with MP4 fallback; non-Twitch link → validation message;
+      removing the recording → card gone.
+- [x] **Typecheck and build.** `npm run typecheck` clean; `npm run build` produced the static export; container restarted.
+- [ ] **Through the deployed API.** `POST /v1/public/twitch-vod` on 8769 currently returns **404** because the EU Modal app
+      predates this route. It must be deployed before the flow works end to end in a browser without a route stub. The
+      route itself was verified serving a live recording when run locally.
+- [ ] **Signed-out browser run against the deployed route.** Blocked on the deploy above.
+- [ ] **Mobile check.** Desktop only so far.
+
+### Note on the origin guard
+
+A `curl` POST to the route without an `Origin` header returns **403**, while the browser gets **404**. The 403 is the
+existing cross-origin write guard doing its job, not a fault in the new route: the browser sends a same-origin `Origin`
+and passes. Recorded because a future reader hitting it with `curl` would otherwise read the 403 as a broken endpoint.
+
 ## Responsiveness rollout and traffic capacity
 
 Finish the default 8769 pilot rollout before widening traffic. Use the existing Next.js static export, FastAPI service, Supabase database, and separate recorded worker pool. Size the API for request rate and the workers for clip submissions and render duration. Reuse [the staging runbook](HOSTED-STAGING.md#eu-api-canary), [the capacity harness](CAPACITY.md#local-api-and-database-load-check) and existing test suites.

@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { LocalCreatorsProvider, useLocalCreators } from "@/features/creators/local-creators";
 import { TwitchVODPreview } from "@/features/projects/twitch-vod-preview";
+import { HomeVodPreview } from "@/features/projects/home-vod-preview";
 import { LinkComposer } from "@/features/projects/local-library";
 import type { ComposerScope } from "@/features/projects/local-composer-draft";
 import type { LocalJob } from "@/features/projects/local-project";
@@ -41,7 +42,15 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
 }) {
   const { creators } = useLocalCreators();
   const linked = creators?.find(creator => creator.id === lockedCreator)?.twitchChannel;
-  if (!data.user) return null;
+  if (!data.user) {
+    // Roadmap 03a: a visitor with no account can paste a public Twitch recording on Home and see its card. This is the
+    // only composer surface that works signed out, so every other scope still has nothing to show.
+    if (scope !== "home") return null;
+    return <section aria-label="Make clips from a recording">
+      <p className="settings-note">Paste a public Twitch recording to see it. Sign in to make clips.</p>
+      <HomeVodPreview onChange={() => {}} />
+    </section>;
+  }
   if (!data.library) return data.libraryError ? (
     <div role="alert">{data.libraryError} <Button onClick={data.retry}>Try again</Button></div>
   ) : <p role="status">Loading clip composer…</p>;

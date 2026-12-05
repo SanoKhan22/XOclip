@@ -9,6 +9,21 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+**Active: roadmap 03a — paste a public Twitch recording on Home.** Built 2026-12-05 and verified against a live public
+recording; **one step remains: deploy the EU API** so the new session-free route exists on 8769.
+
+State: `POST /v1/public/twitch-vod` answers **200 with a real card** when run locally (id `2947296751`, "GTAVI Countdown",
+4,255 s, real thumbnail), and the signed-out Home surface renders that card with a working range and MP4 fallback. Through
+8769 it currently returns **404**, because the deployed EU Modal app predates the route. Checks and files are in
+[Execution](EXECUTION.md#roadmap-03a--public-twitch-recording-on-home).
+
+Next concrete action: deploy `saas.workers.modal_api_eu` so the route exists, then run the browser check signed out
+through 8769 and add the mobile pass. After 03a, 03b gives signed-out jobs a bounded guest session so a visitor can
+actually submit, then 03c applies channel matching in Creator Clips.
+
+Capacity work is parked. R3b is open with no proven ceiling, and the 300 ms end-to-end latency gate is unresolved; both
+wait until before a wider pilot unless they expose a defect in this release.
+
 - **R4 — Home, project clips and Creator navigation.** Follow the [navigation checklist](EXECUTION.md#r4-keep-home-project-clips-and-creator-tabs-usable-during-navigation) alongside the rollout. Confirm actual content timing across repeat navigation, expected first-use behavior and the 100-session workload. R4 tracks browser defects and load evidence separately from the API rollout.
 - **R5 — transport and rendering.** The database query was cheap (0.126 ms), but the transport probe shows TLS at 0.057 s (EU) to 0.131 s (US) and TTFB at 0.19 s to 0.66 s per connection, `/staging/config` used to block for 3.4 s (now fixed under R5a), and Creator tabs reload the document. Next: R5b measures whether nginx actually reuses its upstream connection and separates Modal cold starts, R5c stays a decision after the next measurements, R5d verifies API-to-database latency. See [Execution](EXECUTION.md#r5-remove-the-transport-and-render-overhead-behind-every-request). R4 alone cannot reach its own targets while this layer is unmeasured.
 
