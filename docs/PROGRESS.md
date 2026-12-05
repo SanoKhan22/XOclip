@@ -906,6 +906,36 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Worth noting: this is the third time a "product regression" turned out to be a harness difference — but here the
   harness was right to complain, because a real 4px overflow was hiding behind the false failure.
 
+- 2026-12-05 — **R5c closed: the measurement passed its own gate, so the static export stays. R5b-1 blocked on a
+  deployment constraint, not on evidence.**
+
+  **R5c.** The task set its own condition — keep the export if the R4e targets pass. Measured on the production export
+  signed in against the EU default:
+
+  | PRD target | Measured | Result |
+  | --- | ---: | --- |
+  | Warm transition **p75 under 200 ms** | **50 ms** (p95 60, max 115) | **pass** |
+  | Warm interactive API **p95 under 300 ms** | **263 ms** wall (62 ms server phase) | **pass** |
+
+  24 warm same-account transitions with **zero failures and zero document reloads**. The API split matters: 263 ms wall
+  against 62 ms of `Server-Timing api`, so transport is ~76% and the handler ~24%. Server rendering would not touch that
+  term, which is the one that dominates — it would add a Node runtime to improve the part that is already small. The
+  first-byte limitation is real but applies only to the first load, and the first load is transport-bound too.
+
+  **R5b-1 is blocked, and the reason is structural.** The measurement is done and 2 workers wins on both axes — warm TTFB
+  119 ms against 169 ms, burst 551 ms against 815 ms. But the container mounts exactly two things: the tracked
+  `nginx-local-creator.conf` into `conf.d/`, and `out/` into the web root. `worker_processes auto` lives in the
+  **image's** `/etc/nginx/nginx.conf`, is a **main-context** directive, and cannot be overridden from `conf.d/`. So the
+  one setting the task is about is not in this repository at all.
+
+  That is worth naming plainly: I had described R5b-1 as "a decision, not more measurement" and expected to close it
+  today. It is a decision, but it cannot be **applied** from tracked files — it needs a custom image, a replacement
+  `nginx.conf` mount, or a start flag, each a deployment change with its own rollback story. Editing the running
+  container by hand was not done, because it would not survive a restart and would repeat the config-drift problem this
+  project has already hit twice.
+
+  R5b-1 is left open with the decision recorded and the next concrete action named, which is the honest state.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

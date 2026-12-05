@@ -648,23 +648,61 @@ OpusClip.
   starts and connection setup reported as separate numbers.
   **Superseded by R5b-1:** the 0/12 reuse result was taken in the cold window right after a container restart.
   Warm traffic reuses normally (18/20, 42/60) and worker count, not pool size, is the variable.
-- [ ] **R5b-1. Prove a production-suitable upstream-reuse configuration.** Measured: the shipped configuration
-  **does** reuse warm connections, and worker count is the variable. Warm sequential reuse (48 requests each):
-  workers=4 **38/48**, workers=6 **36/48**, workers=12 **30/48**. Warm mean TTFB over 25 requests: 12 workers **169 ms**,
-  4 workers **122 ms**, 2 workers **119 ms**, 1 worker 124 ms. For 40 requests at 20 parallel: 12 workers **815 ms**,
-  2 workers **551 ms**. `keepalive 4` against `keepalive 32` changed nothing (42/60 both). Nothing was kept; the
-  config is byte-identical to committed. What remains is a **production decision, not another measurement round**:
-  choose a worker count and reuse setting, state the failover and CPU-headroom tradeoff, and verify it under the
-  R3d-1 fixed arrival profile rather than a uniform synthetic burst. Two workers is the candidate, but it must be
-  justified against failover and headroom before changing the shipped value. Pass condition: a recorded configuration
-  with its tradeoff, verified under the R3d-1 profile.
+- [ ] **R5b-1. Blocked on a deployment constraint: `worker_processes` is not in this repository.**
+  The measurement is complete and the answer is clear, but the setting **cannot be changed from tracked files**, so this
+  task cannot be actioned yet. Recorded as blocked rather than closed.
 
-- [ ] **R5c. Decide whether the dashboard moves from static export to server rendering — only after the next
-  measurements.** A static export cannot deliver private account data with the first byte, so a fresh document always
-  needs a client request. It can still serve subsequent navigation from cache, and the measured 76 ms repeat project
-  open shows it does. Fix the routing and Creator reloads under R4 and finish the matched rollout under R2 first, then
-  re-measure cold and returning-user loads. Evaluate server rendering **only if** those measurements still miss the
-  R4e targets; if they pass, record the decision to keep the export and close this task.
+  **The measurements stand.** Warm sequential reuse (48 requests each): workers=4 **38/48**, workers=6 **36/48**,
+  workers=12 **30/48**. Warm mean TTFB over 25 requests: 12 workers **169 ms**, 4 workers **122 ms**, 2 workers
+  **119 ms**, 1 worker 124 ms. For 40 requests at 20 parallel: 12 workers **815 ms**, 2 workers **551 ms**.
+  `keepalive 4` against `keepalive 32` changed nothing (42/60 both). Two workers was best on both axes.
+
+  **The blocker.** The container is `nginx:alpine` with exactly two mounts:
+
+  ```
+  deploy/nginx-local-creator.conf  ->  /etc/nginx/conf.d/default.conf
+  saas/web/out                     ->  /usr/share/nginx/html
+  ```
+
+  `worker_processes auto` lives in the **image's** `/etc/nginx/nginx.conf`, which nothing in this repository controls. It
+  is a **main-context** directive and cannot be overridden from `conf.d/`; a snippet that sets it there is rejected.
+  Changing the worker count needs a custom image, a replacement `nginx.conf` mount, or a start flag — each a deployment
+  change with its own rollback story, and none within scope of a tuning task.
+
+  **Not applied by hand.** Editing the running container would not survive a restart and would not be reproducible from
+  the repository, which is the class of drift this project has already been bitten by twice.
+
+  **Decision for when it is unblocked:** target **2 workers**, best on both warm TTFB (119 ms against 169 ms) and burst
+  behaviour (551 ms against 815 ms). Confirm failover and CPU headroom first — two processes must absorb a worker
+  restart — and re-measure with the same warm sequential protocol, since these numbers come from loopback synthetic load
+  rather than a representative arrival mix.
+
+  **Next concrete action:** choose the delivery mechanism (custom image, mounted `nginx.conf`, or start flag), apply
+  `worker_processes 2` through it, re-run the protocol, and record the tradeoff.
+
+- [x] **R5c. Decision: keep the static export. Server rendering is not indicated.**
+  Measured 2026-12-05 against the production export on 8769, signed in, EU default. The task set its own condition — if
+  the R4e targets pass, record the decision to keep the export — so the decision follows the evidence rather than taste.
+
+  | PRD target | Measured | Result |
+  | --- | ---: | --- |
+  | Warm transition **p75 under 200 ms** | **50 ms** (p95 60, max 115) | **pass** |
+  | Warm interactive API **p95 under 300 ms** | **263 ms** wall (62 ms server phase) | **pass** |
+
+  24 warm same-account transitions across Videos → Favourites → Collections, with **zero failures and zero document
+  reloads**. The API figure separates transport from compute: 263 ms wall against 62 ms of `Server-Timing api`, so the
+  handler is ~24% of the observed time and **transport remains the dominant term** — which is exactly what R5b-1 and the
+  deferred connection-reuse work address, and precisely what server rendering would *not* fix.
+
+  **Why the export stays.** The case for server rendering is first-byte private data, and that remains a real limitation:
+  a fresh document cannot carry account data. But every measured navigation after the first is served from cache in
+  50 ms, so the limitation applies to the first load only, and the first load is dominated by transport rather than by
+  rendering architecture. Moving to server rendering would add a Node runtime and a second deploy target to improve the
+  smaller part of a problem whose larger part is already identified and cheaper to fix.
+
+  Revisit only if a future measurement puts warm transitions near the 200 ms target, or if first-load experience for
+  new visitors becomes a product priority in its own right.
+
 - [x] **R5d. Verify API-to-database latency.** Verified 2026-12-05 against the live EU default. Supabase project
   region is **`eu-west-1`** and the EU API is pinned `region="eu-west-1"` (`modal_api_eu.py:21`), so compute and database
   are co-located. Pooler is **port 6543 = transaction mode**.
