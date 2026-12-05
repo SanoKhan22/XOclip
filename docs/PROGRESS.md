@@ -546,6 +546,31 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   **Still open, recorded rather than claimed:** empty-account first-run behaviour. This profile has data, so the capture
   covers a populated account only. [R4a](EXECUTION.md#r4a-capture-the-route-baseline) says so.
 
+- 2026-12-05 — **R4e partly done: build modes named, held-response regressions added, 100-session rung still open.**
+  The verification harness is now trustworthy, which was the prerequisite for everything after it.
+
+  **The fixture problem is fixed at the source.** Two build modes existed but were distinguished only by whether the
+  caller happened to source `.env.local` first — which is why 30 hosted cases failed against a production export and
+  read as product regressions twice. `npm run build` now builds production with the Supabase values inlined;
+  `npm run build:fixtures` builds without them so the suites can answer `/staging/config` with a simulated provider.
+  `scripts/build-export.sh` enforces the difference and refuses a production build with no values. Verified both ways:
+  the production bundle contains the project URL, the fixtures bundle does not, and the fixtures build passes
+  **30/30**. `npm run test:e2e:hosted` carries the flags so a caller cannot forget them.
+
+  **Held-response regressions added** (`e2e/hosted-held-responses.spec.ts`): held bootstrap, held library read, held
+  project detail. Each holds a response, asserts previously usable content stays visible and the document is not
+  replaced, releases, then asserts fresh data arrives. **Verified able to fail** — asserting the content disappears
+  during the hold produced 2 failures — so these are regression tests, not decoration. Desktop and mobile both 6/6.
+
+  **Full hosted suite: 48 passed, 2 failed, 246 skipped.** Both failures are `creator-preview.spec.ts`, a Studio preview
+  case expecting `/projects/` data the static export does not carry. Confirmed to fail identically on the committed
+  state by stashing this work and rebuilding, so it is **pre-existing and not caused by tonight's changes**. Logged as
+  [R4e-1](EXECUTION.md#r4e-1-guard-studio-preview-specs-out-of-exported-build-runs) to give it an export guard.
+
+  **R4e stays unchecked on purpose.** The under-200 ms p75 target across the full route matrix and the 100-active-session
+  rung are genuinely unverified, and both need R3a to define the workload first. Marking the parent complete here would
+  be the same mistake as the earlier premature checkoffs.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

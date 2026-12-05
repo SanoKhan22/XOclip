@@ -4,12 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "sh scripts/build-export.sh production",
     "preview": "serve out",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "export:snapshot": "sh scripts/snapshot-export.sh",
-    "baseline:routes": "node scripts/route-baseline.mjs"
+    "baseline:routes": "node scripts/route-baseline.mjs",
+    "build:fixtures": "sh scripts/build-export.sh fixtures",
+    "test:e2e:hosted": "XOCLIP_WEB_TEST_EXPORT=1 XOCLIP_TEST_HOSTED_HOME=1 NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 playwright test"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",

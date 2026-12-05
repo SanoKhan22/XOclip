@@ -485,8 +485,39 @@ Run R4a against the default and candidate before calling R2 complete. Fix reprod
   a foreground one. Pass condition: first-click latency stays near the current 11–13 ms, capped requests per page,
   and a stated waste rate for prefetches nobody opens. Do not apply a blanket mobile rule without a touch measurement.
 
+- [ ] **R4e-1. Guard Studio preview specs out of exported-build runs.** `e2e/creator-preview.spec.ts` loads `/projects/`
+  and expects Studio preview data that the static export does not carry, so it fails 2 cases against the exported build.
+  It was confirmed to fail identically on the committed state, so it is a pre-existing harness gap rather than a
+  regression. Give it the same export guard the hosted suites use (`test.skip(process.env.XOCLIP_TEST_EXPORT === "1")`)
+  or point it at a dev server, then confirm the exported-build run is clean apart from genuinely unguarded Studio cases.
+  Keep it running in the dev-server mode, where `/projects/` data exists.
+
 - [ ] **R4d. Make first use and long-absence returns predictable.** Keep the composer, navigation and new-account controls usable while auth and the first bounded snapshot resolve. Use an authoritative empty state after the response. Existing accounts must issue zero provisioning writes. A new account without a workspace may call the existing idempotent POST once and then retry bootstrap. Confirm with a fresh-account fixture and a genuinely empty authenticated session when available. Run another test with a fresh document and restored auth to model a return after days. Measure session/config, bootstrap and first dashboard content separately. If session/config or the provisioning flow still dominates on the matched release, fix that measured dependency before broadening the bootstrap response.
-- [ ] **R4e. Review and verify under navigation and load.** Use the production-export command from R1b with the hosted fixture flag. Add a held-response regression for each changed path, run desktop and mobile, and review auth isolation, mutation invalidation, long-idle, and expired previews before promoting. Pass at under 200 ms p75 to real content on a warm same-account transition, with cached content remaining usable even when the background request is held. Track first visits, reloads and first decoded frame separately. In R3, add a 100-active-session rung with a realistic mix of these actions and concurrent background polling. Compare default versus proposed request counts, per-route API p95, pool checkout, response sizes, and UI p75. Keep per-account data isolation and zero lost mutations. Check off the parent only after the actual route matrix and 100-session profile pass and review findings are resolved.
+- [ ] **R4e. Review and verify under navigation and load.** Partly done: the fixture harness is fixed, held-response
+  regressions exist for the three changed paths, and the hosted suite passes desktop and mobile. The 100-session rung
+  and the p75 targets are **not** verified and stay open.
+
+  **Fixture harness fixed, which unblocked repeatable verification.** The two build modes were previously distinguished
+  only by whether the caller happened to source `.env.local` first, so 30 hosted cases failed against a production
+  export with "element not found" and read as product regressions twice. `npm run build` now builds production with the
+  Supabase values inlined, and `npm run build:fixtures` builds without them so the suites can answer `/staging/config`.
+  Verified both ways: the production bundle contains the project URL and the fixtures bundle does not, and the fixtures
+  build passes 30/30. `npm run test:e2e:hosted` carries the flags, so the mode no longer depends on a caller's memory.
+
+  **Held-response regressions added** in `e2e/hosted-held-responses.spec.ts`: a held bootstrap, a held library read and
+  a held project detail. Each holds one response, asserts the previously usable content stays visible and the document
+  is not replaced, then releases it and asserts the fresh data arrives. Verified to actually fail: asserting the
+  content disappears while held produced 2 failures, so the suite is a regression test rather than decoration.
+  Desktop and mobile both pass 6/6.
+
+  **Full hosted suite:** 48 passed, 2 failed, 246 skipped. Both failures are `creator-preview.spec.ts`, a Studio preview
+  case that expects `/projects/` data the static export does not carry, and it was confirmed to fail identically on the
+  committed state before this work. Recorded as a pre-existing harness gap with its own task rather than counted as a
+  regression: it has no export guard, so it should not run in the exported-build mode.
+
+  **Still open, and the reason this box stays unchecked:** the measured p75 target of under 200 ms to real content on a
+  warm same-account transition across the full route matrix, and the 100-active-session rung with a realistic action
+  mix and concurrent polling. Both belong with R3a and R3d-1, which define the workload first.
 
 ### R5. Remove the transport and render overhead behind every request
 
