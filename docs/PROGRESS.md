@@ -812,6 +812,27 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   columns, R5b's cold-pool reuse, and the route baseline. The rule now recorded: when a `Server-Timing` phase looks
   large, sample it twice before calling it a cost.
 
+- 2026-12-05 — **CI verified locally against a clean checkout; not yet verified on GitHub Actions.** Extracted `HEAD`
+  with `git archive` to an empty directory, with no `.env.local` present, and ran the hosted-web job's exact steps and
+  environment:
+
+  | Step | Result |
+  | --- | --- |
+  | `npm run build:fixtures` | pass, static export produced |
+  | `npm run typecheck` | pass, no output |
+  | `npm run test:e2e -- hosted-bootstrap hosted-home hosted-staging hosted-ops hosted-held-responses` | **42 passed** |
+  | Hidden failures | none, full tail shows 42 ✓ and no ✗ |
+
+  This is the same check that would have caught the earlier CI break, where the job called the production build and
+  required values a clean checkout does not have. On the fixtures build it passes.
+
+  **What this does not establish:** no GitHub Actions run has executed. The branch is **260 commits ahead of origin**
+  (260 files, ~39.8k insertions), so verifying remotely is a push of the whole branch, not a check — a materially larger
+  action than a local reproduction and not one taken unilaterally. The `hosted-identity` job also needs a Postgres
+  service container that is not available here; it was not run.
+
+  Locally reproduced: hosted-web. Not reproduced: `test` (legacy suite) and `hosted-identity` (needs service Postgres).
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
