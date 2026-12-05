@@ -69,38 +69,51 @@ learn repeatedly.
 Modal render cost, or provider scheduling. The 150 req/s burst completing in full while 100 req/s sustained queued is
 consistent with a proxy that absorbs short bursts but cannot hold a sustained connection rate.
 
-### Correction: the ceiling is Modal's concurrency cap, not the proxy, 2026-12-05
+### Correction: the three-path comparison never took three paths, 2026-12-05
 
-**The R3b conclusion above was wrong, and this supersedes it.** R3b compared 75 req/s through the proxy (66.8 achieved,
-queued) with 75 req/s direct to the API (74.6 achieved, complete) and concluded the proxy was the bottleneck. That
-comparison was **not controlled**: the proxy run was 180 s at `prefetch-on` and the direct run was 90 s at `prefetch-off`.
-Rerunning all three paths with identical conditions overturns the finding.
+**The R3b bottleneck conclusion is withdrawn.** Two successive claims were wrong, and the second was only possible
+because the first was never verified.
 
-| Path | Achieved | Complete | Queued | Wall p95 | `api` p50 |
-| --- | ---: | --- | ---: | ---: | ---: |
-| Baseline proxy 8769, `keepalive 4` | 70.7 / 75 | no | 498 | 2,297 ms | 112 ms |
-| Tuned proxy 8770, `keepalive 64` | 71.3 / 75 | no | 536 | 2,283 ms | 111 ms |
-| **Direct to EU API**, no proxy | **71.6 / 75** | no | 423 | 2,268 ms | 112 ms |
+**1. The comparison did not compare.** R3b concluded the nginx proxy was the bottleneck by comparing 75 req/s through the
+proxy with 75 req/s "direct to the API". Review found that all three saved artifacts record the same `base`:
 
-All three are equivalent within noise, so **the proxy is not the constraint** and raising `keepalive` from 4 to 64 changes
-nothing measurable. That hypothesis is falsified.
+```
+ab2-baseline.json   base http://127.0.0.1:8769
+ab2-tuned.json      base http://127.0.0.1:8769
+ab2-direct.json     base http://127.0.0.1:8769
+```
 
-**The real ceiling is the Modal concurrency cap.** The EU API is deployed with `max_containers=2` and
-`@modal.concurrent(max_inputs=4)`, so at most **8 requests** are in flight no matter what is in front of it. Little's Law
-with the measured `api` p50 of 112 ms gives 8 / 0.112 = **71.4 req/s**, against **71.6 observed on the direct path**. The
-agreement is exact, and the same ceiling appears through both proxies and with none.
+`XOCLIP_LOAD_URL` was **never read** — `BASE` came only from `--url`, and the variable appeared nowhere in the file. The
+runs labelled "tuned proxy" and "direct" were three measurements of port 8769. Their near-identical results were evidence
+that they were the same path, and I read it as evidence that the proxy was not the bottleneck. It supported neither
+conclusion.
 
-**What actually limits the system, in order:** 8 concurrent request slots, then above that a queue that grows without
-bound (the client sees wall p95 of ~2.3 s while the handler still answers in 112 ms). Raising it means raising
-`max_containers`, `max_inputs`, or both — a Modal deployment change whose cost must be checked against A3 before it is
-proposed, not an nginx setting.
+The generator also could not have reached the API directly: it imports `node:http`, which throws
+`ERR_INVALID_PROTOCOL` on an `https:` target. So the "no proxy" arm was impossible as written.
 
-**The 50 req/s passing profile from R3b is unaffected** — it sits below 71.4 req/s, which is why it completed cleanly.
-Every failing step was above the concurrency ceiling.
+**2. Eight slots is verified; the ceiling number is not.** The live config is `max_containers=2` with
+`@modal.concurrent(max_inputs=4)`, so **8 concurrent requests is a read fact**. But `8 ÷ 0.112 = 71.4 req/s` is an
+estimate, and Little's Law requires average occupancy and average time in the same part of the system. The 0.112 s is a
+median of the `api` phase, and the 71.6 divides completions collected through the drain by the original offer window. The
+honest statement: **75 req/s overloaded the tested setup, with Modal concurrency the leading candidate.** Confirming it
+means changing one Modal limit and checking whether sustained throughput moves without worsening pool waits.
 
-**Process note, third time in one task.** A single comparison that differed in two variables produced a confident and
-wrong bottleneck claim. The correction required rerunning all three paths under identical conditions, which is what should
-have happened before the first conclusion was recorded.
+**3. 50 req/s completed, but did not pass the latency gate.** The mixed run with 77 successful writes and zero response
+errors recorded **wall p95 3,887 ms** and spent **28 s draining**. The PRD target is under **300 ms end to end**, so a
+147–150 ms `api` phase does not close it. What that run does support: completions were not lost, writes were not
+duplicated, and no unexpected 5xx appeared.
+
+**What survives as measured:** warm navigation in a browser during load, **p75 47 ms** (p95 83, 10 transitions, 0
+failures) — a good result, and a different measurement from the API latency gate. And the read fact that the EU API is
+deployed with 8 concurrent slots.
+
+**Status:** 50 req/s is a **completed smoke, not a passing profile**. The latency gate stays open. `max_containers` and
+`max_inputs` are left unchanged, since the current capacity is sufficient for a pilot and an exact saturation number is
+not required to proceed.
+
+**Generator fixed:** `BASE` now reads `--url`, then `XOCLIP_LOAD_URL`, then the default, and an `https:` target exits with
+a clear reason instead of a protocol stack trace. A target should never be implied by a default while a caller believes
+it set one.
 
 ### Backlog profile re-run with the documented environment, 2026-12-05
 

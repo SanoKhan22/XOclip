@@ -40,7 +40,15 @@ const arg = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? fallback : args[i + 1];
 };
-const BASE = (arg("url", "http://127.0.0.1:8769")).replace(/\/$/, "");
+// Read the flag first, then the environment, then the default. Before this, XOCLIP_LOAD_URL was silently ignored: a
+// run labelled "direct to the API" or "tuned proxy" actually hit 8769, and three supposedly different paths produced
+// nearly identical numbers for the obvious reason that they were the same path. Never let a target be implied.
+const BASE = (arg("url", process.env.XOCLIP_LOAD_URL ?? "http://127.0.0.1:8769")).replace(/\/$/, "");
+if (BASE.startsWith("https://")) {
+  // node:http throws ERR_INVALID_PROTOCOL on https, so fail with the reason rather than a stack trace.
+  console.error("This generator uses node:http and cannot target an https URL. Use the local proxy, or extend it to https.");
+  process.exit(2);
+}
 // Same-origin value for writes: the API rejects cross-origin mutations with 403.
 const ORIGIN = process.env.XOCLIP_LOAD_ORIGIN ?? BASE;
 // Alternating write direction, so a run adds and removes rather than drifting.

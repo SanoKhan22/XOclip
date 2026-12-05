@@ -1014,6 +1014,41 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
   for any of it; both are recorded in CAPACITY.md so the next agent does not rediscover them.
 
 
+- 2026-12-05 — **SECOND CORRECTION, and it withdraws both R3b bottleneck claims: the three-path comparison never took
+  three paths.** Review caught what I should have: all three saved artifacts record `base http://127.0.0.1:8769`.
+
+  ```
+  ab2-baseline.json   base http://127.0.0.1:8769
+  ab2-tuned.json      base http://127.0.0.1:8769
+  ab2-direct.json     base http://127.0.0.1:8769
+  ```
+
+  `XOCLIP_LOAD_URL` was **never read** — `BASE` came only from `--url`, and the variable appeared nowhere in the file. The
+  runs labelled "tuned proxy" and "direct to the API" were three measurements of port 8769. The generator also imports
+  `node:http`, which throws `ERR_INVALID_PROTOCOL` on `https:`, so the direct arm was impossible as written.
+
+  Their near-identical results were evidence that they were **the same path**. I read that sameness as evidence the proxy
+  was not the bottleneck. It supported neither conclusion — and the identical numbers were the clue that should have
+  stopped me.
+
+  **What survives.** Eight concurrent request slots (`max_containers=2` × `max_inputs=4`) is a read fact. That 75 req/s
+  overloaded the tested setup is observed. **Which limit binds is not established**: `8 ÷ 0.112` uses a median `api`
+  phase and completions gathered through the drain, which is not a Little's Law result. The honest statement is "75 req/s
+  overloaded this setup, with Modal concurrency the leading candidate".
+
+  **And 50 req/s did not pass.** That run had 77 successful writes and zero response errors, but **wall p95 3,887 ms** and
+  a **28 s drain**. The PRD target is 300 ms **end to end**, so a 147 ms `api` phase does not close it. It is a completed
+  smoke, not a passing profile. The **47 ms browser p75** remains a good warm-navigation result and is a different
+  measurement from the API latency gate.
+
+  **Decision, per review:** stop capacity experiments. Keep current EU capacity and nginx settings for the pilot, since an
+  exact saturation number is not needed to ship. Leave R3c, R3d-1 and R4e until before a wider pilot. R3b is reopened
+  rather than closed, because closing it would assert a result that does not exist.
+
+  **Generator fixed** so this cannot recur silently: `BASE` reads `--url`, then `XOCLIP_LOAD_URL`, then the default, and an
+  `https:` target exits with a reason instead of a protocol stack trace. Next: Twitch VOD → eligibility → queue → playable
+  clip.
+
 - 2026-12-05 — **CORRECTION to the R3b entry below: the bottleneck is Modal's concurrency cap, not the nginx proxy.**
   I reported the proxy as the bottleneck from a comparison that was not controlled — 75 req/s through the proxy for 180 s
   at `prefetch-on` versus 75 req/s direct for 90 s at `prefetch-off`. Two variables differed, and I concluded from one
