@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Link2, Plus, Scissors, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Folder, Link2, Plus, Scissors, SlidersHorizontal, TriangleAlert, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creators";
@@ -100,7 +100,9 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   const [dragging, setDragging] = useState(false);
   const limit = limits.max_batch;
   const activeLinks = links.filter((link) => link.preview || !link.error).length;
-  const count = files.length + activeLinks + Number(!!url.trim() && !tasks.has(url.trim()));
+  // Rejected files stay visible but are not part of the batch, so they cannot block "Make clips" or be submitted.
+  const usableFiles = files.filter((item) => !item.rejected);
+  const count = usableFiles.length + activeLinks + Number(!!url.trim() && !tasks.has(url.trim()));
 
   const stageLink = useCallback((value: string) => {
     const linkError = issueForLink(value);
@@ -188,14 +190,15 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           continue;
         }
         // Reject a clip that is too short here, before any megabytes are uploaded. The server checks the
-        // measured length again at finalize, because the browser cannot always read it.
+        // measured length again at finalize, because the browser cannot always read it. The file stays in the
+        // list as a rejected tile so the reason is visible and the item is not silently dropped.
         const seconds = await fileSeconds(file);
         if (seconds !== null && seconds < limits.min_source_seconds) {
-          errors.push(`${file.name} is only ${spokenLength(seconds)} long. Choose a video that is at least ${spokenLength(limits.min_source_seconds)} long.`);
+          updated.push({ file, rejected: true, error: `Too short — ${spokenLength(seconds)}. Needs ${spokenLength(limits.min_source_seconds)} or more.` });
           continue;
         }
         if (updated.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-        if (updated.length + activeLinks + Number(!!url.trim()) >= limit) {
+        if (updated.filter((item) => !item.rejected).length + activeLinks + Number(!!url.trim()) >= limit) {
           errors.push(`You can send up to ${limit} videos at a time.`);
           break;
         }
@@ -280,10 +283,11 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           errors.push(message);
         }
       }
-      if (!queued && !files.length && resolved.length && resolved.every((item) => !item.preview) && !errors.length) {
+      if (!queued && !usableFiles.length && resolved.length && resolved.every((item) => !item.preview) && !errors.length) {
         errors.push("No video could be queued. Check the link previews.");
       }
-      for (const { file } of files) {
+      for (const { file, rejected } of usableFiles) {
+        if (rejected) continue;
         updateFile(file, { progress: 0, error: undefined });
         try {
           const progress = (value: number) => updateFile(file, { progress: value });
@@ -353,15 +357,18 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
         ))}
       </ul>}
       {!!files.length && <ul className="library-attachments">
-        {files.map(({ file, progress, error }) => (
-          <li key={JSON.stringify([file.name, file.size])} className="library-attachment">
+        {files.map(({ file, progress, error, rejected }) => (
+          <li key={JSON.stringify([file.name, file.size])}
+            className={rejected ? "library-attachment library-attachment-rejected" : "library-attachment"}>
             <VideoPreview file={file} />
             <div className="min-w-0 flex-1">
               <strong>{file.name}</strong>
               <p>{error || `${file.size >= 1e9 ? (file.size / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(file.size / 1e6)) + " MB"} · uploaded file`}</p>
               {progress !== undefined && <progress max={100} value={progress} aria-label={`Upload progress for ${file.name}`} />}
             </div>
-            {progress !== undefined ? <span>{progress === 100 ? "Starting" : `${progress}%`}</span> : error ? null : <span>Ready</span>}
+            {rejected
+              ? <span className="library-attachment-badge"><TriangleAlert size={12} aria-hidden="true" /> Won’t be sent</span>
+              : progress !== undefined ? <span>{progress === 100 ? "Starting" : `${progress}%`}</span> : error ? null : <span>Ready</span>}
             {!sending && <Button type="button" className="px-2" variant="quiet" aria-label={`Remove ${file.name}`}
               onClick={() => setFiles((items) => items.filter((item) => item.file !== file))}><X size={16} aria-hidden="true" /></Button>}
           </li>
@@ -397,7 +404,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
         </Button>
         {!homeStudio && <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>}
-        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !files.length)}>
+        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>

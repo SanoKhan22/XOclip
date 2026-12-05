@@ -387,6 +387,26 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Also confirmed the guard order: finalizing a session with declared size but no uploaded parts returns **409** before
   the length check, so the size and completeness checks still run first.
 
+- 2026-12-05 — **Rejected uploads now show as a red tile instead of vanishing.** A short video used to be dropped
+  silently after the attach-time check, which told the person nothing once the message scrolled past. It now stays in
+  the composer as a rejected attachment: dimmed greyscale preview, red border and message, a `Won’t be sent` badge with
+  a warning icon, and the reason in plain words — "Too short — 4 seconds. Needs 45 seconds or more." A rejected item
+  stays visible so the choice is explained, but it is excluded from `count`, from the submit loop and from the
+  `Make clips` enabled state, so it cannot block a valid batch or be sent.
+
+  Verified in the browser with the 4-second brand demo: `.library-attachment-rejected` rendered with border
+  `rgb(179, 38, 30)`, the badge, the icon and the message; `Make clips` stayed disabled with a rejected file alone.
+  Adding a valid 50-second video in the same draft enabled the button and submitting created **exactly one** job
+  (`88c630f8-8b16-4164-a7d8-f1c4860c3b83`, `source_seconds: 50`) — the rejected file produced no job and no quota
+  charge.
+
+  **Unrelated bug found while verifying, left open.** That 50-second job then became `cancelled` four seconds after
+  creation with `cancel_requested_at` set, and the nginx log shows a `POST …/jobs/<id>/cancel` from
+  `http://127.0.0.1:8769/videos/?job=<id>` — the project page issued a cancel without anyone pressing Stop.
+  `stopGeneration` is only wired to the `StopGeneration` button in `project-detail.tsx`, which requires a confirm
+  click, so something else on that page calls it on mount. Not caused by the rejected-tile change (which touches only
+  the composer) and not fixed here. Recorded as [R4c-2](EXECUTION.md#r4c-2-stop-a-project-page-silently-cancelling-a-live-job).
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

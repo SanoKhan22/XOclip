@@ -1,7 +1,9 @@
 import type { LinkPreview } from "./local-link-preview";
 
 export type LinkAttachment = { url: string; preview?: LinkPreview; error?: string; sending?: boolean };
-export type Attachment = { file: File; progress?: number; error?: string };
+// `rejected` marks a file that cannot be used at all (too short, unreadable). It stays visible so the person can
+// see what was refused and why, but it never counts toward the batch and cannot be submitted.
+export type Attachment = { file: File; progress?: number; error?: string; rejected?: boolean };
 
 type Note = { text: string; error: boolean };
 type Draft = {
