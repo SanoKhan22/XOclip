@@ -293,6 +293,40 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
   Cost: December metered spend reads **$0.6863** after the run, so this job added about **$0.004** — under the
   $0.012 estimate — and billed cost remains **$0.00** against the trial credits.
 
+- 2026-12-05 — **R2b complete: the release and rollback review passed with four findings recorded.** Read-only review,
+  no application change.
+
+  **Routing and allowlist.** Extracted every route the hosted app actually calls and probed each through ordinary 8769
+  against the promoted EU default: `me/bootstrap`, `me/profile`, `me/processing-usage`, `workspaces/personal`,
+  `workspaces/:id/jobs`, `/library`, `/creators`, `/clip-options`, `jobs/:id/detail` and `ops/queue` all returned
+  **200**. Nested reads also pass: `jobs/:job/clips/:clip/links` returned 200 with signed media, and a completed
+  job's detail returned its three clips. Guards hold: anonymous `/v1/me/bootstrap` returns **401** and an off-origin
+  write returns **403**. The allowlist in `deploy/nginx-local-creator.conf` covers every route in use.
+
+  **Provenance is sound and matched.** The serving export is **byte-identical** to snapshot `20261205T021019Z-5739c14`
+  (`diff -r` excluding `MANIFEST` is empty), both carry chunk `794-96ab5d7caefc5d69.js`, and the snapshot's manifest
+  records `commit 5739c14`, `dirty=no`. `HEAD` has since moved to `5f745fd`, and the only uncommitted file under
+  `saas/web` is the untracked, unimported `components/ui/card.tsx`, which is not in the export. EU API is `v6`.
+  Recorded as the reviewed pair in [the rollout section](HOSTED-STAGING.md#reviewed-rollout-pair).
+
+  **Same origin, OAuth and R2.** No absolute `*.modal.run` URL appears in any served chunk, so the browser only uses
+  relative paths. Supabase `uri_allow_list` contains `http://127.0.0.1:8769/staging/`. R2 CORS could not be read
+  through the Cloudflare API (token lacks `workers-r2.metadata_read`), so it was verified behaviourally instead: the
+  R2c upload session `b6ae3c21-0594-4332-82ad-7d01b9e8e009` reached `status: ready` at 02:15:02 from the browser, which
+  requires the signed cross-origin PUT to have succeeded. That is stronger evidence than reading the rule.
+
+  **Restore commands recorded and checked.** Snapshot restore is available
+  (`npm run export:snapshot -- restore 20261205T021019Z-5739c14`), the proxy flip snippet is the two-line `map`, and
+  the procedure records the restart-not-reload warning. Both traps are documented.
+
+  **Deferred, not changed: upstream connection reuse.** R5b's finding is recorded as a known deferred decision in
+  `HOSTED-STAGING.md`. The shipped `worker_processes auto` is unchanged, because pinning one worker trades CPU
+  parallelism and failover for the gain and that choice belongs with the R5c rendering decision, not a release review.
+
+  **New follow-up logged:** [R4c-1](EXECUTION.md#r4c-1-clear-a-rejected-attachment-from-the-home-composer-draft) — a
+  rejected attachment stays in the Home composer draft and is resubmitted until the page reloads. It cost several
+  attempts during R2c. Not a blocker for R2b.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.

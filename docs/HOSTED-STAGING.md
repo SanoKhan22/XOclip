@@ -30,6 +30,30 @@ The manifest records the commit **and** `dirty`, because an export can be built 
 
 Roll back proxy and export **together**. Reverting one without the other produces a pair that was never reviewed, and R2d's rehearsal showed the promoted pair and the old pair must be restored as a unit.
 
+### Reviewed rollout pair
+
+Recorded at R2b on 2026-12-05. Restore exactly this combination if the default has to be reverted:
+
+| Part | Value |
+| --- | --- |
+| Proxy default | `xoclip_eu_api`, US East kept for `X-XOclip-API-Canary: us` |
+| Export snapshot | `20261205T021019Z-5739c14`, `dirty=no`, chunk `794-96ab5d7caefc5d69.js` |
+| Source commit | `5739c14` on `clip/saas-foundation` |
+| EU API | `xoclip-cloud-api-eu` v6 |
+
+Restore, in order:
+
+```
+cd saas/web && npm run export:snapshot -- restore 20261205T021019Z-5739c14
+# proxy: set the map default back to xoclip_us_api and the opt-in back to eu
+docker exec xoclip-creator-local nginx -t
+docker restart xoclip-creator-local
+```
+
+Restart, do not reload. `nginx -s reload` leaves the container on the old config inode, and the same staleness affects the `out/` mount; both have already served 404s or an empty directory until a restart.
+
+**Deferred decision: upstream connection reuse.** Measured at R5b, not changed. With `worker_processes auto` (12 workers) nginx opens a new upstream connection per request — `up_connect` 0.089–0.159 s on every sample — because its keepalive pool is per worker process. Pinning one worker gave `up_connect 0.000` and cut TTFB from 0.19–0.30 s to 0.081–0.127 s, and 30 parallel requests still succeeded, but it serialises across CPU cores and leaves no failover. That tradeoff is a deliberate open choice for a proxy serving many users, so the shipped configuration is unchanged. Revisit with the R5c rendering decision rather than as part of a release review.
+
 ## EU API canary
 
 The EU API deployment is `xoclip-cloud-api-eu`. It reuses the scoped API, database and R2 settings and references the existing `xoclip-cloud-api` worker functions by name. Both its web ingress and compute region are `eu-west`. Keep the old API deployed while verifying the canary. The 8769 proxy accepts `X-XOclip-API-Canary: eu` on GET and HEAD for comparison. Writes and requests without the header use the current dashboard upstream.
