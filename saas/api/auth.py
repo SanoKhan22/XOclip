@@ -3,7 +3,7 @@
 from collections import OrderedDict
 import logging
 import re
-from threading import Lock
+from threading import Lock, Thread
 from time import monotonic
 from typing import Annotated
 from uuid import UUID
@@ -20,6 +20,7 @@ bearer = HTTPBearer(auto_error=False)
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Security(bearer)]
 JWKS_PATH = "/auth/v1/.well-known/jwks.json"
 KEY_TTL = 300
+KEY_REFRESH_LEAD = 60   # refresh this long before KEY_TTL so readers never block
 KEY_RETRY = 10
 PROFILE_TTL = 60
 MAX_SESSIONS = 1024
@@ -54,39 +55,85 @@ class CreatorSessions:
         self.key_lock = Lock()
         self.key_snapshot = ({}, 0.0)
         self.next_refresh = 0.0
+        self.refreshing = False
         self.profile_lock = Lock()
         self.profiles: OrderedDict[tuple[UUID, UUID, str], float] = OrderedDict()
 
-    def _key(self, kid):
-        keys, expires = self.key_snapshot
-        if monotonic() < expires and kid in keys:
-            return keys[kid]
+    def _fetch_keys(self):
+        """Fetch and install the current signing keys. Callers hold no lock."""
+        try:
+            with measure("jwks"):
+                response = self.client.get(JWKS_PATH)
+                response.raise_for_status()
+                document = response.json()
+            keys = {}
+            for row in document["keys"]:
+                if row.get("kty") == "EC" and row.get("alg") == "ES256" and row.get("use", "sig") == "sig":
+                    keys[row["kid"]] = jwt.PyJWK.from_dict(row, algorithm="ES256").key
+        except (httpx.HTTPError, jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            log.warning("Supabase signing keys unavailable (%s)", type(exc).__name__)
+            raise _unavailable() from None
         with self.key_lock:
-            now = monotonic()
-            keys, expires = self.key_snapshot
-            if now < expires and kid in keys:
-                return keys[kid]
+            self.key_snapshot = (keys, monotonic() + KEY_TTL)
+            self.next_refresh = monotonic() + KEY_TTL - KEY_REFRESH_LEAD
+            self.refreshing = False
+        return keys
+
+    def _refresh_later(self):
+        """Start a background refresh so the next request finds fresh keys."""
+        with self.key_lock:
+            if self.refreshing or monotonic() < self.next_refresh:
+                return
+            self.refreshing = True
+        try:
+            Thread(target=self._background_refresh, daemon=True, name="jwks-refresh").start()
+        except RuntimeError:
+            with self.key_lock:
+                self.refreshing = False
+
+    def _background_refresh(self):
+        try:
+            self._fetch_keys()
+        except HTTPException:
+            # Keep serving the keys already held; the next request retries.
+            with self.key_lock:
+                self.refreshing = False
+                self.next_refresh = monotonic() + KEY_RETRY
+
+    def _key(self, kid):
+        """Return the signing key for `kid`, refreshing keys without blocking readers.
+
+        A key already held keeps answering while a refresh runs in the background, so a
+        long-lived process never pays a spike just because KEY_TTL elapsed. Only a cold
+        start, or a key that is genuinely unknown after the refresh, waits for the fetch.
+        """
+        keys, expires = self.key_snapshot
+        now = monotonic()
+        if keys and now < expires:
             if now >= self.next_refresh:
-                self.next_refresh = now + KEY_RETRY
-                try:
-                    with measure("jwks"):
-                        response = self.client.get(JWKS_PATH)
-                        response.raise_for_status()
-                        document = response.json()
-                    keys = {}
-                    for row in document["keys"]:
-                        if row.get("kty") == "EC" and row.get("alg") == "ES256" and row.get("use", "sig") == "sig":
-                            keys[row["kid"]] = jwt.PyJWK.from_dict(row, algorithm="ES256").key
-                    expires = monotonic() + KEY_TTL
-                    self.key_snapshot = (keys, expires)
-                except (httpx.HTTPError, jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError) as exc:
-                    log.warning("Supabase signing keys unavailable (%s)", type(exc).__name__)
-                    raise _unavailable() from None
-            if monotonic() >= expires:
-                raise _unavailable()
-            if kid not in keys:
-                raise _invalid_session()
-            return keys[kid]
+                self._refresh_later()
+            if kid in keys:
+                return keys[kid]
+            # Not one of ours. A rotation may have happened, so try once more.
+            self._refresh_later()
+            keys = self.key_snapshot[0]
+            if kid in keys:
+                return keys[kid]
+            raise _invalid_session()
+        return self._refresh_blocking(kid)
+
+    def _refresh_blocking(self, kid):
+        """Cold start or actually expired keys: this request must wait for the fetch."""
+        with self.key_lock:
+            keys, expires = self.key_snapshot
+            now = monotonic()
+            if keys and now < expires and kid in keys:
+                return keys[kid]
+            self.next_refresh = now + KEY_RETRY
+        keys = self._fetch_keys()
+        if kid not in keys:
+            raise _invalid_session()
+        return keys[kid]
 
     def verify(self, token: str):
         try:
