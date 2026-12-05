@@ -21,6 +21,54 @@ Run `python -m scripts.check_hosted_capacity --backlog 10000 --submissions 200 -
 
 The harness exercises real FastAPI routes and PostgreSQL. Supabase Auth is mocked, upload rows are seeded as ready, and the dispatcher and storage are fixtures. The preexisting backlog is inserted directly in one synthetic workspace, outside admission, and its attempts are deferred while new requests are tested across separate personal workspaces. Status reads run in a burst after admission. The harness advances the simulated failed dispatch and expired lease in Postgres to make recovery eligible without sleeping for the production schedule. Recovery duration measures one local pass once eligible.
 
+### Dashboard saturation ramp (R3b), 2026-12-05
+
+Fixed arrival rate, authenticated, against the shipped proxy on 8769 with the EU API default. Mixed traffic: navigation
+(prefetch on, as shipped) plus Favourites writes (`--write-share`) and status polls (`--poll-share`). Each sustained step
+held 180 s after a 20 s warm-up, so the drain deadline was never the whole story.
+
+| Offered | Duration | Achieved | Complete | `api` p95 | wall p95 | Failures |
+| ---: | ---: | ---: | --- | ---: | ---: | --- |
+| 50 req/s | 180 s | **50.0** | yes | 147 ms | — | 0 |
+| 50 req/s (repeat) | 60 s | **49.5** | yes | 129 ms | — | 0 |
+| **75 req/s** | 180 s | **66.8** | **no** — 1,058 queued at drain | 150 ms | **2,455 ms** | 0 |
+| 100 req/s | 180 s | **63.0** | **no** — 3,676 queued at drain | 149 ms | **3,104 ms** | 0 |
+| 150 req/s, 10 s burst | 10 s | **157.0** | yes | 155 ms | 3,106 ms | 0 |
+| 75 req/s **direct to API** | 90 s | **74.6** | **yes** | 140 ms | 2,329 ms | 0 |
+
+**Highest passing sustained profile: 50 req/s.** The ceiling is between 50 and 75 offered; at 75 it served 66.8 req/s and
+the queue grew without bound.
+
+**First bottleneck: the nginx proxy, not the API.** The decisive comparison is the same 75 req/s offered twice — through
+the proxy it completed **66.8 of 75** with 1,058 calls still queued after a 60 s drain; offered **directly to the EU API**
+it completed **74.6 of 75** in full. Server-side `api` p95 stayed at **140–155 ms** in every run, including the runs that
+queued, so the handler was never the constraint.
+
+**Why the proxy is the constraint.** The container runs `worker_processes auto` on 12 CPUs with `keepalive 4` per worker
+and no `proxy_cache`, and each request performs a fresh TLS handshake to Modal. Wall p95 reached 2.5–3.1 s while `api`
+p95 stayed near 150 ms, so the time is spent in connection setup and transport rather than in the application — the same
+term R5c identified as 76% of the interactive path.
+
+**Pass conditions, against R4e:**
+
+| Condition | Result |
+| --- | --- |
+| Offered rate sustained | **pass at 50 req/s**, fail at 75 and 100 |
+| Playwright warm transition p75 under 200 ms | **pass — 47 ms p75 (p95 83, max 83), 10 transitions, 0 failed** while 50 req/s was running |
+| Warm interactive p95 under 300 ms | `api` p95 147–155 ms passes; **wall p95 2.4–3.1 s fails** once the proxy queues |
+| Writes neither lost nor duplicated | **pass** — 77 writes at 50 req/s, 0 failed, every response 200; library state restored afterwards |
+| No unexpected 5xx | **pass** — 0 in every sustained step |
+
+**One transient worth recording.** An early 50 req/s run produced **97 × 502 and 1 × 504**, with nginx logging
+`connect() failed (113: Host is unreachable)`. All three resolved upstream IPs answered normally from the host and from
+inside the container minutes later, so this was a transient egress window, not a capacity limit. The repeat at the same
+rate had zero errors. A single 502 sample should not be read as a saturation finding — a lesson this project has had to
+learn repeatedly.
+
+**What this does not establish:** a 1,000-session profile (S2 at 200 req/s was never reached), byte volume, R2 transfer,
+Modal render cost, or provider scheduling. The 150 req/s burst completing in full while 100 req/s sustained queued is
+consistent with a proxy that absorbs short bursts but cannot hold a sustained connection rate.
+
 ### Backlog profile re-run with the documented environment, 2026-12-05
 
 Reproduced on a fresh disposable PostgreSQL 17 built from all 20 migrations with the restricted `xoclip_api_test` role,

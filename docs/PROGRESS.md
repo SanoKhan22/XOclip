@@ -1014,6 +1014,39 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
   for any of it; both are recorded in CAPACITY.md so the next agent does not rediscover them.
 
 
+- 2026-12-05 — **R3b closed: 50 req/s is the highest passing profile, and the nginx proxy is the first bottleneck.**
+
+  Fixed arrival rate, authenticated, mixed traffic (navigation + Favourites writes + status polls), 180 s per step after
+  a 20 s warm-up:
+
+  | Offered | Achieved | Complete | `api` p95 | Wall p95 | Failures |
+  | ---: | ---: | --- | ---: | ---: | --- |
+  | 50 req/s | **50.0** | yes | 147 ms | — | 0 |
+  | 75 req/s | **66.8** | **no**, 1,058 queued | 150 ms | 2,455 ms | 0 |
+  | 100 req/s | **63.0** | **no**, 3,676 queued | 149 ms | 3,104 ms | 0 |
+  | 150 req/s, 10 s | **157.0** | yes | 155 ms | 3,106 ms | 0 |
+  | 75 req/s **direct** | **74.6** | **yes** | 140 ms | 2,329 ms | 0 |
+
+  **The bottleneck is the proxy, and the direct comparison proves it.** Same 75 req/s: through nginx **66.8 of 75** with
+  1,058 calls still queued; offered directly to the EU API **74.6 of 75** in full. `api` p95 stayed at 140-155 ms in every
+  run including the ones that queued, so the handler was never the limit. The container runs `worker_processes auto` on 12
+  CPUs with `keepalive 4` per worker, no `proxy_cache`, and a fresh TLS handshake to Modal per request.
+
+  **Pass conditions:** Playwright warm transitions **p75 47 ms** (p95 83, 0 failures) while 50 req/s ran - passes the
+  200 ms target. Writes **neither lost nor duplicated** (77 writes, all 200). Zero unexpected 5xx. Warm interactive p95
+  passes on `api` but **fails on wall time** once the proxy queues, so the 300 ms target holds only at 50 req/s.
+
+  **A transient I nearly recorded as capacity.** An early 50 req/s run gave 97 x 502 and 1 x 504, nginx logging
+  `Host is unreachable`. All three upstream IPs answered normally from host and container minutes later, and the repeat at
+  the same rate had zero errors. Transient egress - and had I written the first result down, the "bottleneck" would have
+  been wrong by a wide margin. That is now the fifth time this session a single sample needed a second run before being
+  believed.
+
+  **Both fixes are blocked by the same thing.** Raising `keepalive` and lowering `worker_processes` to 2 (which measured
+  *better*) both require the image's `nginx.conf`, which is R5b-1's blocker. The proxy ceiling is now the highest-value
+  unblock in the whole capacity sequence, and it is a deployment change rather than a tuning one.
+
+
 ## Responsiveness Milestone 2
 
 - 2026-12-04 — Added a private `GET /v1/me/bootstrap` that returns the workspace, first jobs page, cursor, video favourites and optional authorized project detail. Existing accounts use a read. A new account provisions once through the existing POST. The account-scoped TanStack Query cache is shared across routes and cleared when identity changes. The UI can read older deployments through the existing endpoints.

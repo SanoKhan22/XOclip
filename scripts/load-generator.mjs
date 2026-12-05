@@ -41,6 +41,10 @@ const arg = (name, fallback) => {
   return i === -1 ? fallback : args[i + 1];
 };
 const BASE = (arg("url", "http://127.0.0.1:8769")).replace(/\/$/, "");
+// Same-origin value for writes: the API rejects cross-origin mutations with 403.
+const ORIGIN = process.env.XOCLIP_LOAD_ORIGIN ?? BASE;
+// Alternating write direction, so a run adds and removes rather than drifting.
+let writeToggle = false;
 const RATE = Number(arg("rate", "26"));
 const DURATION = Number(arg("duration", "180"));
 const WARMUP = Number(arg("warmup", "20"));
@@ -156,8 +160,10 @@ function navigation() {
   // A favourite toggle: the write path R3c needs. Uses a stable key so repeats exercise the same row rather than
   // growing the library without bound.
   if (ids.length && Math.random() < WRITE_SHARE) {
-    const add = Math.random() < 0.5;
-    base.push({ path: `${W("/favourites/job/")}${ids[0]}`, method: add ? "PUT" : "DELETE" });
+    // Alternate deterministically instead of randomly. A run then exercises both PUT and DELETE and nets out to the
+    // library's starting state, so repeating the profile does not slowly mutate the account it is pointed at.
+    writeToggle = !writeToggle;
+    base.push({ path: `${W("/favourites/job/")}${ids[0]}`, method: writeToggle ? "PUT" : "DELETE" });
   }
   // A status poll: what a session with an active job issues in the background.
   if (Math.random() < POLL_SHARE) base.push(`${W("/jobs")}?limit=1`);
@@ -170,6 +176,9 @@ function once(path, method = "GET", body = null) {
     const started = performance.now();
     const headers = { "X-XOclip-API-Canary": "" };
     if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+    // Writes are origin-checked: without a same-origin Origin header every PUT/DELETE returns 403. The app is right to
+    // refuse; a load generator that omits the header measures the rejection path, not the write path.
+    headers.Origin = ORIGIN;
     let payload = null;
     if (body !== null) {
       payload = typeof body === "string" ? body : JSON.stringify(body);

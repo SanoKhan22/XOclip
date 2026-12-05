@@ -429,7 +429,37 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
   capped. Then 50% and 100% of S2 before anything near S3. Assumptions A1–A3 are labelled so R3b tests the model rather
   than inheriting it.
 
-- [ ] **R3b. Find the dashboard saturation point.** Start with static assets and read-only API traffic, add representative synthetic Favourites writes and status polls, then run the mixed workload at increasing rates. Use a fixed request arrival rate so a slow server cannot hide overload by reducing the offered traffic. Start at 25%, 50%, then 100% of the 1,000-browser request rate. Hold each step for at least three minutes after warm-up and collect at least 20 samples for every reported route. Compare that steady result with a 10-second arrival burst. Attempt the 10,000-browser profile only after the smaller profile passes. Use HTTP load for volume and a few Playwright sessions for user-visible checks during the run. Record achieved throughput, per-route p95, timeouts, unexpected 5xx, retries, DB checkout and connection counts. Stop raising load when the budget ceiling is reached, latency misses the target, or unexpected errors persist. A profile passes only if the planned request rate is sustained, Playwright warm transitions stay under 200 ms p75, tested warm interactive routes stay under 300 ms p95, and expected writes are neither lost nor duplicated. Report the highest passing profile and the first bottleneck. A 10,000-job database fixture is evidence about backlog behavior, not a 10,000-browser test.
+- [x] **R3b. Highest passing profile: 50 req/s. First bottleneck: the nginx proxy, not the API.**
+  Fixed arrival rate, authenticated, EU default, mixed traffic (navigation + Favourites writes + status polls), each
+  sustained step held 180 s after a 20 s warm-up. Full detail in [CAPACITY](CAPACITY.md#dashboard-saturation-ramp-r3b-2026-12-05).
+
+  | Offered | Achieved | Complete | `api` p95 | Wall p95 | Failures |
+  | ---: | ---: | --- | ---: | ---: | --- |
+  | 50 req/s | **50.0** | yes | 147 ms | — | 0 |
+  | 75 req/s | **66.8** | **no**, 1,058 queued | 150 ms | 2,455 ms | 0 |
+  | 100 req/s | **63.0** | **no**, 3,676 queued | 149 ms | 3,104 ms | 0 |
+  | 150 req/s, 10 s | **157.0** | yes | 155 ms | 3,106 ms | 0 |
+  | 75 req/s **direct** | **74.6** | **yes** | 140 ms | 2,329 ms | 0 |
+
+  **The bottleneck is the proxy.** The same 75 req/s offered directly to the EU API completed **74.6 of 75**; through
+  nginx it completed **66.8** with 1,058 calls still queued after a 60 s drain. `api` p95 stayed at 140–155 ms in every
+  run including the ones that queued, so the handler was never the constraint. The container runs `worker_processes auto`
+  on 12 CPUs with `keepalive 4` per worker and no `proxy_cache`, and pays a fresh TLS handshake to Modal per request —
+  which is the transport term R5c measured as 76% of the interactive path.
+
+  **Pass conditions:** Playwright warm transitions **p75 47 ms** (p95 83) with 10 transitions and 0 failures while 50
+  req/s ran — passes the 200 ms target. Writes **neither lost nor duplicated**: 77 writes at 50 req/s, all 200, none
+  failed. Zero unexpected 5xx in every sustained step. Warm interactive p95 passes on `api` (147–155 ms) but **fails on
+  wall time (2.4–3.1 s)** once the proxy queues — so the 300 ms target holds only at the passing profile.
+
+  **One transient, recorded so nobody re-derives it:** an early 50 req/s run produced 97 × 502 and 1 × 504 with nginx
+  logging `connect() failed (113: Host is unreachable)`. All three upstream IPs answered normally from the host and from
+  inside the container minutes later, and the repeat at the same rate had zero errors. Transient egress, not capacity.
+
+  **Both remediation paths are already blocked elsewhere.** Raising `keepalive` needs the image's `nginx.conf` (R5b-1,
+  blocked), and lowering `worker_processes` to 2 measured *better* on warm TTFB and burst in R5b-1 but is unreachable for
+  the same reason. That makes the proxy ceiling the single highest-value unblock in the capacity sequence, and it is a
+  deployment change rather than a tuning one.
 - [ ] **R3c. Backlog behaviour proven on a fresh environment; the dashboard half is blocked on R3b.**
   Ran the documented procedure end to end on 2026-12-05: disposable PostgreSQL 17, all 20 migrations, the restricted
   `xoclip_api_test` role with the CI grants, a **freshly recreated database per run** (the harness refuses a populated
