@@ -54,26 +54,34 @@ operator-only screen, which the rollout already keeps out of ordinary navigation
 same first-call mistake this project has now made four times — TLS columns, R5b's cold-pool reuse, the route baseline,
 and this. When a phase is large, sample it twice before calling it a cost.
 
-## F2. No index matches the general workspace job list — **open**
+## F2. No index matches the general workspace job list — **benchmarked, worth adding at scale, not yet**
 
-**Found:** query-plan inspection during the audit; confirmed against the live catalogue.
+**Found:** plan inspection. **Benchmarked:** 2026-12-05 on disposable PostgreSQL 17 with synthetic history.
 
-The dashboard's list query orders by `(created_at DESC, id DESC)` scoped by `workspace_id` with `deleted_at IS NULL`
-([`saas/data/dashboard.py:19`](../saas/data/dashboard.py)). There is **no index for that shape**.
+The dashboard lists jobs ordered by `(created_at DESC, id DESC)` scoped to a workspace with `deleted_at IS NULL`
+([`saas/data/dashboard.py:19`](../saas/data/dashboard.py)). No index matches that shape. `jobs_by_creator` has
+`creator_id` between workspace and date and is partial on `creator_id IS NOT NULL`, so it cannot serve the general list
+— and its `idx_scan` is 0.
 
-- `jobs_by_creator` has `creator_id` between workspace and date, and is partial on `creator_id IS NOT NULL`, so it
-  cannot serve the general list.
-- `jobs_source_usage_by_account` is a different shape.
+**Benchmark.** 200 workspaces, 200,000 jobs, one workspace holding ~900 live rows, the limit-31 read the dashboard runs:
 
-At 35 rows the planner does a memory quicksort and it is invisible. It becomes a real sort at scale.
+| | Plan | Time |
+| --- | --- | ---: |
+| Before | Seq Scan + top-N heapsort | **10.335 ms** |
+| After `(workspace_id, created_at DESC, id DESC) WHERE deleted_at IS NULL` | **Index Only Scan**, sort eliminated | **0.099 ms** |
 
-**Why it matters:** this is the first query every signed-in session runs.
+**104× faster**, and the sort disappears rather than being made cheaper. Index costs **10 MB against an 18 MB table**. Write
+overhead measured as noise: 2,000 inserts took 14.9 ms with the index and 15.3 ms without, so there is no measurable
+insert penalty at that ratio.
 
-**First step:** benchmark a partial index on `(workspace_id, created_at DESC, id DESC) WHERE deleted_at IS NULL` against
-representative history before adding it. A small plan gives no reason to migrate today, so the benchmark decides — not
-the plan.
+**Production does not need it yet.** The largest real workspace holds **15 live jobs** across 13 workspaces, and the
+current plan is a 1.9 ms seq scan over 35 rows. The planner is right to ignore an index at that size.
 
----
+**Decision:** do not migrate now. Add it when either condition holds — a workspace passes roughly 5,000 live jobs, or
+the bootstrap read exceeds about 5 ms of `sql;dur` on a representative account. The DDL is one statement:
+`CREATE INDEX CONCURRENTLY jobs_list_idx ON xoclip.jobs (workspace_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;`
+Verify with `EXPLAIN (ANALYZE, BUFFERS)` afterwards that the plan switches to an index scan, since a small workspace will
+still seq-scan by design.
 
 ## F3. An index is redundant and misnamed — **open, low risk**
 
@@ -181,7 +189,7 @@ unreachable peer plus its recovery in isolation. Recorded here so it is not disc
 F1 was investigated and closed without a change; it is kept below as the corrected record.
 
 1. **F6** — decides whether the prefetch policy is right; needs the 100-session gate.
-2. **F2** — benchmark before migrating; harmless until scale.
+2. **F2** — benchmarked, decision recorded; add at scale.
 3. **F4**, **F3** — tidy-ups, no user impact.
 4. **F7** — only when a second region exists.
 

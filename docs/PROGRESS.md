@@ -833,6 +833,25 @@ Recorded scoring was accepted on 2026-12-04. Keep follow-ups in [the scoring pla
 
   Locally reproduced: hosted-web. Not reproduced: `test` (legacy suite) and `hosted-identity` (needs service Postgres).
 
+- 2026-12-05 — **F2 benchmarked on disposable PostgreSQL 17: the index is worth 104×, and is not needed yet.** Built
+  200 workspaces and 200,000 synthetic jobs in a throwaway container (same major version as production) rather than
+  reasoning from the 35-row production table, where any index looks pointless by definition.
+
+  | | Plan | Time |
+  | --- | --- | ---: |
+  | Before | Seq Scan + top-N heapsort | **10.335 ms** |
+  | After `(workspace_id, created_at DESC, id DESC) WHERE deleted_at IS NULL` | **Index Only Scan**, sort gone | **0.099 ms** |
+
+  The sort is eliminated rather than made cheaper. Index is 10 MB against an 18 MB table, and write overhead measured as
+  noise — 2,000 inserts took 14.9 ms with it and 15.3 ms without.
+
+  **Production does not need it yet:** the largest real workspace holds **15 live jobs**, and the current plan is a
+  1.9 ms seq scan. The planner is correct to ignore an index at that size, which is why the decision is recorded with a
+  trigger rather than applied: add it when a workspace passes ~5,000 live jobs or bootstrap `sql;dur` exceeds ~5 ms.
+  DDL and verification step are written down so it is a one-line change later.
+
+  The benchmark container was disposable and has been removed. No DDL touched the production database.
+
 ## Responsiveness Milestone 1 canary
 
 - 2026-12-04 — Deployed `xoclip-cloud-api-eu` v1 beside the existing API and processing functions. Modal reported both compute and routing as `eu-west`, with one warm container during the comparison. The loopback nginx proxy used the US East API by default and opted into EU for read-only requests with `X-XOclip-API-Canary: eu`. The two unsigned profile checks returned 401 and the off-origin write returned 403. No production job or upload was submitted.
