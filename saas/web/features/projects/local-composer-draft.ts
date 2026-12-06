@@ -1,6 +1,8 @@
 import type { LinkPreview } from "./local-link-preview";
 
-export type LinkAttachment = { url: string; preview?: LinkPreview; error?: string; sending?: boolean };
+// `reason` is the server's typed refusal code (Goals.md G1.1). The sentence is still shown, but a caller
+// can now choose a different remedy for "connect a channel" than for "that range is too long".
+export type LinkAttachment = { url: string; preview?: LinkPreview; error?: string; reason?: string; sending?: boolean };
 // `rejected` marks a file that cannot be used at all (too short, unreadable). It stays visible so the person can
 // see what was refused and why, but it never counts toward the batch and cannot be submitted.
 export type Attachment = { file: File; progress?: number; error?: string; rejected?: boolean };

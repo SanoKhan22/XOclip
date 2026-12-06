@@ -14,6 +14,7 @@ from saas.data import jobs, workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
+from .source_codes import SourceError
 from .auth import CreatorSessions, has_job_quota_exemption, job_quota_exemption_hint
 from .bootstrap import router as bootstrap_router
 from .db_pool import make_pool
@@ -103,6 +104,12 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.include_router(remakes_router)
     # Public, session-free routes for the signed-out Home composer (roadmap 03a).
     app.include_router(public_sources_router)
+
+    @app.exception_handler(SourceError)
+    async def refused_source(_request: Request, exc: SourceError):
+        # The sentence stays the same for anything that shows it; `reason` is additive so a client can
+        # choose the right remedy instead of matching prose (Goals.md G1.1).
+        return JSONResponse(exc.body(), status_code=exc.status_code)
 
     @app.exception_handler(StorageUnavailable)
     async def unavailable(_request: Request, _exc: StorageUnavailable):

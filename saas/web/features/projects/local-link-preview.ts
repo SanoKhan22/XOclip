@@ -25,6 +25,12 @@ export async function previewLink(url: string): Promise<LinkPreview> {
     });
   }
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t open that video.");
+  if (!response.ok) {
+    // Keep the sentence as the message, and attach the typed code so the caller can pick a remedy
+    // without matching prose (Goals.md G1.1).
+    const error = new Error(typeof result?.detail === "string" ? result.detail : "Couldn’t open that video.");
+    if (typeof result?.reason === "string") (error as Error & { reason?: string }).reason = result.reason;
+    throw error;
+  }
   return result;
 }

@@ -121,7 +121,11 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     setLinks((current) => [...current, { url: value }]);
     const task = previewLink(value).then(
       (preview): LinkAttachment => ({ url: value, preview }),
-      (error): LinkAttachment => ({ url: value, error: error instanceof Error ? error.message : "Couldn’t open that video." }),
+      (error): LinkAttachment => ({
+        url: value,
+        error: error instanceof Error ? error.message : "Couldn’t open that video.",
+        reason: error instanceof Error ? (error as Error & { reason?: string }).reason : undefined,
+      }),
     ).then((result) => {
       if (tasks.get(value) === task) {
         setLinks((current) => current.map((item) => item.url === value ? result : item));

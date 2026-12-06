@@ -8,6 +8,7 @@ import re
 from uuid import UUID
 
 import httpx
+from .source_codes import SourceError, SourceReason
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
 
@@ -169,7 +170,7 @@ def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
     authorize(conn, workspace_id, user_id, response)
     channel = find(conn, workspace_id, creator_id)["twitch_channel"]
     if channel is None:
-        raise HTTPException(409, "Connect a Twitch channel in Creator Setup first.")
+        raise SourceError(SourceReason.channel_not_connected, "Connect a Twitch channel in Creator Setup first.")
     params = {"user_id": channel["id"], "type": "archive", "sort": "time", "first": "10"}
     if cursor:
         params["after"] = cursor
@@ -188,7 +189,7 @@ def list_recordings(workspace_id: UUID, creator_id: UUID, request: Request,
                                        created_at=row.get("created_at"),
                                        thumbnail_url=video_thumbnail(row.get("thumbnail_url"))))
     except ValidationError:
-        raise HTTPException(503, "Twitch returned invalid video metadata.") from None
+        raise SourceError(SourceReason.provider_unavailable, "Twitch returned invalid video metadata.") from None
     return RecordingsPage(items=items, next_cursor=next_cursor)
 
 
@@ -201,27 +202,27 @@ def preview(workspace_id: UUID, creator_id: UUID, body: LinkInput, request: Requ
         raise HTTPException(409, "Connect a Twitch channel in Creator Setup first.")
     url = VOD.fullmatch(body.url.strip())
     if not url:
-        raise HTTPException(422, "Paste a Twitch recorded video URL.")
+        raise SourceError(SourceReason.malformed_url, "Paste a Twitch recorded video URL.")
     row = metadata(request).lookup("videos", "id", url[1])
     if row is None:
-        raise HTTPException(404, "Twitch video not found.")
+        raise SourceError(SourceReason.not_found, "Twitch video not found.")
     if row.get("user_id") != channel["id"]:
-        raise HTTPException(422, "This video belongs to a different Twitch channel.")
+        raise SourceError(SourceReason.wrong_channel, "This video belongs to a different Twitch channel.")
     if row.get("id") != url[1]:
-        raise HTTPException(503, "Twitch returned invalid video metadata.")
+        raise SourceError(SourceReason.provider_unavailable, "Twitch returned invalid video metadata.")
     total = duration_seconds(row.get("duration"))
     if total < 1:
-        raise HTTPException(422, "This video does not have a recorded duration yet.")
+        raise SourceError(SourceReason.no_duration, "This video does not have a recorded duration yet.")
     fields = {}
     if selected := body.source_range:
         if not selected.start_seconds < selected.end_seconds <= total:
-            raise HTTPException(422, "Choose an end time after the start and within the recording.")
+            raise SourceError(SourceReason.invalid_range, "Choose an end time after the start and within the recording.")
         source_seconds = selected.end_seconds - selected.start_seconds
         limit = request.app.state.settings.max_daily_source_seconds
         if limit is not None and not has_job_quota_exemption(request):
             used = jobs.processing_usage(conn, user_id)["used_seconds"]
             if source_seconds > max(0, limit - used):
-                raise HTTPException(429, "This range exceeds your remaining recorded processing time. Choose a shorter section.")
+                raise SourceError(SourceReason.range_exceeds_allowance, "This range exceeds your remaining recorded processing time. Choose a shorter section.")
         fields["source_range"] = CheckedRange(**selected.model_dump(), source_seconds=source_seconds)
     try:
         return LinkPreview(video_id=url[1], title=row.get("title"),
