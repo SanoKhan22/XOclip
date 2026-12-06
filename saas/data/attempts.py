@@ -118,11 +118,15 @@ def finish(conn, claim, status, stage, *, artifacts=(), transcript=None):
     if job["cancel_requested_at"] is not None:
         status, stage = "cancelled", "Cancelled"
     _change_live_attempt(conn, claim, "status = %s, lease_token = NULL, lease_expires_at = NULL", (status,))
-    if status == "done":
-        if artifacts:
-            clip_artifacts.publish(conn, claim.attempt_id, artifacts)
-        if transcript is not None:
-            transcripts.publish(conn, claim.attempt_id, transcript)
+    # Clips already rendered are published whatever the terminal status. A job that produced two usable
+    # clips and then failed during delivery delivered something, and discarding it charges the creator for
+    # work they could have used (Goals.md G1.4 "partial output"). The job status still says `failed` or
+    # `cancelled`; `outcome()` reads the clip count to report `partial`.
+    if artifacts:
+        clip_artifacts.publish(conn, claim.attempt_id, artifacts)
+    # A transcript is only useful alongside a finished selection, so it keeps the old rule.
+    if transcript is not None and status == "done":
+        transcripts.publish(conn, claim.attempt_id, transcript)
     conn.execute(
         """UPDATE xoclip.jobs SET status = %s, stage = %s,
         progress = CASE WHEN %s = 'done' THEN 1 ELSE progress END WHERE id = %s""",

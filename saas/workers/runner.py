@@ -83,6 +83,9 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
         from studio import ai, config, ctx, recorded, render, usage
 
         render.install_fonts()
+        # Declared before the attempt so the failure handler can keep whatever was already delivered
+        # (Goals.md G1.4 "partial output"): a render that fails during delivery still produced those clips.
+        artifacts = []
         with TemporaryDirectory(prefix="xoclip-attempt-") as directory, ctx.as_user(str(claim.workspace_id)):
             directory = Path(directory)
             (directory / "clips").mkdir()
@@ -139,7 +142,7 @@ def run_attempt(database_url, store, job_id, attempt_id, *, engine=None, rendere
                      "delivery": "Could not save clips"}[phase]
             event("job.failed", stage=phase, error_code=type(exc).__name__, level=logging.WARNING)
         try:
-            status = transaction(attempts.finish, claim, status, stage)
+            status = transaction(attempts.finish, claim, status, stage, artifacts=artifacts)
         except (attempts.LeaseLost, psycopg.Error):
             status = "lease_lost"
     finally:
