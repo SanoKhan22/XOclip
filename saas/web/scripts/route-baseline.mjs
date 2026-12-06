@@ -113,8 +113,17 @@ async function measureLoop(page, steps, label) {
   return record;
 }
 
-const browser = await chromium.launch({ headless: !HEADED, ...(PROFILE ? { args: [`--user-data-dir=${PROFILE}`] } : {}) });
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+// A persistent profile has to arrive as `userDataDir`, not as a `--user-data-dir` arg: Playwright rejects the arg
+// form outright, which made every profiled run fail before the browser ever opened.
+const context = PROFILE
+  ? await chromium.launchPersistentContext(PROFILE, { headless: !HEADED, viewport: { width: 1440, height: 900 } })
+  : await (await chromium.launch({ headless: !HEADED })).newContext({ viewport: { width: 1440, height: 900 } });
+// `browser` is only used to close everything and to open the touch viewport; a persistent context owns its own.
+const browser = PROFILE ? { close: () => context.close(), newContext: async (options) => {
+  const page = await context.newPage();
+  await page.close();
+  return context;
+} } : context.browser();
 // Seed the session the same way the dashboard reads it, so a signed-in run works without a persistent profile.
 /** Seed the dashboard's sessionStorage session into any context, so signed-in runs work without a profile. */
 async function seedSession(target) {
@@ -141,9 +150,13 @@ page.on("response", (response) => {
   if (headers["x-xoclip-build"]) apiIdentity = buildFromHeaders(headers);
 });
 
+let servedBuild = "unknown";
 try {
   // Hard loads. Home twice so the second is a repeat inside the 30 s freshness window.
   artifact.routes.push(await measureRoute(page, "/", "home-cold"));
+  // Captured here because by the time the artifact is written the page has moved on to another route.
+  servedBuild = await page.evaluate(() => document.documentElement.dataset.build
+    ?? document.querySelector('meta[name="xoclip-build"]')?.content ?? "").catch(() => "") || "unknown";
   await page.waitForTimeout(500);
   artifact.routes.push(await measureRoute(page, "/", "home-repeat-warm"));
 
@@ -235,8 +248,10 @@ try {
 }
 
 mkdirSync(dirname(OUT), { recursive: true });
-// The export half is baked in at build time, so compare it with whatever answered.
-const frontendBuild = process.env.NEXT_PUBLIC_XOCLIP_BUILD ?? "unknown";
+// Read the stamp off the served page, not the environment: the env var says what an operator believed they
+// deployed, while the page says what actually answered. A stale image or a bad copy makes those disagree, and
+// the disagreement is the thing worth catching.
+const frontendBuild = servedBuild;
 artifact.build = {
   ...compareBuilds({ frontend: frontendBuild, api: apiIdentity?.api ?? "unknown" }),
   region: apiIdentity?.region,
