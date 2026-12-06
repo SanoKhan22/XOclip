@@ -2,6 +2,8 @@
 
 import { Link2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { acquisitionCard, submitBlocked } from "./twitch-acquisition.mjs";
+import { isVisible, pollInterval } from "@/features/staging/poll-policy.mjs";
 import { Button } from "@/components/ui/button";
 import { request } from "@/features/staging/staging-client";
 import { formatTime } from "./local-project";
@@ -17,10 +19,28 @@ type Preview = {
 };
 type Recording = Preview & { created_at: string };
 type RecordingsPage = { items: Recording[]; next_cursor: string | null };
+type Acquisition = { state: "empty" | "pending" | "ready" | "failed"; source_id?: string | null; reason?: string | null; retryable?: boolean };
 type Draft = { url: string; recording?: Recording; immediate?: boolean };
 
 const recordingDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const twitchVOD = /^https:\/\/(?:www\.)?twitch\.tv\/videos\/[0-9]{1,24}\/?(?:\?[^\s#]*)?(?:#[^\s]*)?$/i;
+
+function AcquisitionCard({ acquisition, starting, error, previewing, onStart }: {
+  acquisition?: Acquisition; starting: boolean; error: string; previewing: boolean; onStart: () => void;
+}) {
+  const card = acquisitionCard(acquisition);
+  const blocked = submitBlocked({ previewing, acquisition }) || starting;
+  const label = card.action === "retry" ? "Try fetching again" : "Fetch from Twitch";
+  return <>
+    {card.message && <p role={card.state === "failed" ? "alert" : "status"}>{card.message}</p>}
+    {error && <p role="alert">{error}</p>}
+    {card.action !== "none" && <Button type="button" variant="secondary" disabled={blocked} onClick={onStart}>
+      {starting ? "Starting…" : label}
+    </Button>}
+    {card.showSpinner && <p role="status" aria-live="polite">Fetching from Twitch…</p>}
+    {card.state === "ready" && <p className="settings-note">This recording is ready. Choose Make clips.</p>}
+  </>;
+}
 
 export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: string; token: string; creatorId: string }) {
   const [draft, setDraft] = useState<Draft>({ url: "" });
@@ -29,6 +49,9 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
   const [finding, setFinding] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [recordings, setRecordings] = useState<RecordingsPage>();
+  const [acquisition, setAcquisition] = useState<Acquisition>();
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
   const [listError, setListError] = useState("");
   const creatorPath = `${endpoint}/creators/${encodeURIComponent(creatorId)}`;
   const browseRequest = useRef<AbortController | null>(null);
@@ -67,6 +90,53 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
       controller.abort();
     };
   }, [creatorPath, token, draft]);
+
+  // Ask about the acquisition once the recording is known, then poll only while it is being fetched. The
+  // interval comes from the shared rule so a background tab backs off like every other poller (Goals.md G1.5).
+  useEffect(() => {
+    const videoId = result?.video_id;
+    if (!videoId) { setAcquisition(undefined); return; }
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const read = async () => {
+      try {
+        const next = await request<Acquisition>(
+          `${creatorPath}/twitch-vod/status?video_id=${encodeURIComponent(videoId)}`, token,
+          { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setAcquisition(next);
+        // `false` means stop asking, which the shared rule decides. Treating it as a number would spin.
+        const interval = pollInterval({ active: 1, visible: isVisible() });
+        if (next.state === "pending" && interval !== false) timer = window.setTimeout(read, interval);
+      } catch {
+        // A status failure must not break the card; the submit button stays usable.
+      }
+    };
+    void read();
+    return () => { controller.abort(); if (timer) window.clearTimeout(timer); };
+  }, [creatorPath, token, result?.video_id]);
+
+  async function startAcquisition() {
+    if (!preview) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      const next = await request<Acquisition>(`${creatorPath}/twitch-vod/jobs`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          url: draft.url.trim(), video_id: preview.video_id, duration_seconds: preview.duration_seconds,
+          // A selected range lives in `TwitchSourceRange`, which has not been lifted into this component yet, so
+          // the whole recording is fetched. Recorded as open in PROGRESS.md rather than guessed at here.
+          title: preview.title,
+        }),
+      });
+      setAcquisition(next);
+    } catch (failure) {
+      setStartError(failure instanceof Error ? failure.message : "Couldn’t start fetching this recording.");
+    } finally {
+      setStarting(false);
+    }
+  }
 
   async function browse(cursor?: string) {
     if (browseRequest.current) return;
@@ -121,7 +191,9 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
       </div>
       <TwitchSourceRange key={`${preview.video_id}:${Boolean(draft.recording)}`} path={`${creatorPath}/twitch-vod/preview`}
         token={token} url={draft.url.trim()} duration={preview.duration_seconds} />
-      <p className="settings-note">Upload the MP4 to make clips.</p>
+      <AcquisitionCard acquisition={acquisition} starting={starting} error={startError}
+        previewing={finding}
+        onStart={() => void startAcquisition()} />
     </section>}
     {!recordings && <Button type="button" variant="secondary" disabled={browsing} onClick={() => void browse()}>
       Browse Twitch recordings
