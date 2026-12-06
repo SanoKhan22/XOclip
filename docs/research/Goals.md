@@ -1,235 +1,425 @@
 # XOclip Studio architecture and implementation plan
 
-**Date** 2026-12-06 · **Status** Proposal for step-by-step execution
+**Revised** 2026-12-06 · **Status** Architecture proposal and implementation backlog
 
-> For implementing agents, use the repository's execution and review workflow. Implement one independently verifiable slice at a time. Check off work after its required tests and evidence are recorded.
+> For implementing agents, start with the first eligible subtask, reconcile it with the current working tree, and execute it through the repository's [delivery workflow](../ROADMAP.md). Write the failing acceptance case first, make a compatible change, verify the built application, record evidence, and submit one independently reviewable slice. All checkboxes below start open.
 
-**Goal.** Give creators the workflow breadth benchmarked in OpusClip, using XOclip's own interface: import, find and rank clips, edit in real time, apply a brand, export, publish, and measure results. Keep Twitch VOD and Live as first-class XOclip workflows.
+**Goal.** Deliver the creator capabilities documented in the OpusClip audits, from importing a recording to finding clips, editing in-browser, exporting, publishing and measuring results. Build an original XOclip interface and retain Twitch VOD and Live as first-class workflows.
 
-**Architecture.** Retain Next.js, TanStack Query, FastAPI, Supabase Auth and PostgreSQL, Modal workers, and private Cloudflare R2. Separate browser preview, saved edit state, and final render. Protect interactive API capacity from media workloads, and scale from measured latency, queue age, and cost.
+**Architecture.** Move XOclip toward a static studio, a small authenticated API, independent ingest/analysis and render lanes, and direct object delivery. Make the edit document the source of truth for both browser preview and final export. Adopt the competitor's observable capabilities and useful architectural patterns where they improve XOclip.
 
-**Specification and tracking.** The [signed-in audit](OPUSCLIP_SYSTEM_AUDIT.md) in the research working tree is the benchmark baseline. Public references below are available separately. The [PRD](../PRD.md) owns product decisions, [ROADMAP](../ROADMAP.md) owns release order, [EXECUTION](../EXECUTION.md) tracks work and acceptance checks, and [PROGRESS](../PROGRESS.md) records completed evidence. Link these task IDs into the existing records as each package starts.
+**Tech stack.** Next.js static export, React and TanStack Query, the existing XOclip styles and components, FastAPI/Pydantic, Supabase Auth and PostgreSQL, Modal, Cloudflare R2, FFmpeg and browser media APIs. Evaluate WebCodecs and an isolated compositor after proving the editor contract. Keep these provider choices until an XOclip benchmark justifies replacing a specific component.
 
-## 1. What we can learn from OpusClip
+**Sources.** [Original signed-in benchmark](OPUSCLIP_SYSTEM_AUDIT.md), [DSH system teardown](OPUSCLIP_SYSTEM_AUDIT_DSH.md), [deep architecture trace](OPUSCLIP_DEEP_ARCHITECTURE.md), [stack fingerprint](OPUSCLIP_TECH_STACK.md), and [REA evaluation](REA_EVALUATION.md). [PRD](../PRD.md) owns approved product requirements, [ROADMAP](../ROADMAP.md) owns release order, [EXECUTION](../EXECUTION.md) tracks acceptance and handoffs, [CAPACITY](../CAPACITY.md) owns load evidence, and [PROGRESS](../PROGRESS.md) records decisions. Link these goal IDs into the existing records as work starts.
 
-| Evidence | What it establishes | What XOclip should adapt |
+## 1. Evidence reconciliation
+
+The research contains several different captures, bundles and accounts. Use wire observations for the interaction they actually measured, shipped code for feature or dependency fingerprints, and public documentation for published contracts. Estimates and inferred internals remain design inputs. Repeated claims in reports from the same capture count as one observation.
+
+| Area | Strongest evidence | Architecture implication |
 | --- | --- | --- |
-| Browser audit and public dashboard assets | Next.js and TanStack Query assets, a separate JSON API, browser-to-GCS resumable upload, asynchronous project creation, HTTP progress polling, signed MP4 byte-range previews, distinct editor and project routes | Cached route transitions, direct media transfer, durable jobs, distinct first-frame and export timings |
-| Browser response shapes | Project, clip, `screenplay`, `renderPref`, ranked outputs, credit reads, and some workspace bootstrap data. Two projects changed the displayed balance from 90 to 86. | Explicit workspace read models, versioned edit and render contracts, and a transactionally reconciled ledger |
-| Public editor and MCP descriptions | Word timing, editing scripts, captions, reframing, export, collections, and scheduling are supported surfaces. | Define an edit document, map time explicitly, and share the same actions across UI, API, and later MCP. [OpusClip MCP](https://www.opus.pro/mcp) |
-| Public company disclosures | Google Cloud, MongoDB and Redis are company-level evidence. A company posting for Agent Opus names GKE, Temporal and PostgreSQL. The original clipper's table layout, database access patterns and routing remain private. | Keep PostgreSQL as XOclip's operational and transactional store. Choose indexes and read models from our queries and tests. [Trust Center](https://trust.opus.pro/?format=html) · [Engineering stack](https://jobs.ashbyhq.com/opusclip/02c5fdd5-5818-4a7f-999c-6071ddbe00fe) · [Agent Opus infrastructure posting](https://startup.jobs/founding-devops-engineer-infrastructure-reliability-opusclip-7832841) |
-| Additional findings supplied in the brief | C++/WASM, WebCodecs and ONNX matting, diff chains, dual timebases, delete flags, 47 packs and 46 presets, six scores, analysis cache and `mud`/`gold` names. The research file in the accessible worktrees does not independently verify those precise implementation claims or quantities. | Treat these as design leads. Measure the effect we want and implement the smallest equivalent capability. |
-| Company and model claims | OpusClip's terms identify Opusclip Inc. and its published announcement names SoftBank Vision Fund 2 as an investor. Anthropic ownership and OpusClip's current production ASR model remain unverified. Qwen3-ASR is a public Alibaba Cloud project. | Keep the current ASR as a baseline and compare candidates on timestamps, quality, latency and cost. [Terms](https://www.opus.pro/terms-of-service) · [Funding announcement](https://www.opus.pro/blog/opusclip-raises-a-new-round-of-funding-from-softbank-and-launches-opussearch) · [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) |
+| Frontend | Next.js Pages Router static export markers, Turbopack chunks, React, TanStack Query, Jotai and Zod fingerprints. A lightweight HTML body still needed substantial JS and data hydration. | Retain XOclip's App Router static export. Defer editor code, avoid global mount fan-out and separate persistent server cache from ephemeral timeline state. A Pages Router or Jotai migration has no demonstrated latency benefit. [Stack §§2.1–2.5](OPUSCLIP_TECH_STACK.md#2-frontend-in-depth) |
+| Requests | Deep audit saw 58 API calls in one authenticated boot window, 48 inside 500 ms. A broader capture saw 123 OPTIONS out of 249 requests. These are different capture windows and the counts cannot be added. Bootstrap included 47 feature packs in roughly 7.8 KB of observed payload, while credits and other services issued separate requests. | Adopt a compact capability snapshot and reuse same-origin calls. Measure which requests gate first content. Refrain from duplicating legacy envelopes, duplicated bootstrap work or third-party startup beacons. [Deep §§2.3–2.7](OPUSCLIP_DEEP_ARCHITECTURE.md#phase-2--api-gateway-auth--network-contract-mapping) · [Deep §3.5](OPUSCLIP_DEEP_ARCHITECTURE.md#35-polling-reality--measured-not-assumed) |
+| Identity and edge | WorkOS-issued RS256 bearer token seen in one capture. Cloudflare response headers, Google proxy headers, Express fingerprint and version/trace headers were observed. CDN responses advertise Google Edge Cache. Internal service boundaries, exact load balancer and deployment platform are partly inferred. | Keep Supabase-issued tokens and existing local ES256/JWKS support. Keep the same-origin edge and workspace-in-path. Expose trace/version evidence and establish compatible staged rollouts. |
+| Database and cost | MongoDB and Redis are named subprocessors. The product exposes embedded documents and separate projections. Physical collections, SQL usage in the original clipper, queue broker, cloud spend and 10,000-user capacity remain unknown. Agent Opus infrastructure evidence concerns a different product. | Use PostgreSQL for authority and JSONB for bounded versioned documents. Model read views from product behavior. Adopt no datastore based only on response shape or vendor names. [Trust Center](https://trust.opus.pro/?format=html) · [DSH §4](OPUSCLIP_SYSTEM_AUDIT_DSH.md#4-inferred-database-schema--entity-relationships) · [Stack §4.2](OPUSCLIP_TECH_STACK.md#42-datastores--now-partly-confirmed) |
+| Ingest | Original benchmark submitted two jobs and separately measured local body upload response and YouTube metadata at about 6.3 s and 4.6 s. DSH and deep traces describe older completed records and use different timestamps for clip output versus project update. | Use browser-to-storage resumability, fast acknowledgement and durable phase timings. Time metadata, transfer, first playable artifact and project completion separately. Do not infer throughput or time saved from the two projects. [Original ingestion](OPUSCLIP_SYSTEM_AUDIT.md#home-and-local-ingestion) · [DSH §3.2.8](OPUSCLIP_SYSTEM_AUDIT_DSH.md#328-live-pipeline-trace-both-ingestion-paths-phase-by-phase) |
+| Scheduling and media | Ingest and render have different job identifiers and cluster labels. Active progress uses polls. A render sample took about 39 s for a 26 s clip. A media group exposed a 720p preview proxy, separate audio and binary peaks. | Give each lane a resource budget and run progress reads only for active work. Provide precomputed assets for a responsive editor and preserve actual export queue status. The labels leave worker placement and broker unknown. [Deep §§3.4–3.7](OPUSCLIP_DEEP_ARCHITECTURE.md#34-job-state-machine) |
+| Editor | C++/Emscripten WASM engine and ONNX matting fingerprints, worker/media primitives, edit scripts, source/output timing, and render/history requests. Deep runtime did not have cross-origin isolation or SharedArrayBuffer. Its GPU probe was launched with GPU disabled. DSH observed Save trigger preview and final MP4 generation. | Adopt clean media plus local composition, immutable revisions and explicit background export. Preserve the actual runtime limitation on claims about rendering technology. Shared WASM memory, GPU acceleration and a browser-only export path are separate hypotheses. [Deep §1.4](OPUSCLIP_DEEP_ARCHITECTURE.md#14-client-side-media--editor-engine-confirmed) · [DSH §3.4](OPUSCLIP_SYSTEM_AUDIT_DSH.md#34-clip-editor--export) |
+| Scoring and ASR | Imported data exposes several judge output fields, with clear prose comments for hook, coherence, connection and trend. Score, curved score and sponsorship fields have different semantics. A captured configuration names Modal and a Qwen-derived ASR label. No model weights, training recipe, exact score formula or global routing proved. | Keep field provenance. Validate a six-dimension rubric with human-labelled clips before changing ranking, and benchmark public ASR engines. |
+| Accounting | Workspace balances, consumption and per-project limits appear separately. Submit-time balance changes were observed. Freeze, settle, refunds and internal rounding rules were not fully exercised. | Model separate plans, period allowances, per-job estimates, reservations and settled ledger entries with replay safety. |
+| Scope | DSH spans routes, API families, real read responses, bundle-only templates, a fresh render and XML export. Scheduler writes, billing changes and refunds were not exercised in that pass. Trial analytics load failures are not proof of product-wide state. | Treat secondary modules as capability targets. Require an actual XOclip end-to-end output for each feature represented in the UI. [DSH §§0, 3.6–3.8](OPUSCLIP_SYSTEM_AUDIT_DSH.md#0-method-coverage-and-honest-limitations) |
+| Research tool | REA's reported isolated run parsed two cached chunks, produced partial evidence, and left route coverage unresolved. The raw evidence bundle is absent from this checkout. | Keep REA out of product dependencies and CI. A future pinned offline evaluation on approved fixtures must beat a plain scan in verified findings and reviewer time before adoption. [REA §§3–5](REA_EVALUATION.md#3-live-capability-test-real-evidence-not-vendor-claims) |
 
-**Capacity evidence.** The competitor audit has two ingestion examples and five dashboard-route observations. The upload response took about 6.3 s and the YouTube metadata response about 4.6 s. Competitor operating cost, throughput and user concurrency are unknown. In our own [capacity record](../CAPACITY.md) and [R3 review](../EXECUTION.md#r3-measure-dashboard-capacity-separately-from-video-processing), the new keepalive setting is a useful candidate. The historical proxy comparison was invalid, the recent runs used different offered rates, and the reported 845 ms p95 after tuning misses the 300 ms target. Treat 300 req/s as an offered-load observation until authenticated comparable runs pass the latency gate.
+Opusclip Inc. is the named provider in OpusClip's terms. Its published funding announcement names SoftBank Vision Fund 2. The research does not establish Anthropic ownership. Choose vendors based on the requirements below and current XOclip evidence. [Terms](https://www.opus.pro/terms-of-service) · [Funding announcement](https://www.opus.pro/blog/opusclip-raises-a-new-round-of-funding-from-softbank-and-launches-opussearch)
 
-## 2. Target architecture and trade-offs
+## 2. Target design and engineering constraints
 
 ```mermaid
 flowchart LR
-  UI["Next.js studio and browser preview"] -->|JSON, bearer session| API["Same-origin FastAPI"]
-  UI -->|Scoped upload and range playback| R2["Private R2 media"]
-  API -->|Membership, reads, revisions, reservations| DB["Supabase PostgreSQL"]
-  API -->|After commit| D["Bounded dispatch"]
-  D --> I["Acquire and analyze"]
-  D --> E["Render and export"]
-  D --> P["Live capture or publishing"]
-  I --> R2
-  E --> R2
-  P --> R2
-  I --> DB
-  E --> DB
+  Browser["Static XOclip studio"] -->|same-origin JSON| API["FastAPI and pooled auth-aware data access"]
+  Browser -->|multipart upload and Range GET| Storage["Private R2 media"]
+  Browser --> Local["Local preview from edit revision and source proxy"]
+  API --> DB["Supabase PostgreSQL"]
+  API -->|commit then dispatch| Q["Durable jobs, attempts and reservations"]
+  Q --> A["Acquire, transcribe and curate"]
+  Q --> R["Export and optional generation"]
+  Q --> L["Live capture"]
+  Q --> P["Publish and reconcile"]
+  A --> Storage
+  R --> Storage
+  L --> Storage
   P --> DB
+  A --> DB
+  R --> DB
+  Local --> Storage
 ```
 
-| Decision | Start here | Revisit when evidence warrants it |
+| Decision | Implement by default | Change when |
 | --- | --- | --- |
-| Hosting and gateway | Keep the existing edge/proxy and FastAPI as the single application API boundary. Propagate a bounded trace ID through proxy, API, job and attempt logs. | Add a dedicated gateway for a requirement such as independently managed partner quotas or regional routing that the existing boundary cannot meet. |
-| Identity and tenants | Supabase issues the JWT. Keep local ES256/JWKS verification where configured and fresh checks where the current policy requires them. Use workspace-in-path plus membership and permissions on every resource operation. | Consider enterprise SSO as an account feature with the same tenancy model. |
-| Persistence | Relational workspace ownership, ledger, jobs, revisions and outbox in PostgreSQL. Use bounded JSONB for versioned edit snapshots and render specs, and R2 for large binary or transcript artifacts. | Add a cache, replica, workflow service or search index after measuring a bottleneck or a product capability that needs it. |
-| Preview | Reuse the browser's video decoder via `HTMLVideoElement`, an uncaptioned source proxy, and HTML or Canvas overlays driven by the edit document. | Evaluate WebCodecs with demuxing, a worker and a browser fallback if measured seeks or multi-track decoding miss budget. Evaluate ONNX/WebGPU or WASM independently for background removal or compositor bottlenecks. [WebCodecs and demuxing](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API) · [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html) |
-| Worker isolation | Separate admission and budgets for acquisition/ASR, export and Live. Reuse existing job, lease and recovery code before creating more deployed functions. | Split worker concurrency, CPU/GPU resource classes and regions when queue contention, locality and per-minute cost justify it. [Modal input concurrency](https://modal.com/docs/guide/concurrent-inputs) |
-| Refresh | Keep pooled HTTP polling of active work, coalesced by account and job, until a measured profile justifies a different transport. | Consider one multiplexed workspace stream or dedicated realtime delivery. Gate on heartbeat, timeout, auth expiry, reconnect, fallback and load tests. |
+| Frontend | Keep current Next static routes and shared TanStack provider. Use local reducer and selectors for editor controls. Fetch only the content needed by the route and load large editor modules on entry. | Adopt additional client state library when an isolated editor benchmark shows a concrete state update or maintainability problem. |
+| API boundary | One same-origin public edge and one typed FastAPI boundary. Add API and build version, server request ID and optional validated correlation ID. Reuse typed successes and stable error codes. Extend API contracts additively. | Split ingress when short authenticated requests cannot meet their budget independently or a partner contract requires isolated ingress. |
+| Authority | Workspace membership, allowance, roles, share scope and capability decisions live in PostgreSQL/FastAPI. Client flags are display hints. Use bounded connection pools and short transactions. | Change stores after capturing representative query plans, pool pressure and cost under load. A measured retrieval workload may justify a separate index before a primary datastore migration. [PostgreSQL multicolumn indexes](https://www.postgresql.org/docs/17/indexes-multicolumn.html) |
+| Media | R2 stays private and holds raw, proxy, analysis and export bytes. Absolute provider URLs are ephemeral transport. Relational rows retain IDs, provenance, sizes, digests and lifecycle state. Use immutable keys and byte-range playback. | Evaluate distinct delivery edge or proxy format after measuring headroom, first frame, egress, regional latency and range/cache behavior. [R2 signed URLs](https://developers.cloudflare.com/r2/api/s3/presigned-urls/) |
+| Compute | Modal functions with explicit per-lane resource and concurrency settings. PostgreSQL arbitration and leases provide durability. Keep a last-good output until a new artifact publishes atomically. | Split ASR or rendering into additional resource classes after profiling actual stage wait, compute time, and source-minute/export cost. Benchmark another provider on the same fixtures before moving. [Modal input concurrency](https://modal.com/docs/guide/concurrent-inputs) |
+| Editor | Browser video clock, HTML/Canvas overlay, local edit operations, immutable server revisions, explicit FFmpeg render. Independent modules consume a shared visual and timing contract. | Add worker/offscreen composition, WebCodecs plus demuxing, or a compiled engine in that order as measured feature and performance gaps require. Avoid cross-origin isolation requirements until browser, login and private-media compatibility are proven. [WebCodecs and demuxing](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API) |
+| Progress and telemetry | One short active-job polling owner per scoped query. Stop at terminal and slow or suspend when hidden. Collect sampled timings for the useful user events. Load consented optional telemetry and support after first useful content. | Reconsider multiplexed push only after a sustained mixed-load comparison. Add analytics warehouse, secondary logger or feature-flag vendor when SQL retention, query cost or product needs warrant them. |
 
-### How the UI should react to the API
+### Canonical data, query and consistency contracts
 
-| User action | UI response | Network and database behavior |
+Existing identifiers remain valid. Proposed table and field names below describe ownership and uniqueness. Use existing data helpers or extend a table when it already owns the same lifecycle. Introduce a new table only for independent identity, retention or transition rules.
+
+| Domain | Source of truth and identifiers | Critical query, write rule, or projection |
 | --- | --- | --- |
-| Open Home or switch tabs | Show the shell immediately, cached data on return, and loading only in the first-time content region. | One private `GET /v1/me/bootstrap` for the shell and bounded first page. Cache by identity and workspace, fetch route-specific data on demand. A fresh account provisions its workspace once. |
-| Open project or play | Open inspector immediately with cached metadata or a skeleton in the inspector. Measure first video frame separately. | Reuse `GET .../jobs/{job_id}/detail`, prefetch once on intent, refresh a signed URL only when it needs replacement, then stream bytes from R2. |
-| Favourite, undo-delete, collection change | Update local state immediately where reversible. Keep pending state and roll back on failure. | Apply a narrow, idempotent write where supported. Reconcile only the affected queries. Preserve serial intent when the user clicks twice. |
-| Paste link or choose a range | Show the source card and progress locally. Show the explanation when eligibility is denied. | Cache public metadata separately from account entitlement. Server remains authoritative at admission. A preview never reserves credits or acquires the full video. |
-| Submit job | Show accepted or queued after the API acknowledges it. Keep the rest of the studio usable. | Atomically create the job and attempt with idempotency and allowance checks. Dispatch after commit. Poll active statuses only. |
-| Edit captions, crop, trim or choose a brand | Repaint the current preview immediately. Autosave a compact edit revision in the background. | Draft writes keep media untouched. Export is a separate, explicit operation that pins a saved revision and enqueues one render. |
+| Workspace and identity | Existing workspaces and memberships plus role, invitations and plan grants in later phases | Authorize on workspace plus user. Cache shell queries by identity, workspace and permission scope. A switch cancels and clears previous scoped requests, optimistic work and signed-link state. |
+| Source and import | Existing upload session, proposed private immutable source revision and provider reference | Unique acquisition operation in workspace for normalized source, version and selected range. A renewed upload URL retains upload identity. Provider metadata cache never grants access or settles usage. |
+| Job and attempt | Existing jobs, leases, attempts and dispatch reservation | Persist eligible state before dispatch. Include workload, structured stage, attempt counters and stage timestamps. Claim by eligibility and intended lane, with an atomic lease. Terminal publication requires the current lease. |
+| Candidates and clips | Candidate curation revision, stable clip identity, last playable artifact and linked score/transcript refs | Keep curation, edit, and export separate as logical records. Project and clip cards are derived projections. Use one bounded listing query with stable cursor ties. Avoid new projection tables until the traced aggregate warrants one. |
+| Transcript and analysis | Existing attempt-linked transcript, immutable source/analysis revision, word IDs and timing | Publish version, coverage and identities. Query bounded editor windows and store large payloads in R2. Derive search records from authorized committed revisions and remove them when access is revoked. |
+| Edit head and history | Immutable editor revisions keyed by workspace and stable clip, plus conditional head update | Check expected base, validate named operations or snapshot, write revision, update head atomically. Reject conflicting payload for a replay key. Auditing and restoring history creates a new revision. |
+| Render and media | Extend clip remakes or its replacement in the same migration. Export job pins edit, media, template and renderer revisions. | Idempotent render identity includes workspace, revision, target/profile and render dependencies. Multiple formats are derived outputs. A stale completion cannot replace a newer visible pointer. |
+| Entitlement and accounting | Plan/version, capability snapshot, quota window, immutable meter ledger and balance projection | Unique scoped operation phase. Reserve atomically with admitted work, settle actual units once or release. Read the cached display balance separately from the lock used by money-sensitive writes. |
+| Brand, team and distribution | Template versions, private assets, membership and invites, social connections, scheduled delivery and outcomes | Pin template/asset revisions and final export on publish. Separate submission work and provider delivery attempts. Keep credentials outside ordinary resource responses. |
+| Developer and events | Key verifier metadata, scoped grants, outbox event and delivery record | Stable event ID and separate attempt ID. Deduplicate business events and allow delivery retries. Consumers use the same domain services and authorization as the studio. |
 
-### PostgreSQL model and query policy
+Measure the existing PostgreSQL query and realistic data first. Candidate indexes are recent workspace jobs by time and ID, workspace/creator creation order, due attempts by state and next eligible time, active revision and export identity, and due publishing jobs. Inspect EXPLAIN with representative cardinality and concurrency before building. A large queue rank scan does not belong in every bootstrap. Observe statements, rows and plans, connection wait, transaction time, serialization, payload bytes and signing separately.
 
-**Reuse now.** `workspaces` and `workspace_members` define access. `upload_sessions` references the source. `jobs` and `job_attempts` hold run and retry state. `clip_artifacts` and `recorded_transcripts` reference outputs. `clip_remakes` and `remake_usage` provide an existing render and quota path. `library_items` and `library_collections` represent saved views. `clip_choice_events` are outcome telemetry.
+### End-to-end request budgets
 
-**Add at the owning phase.** Store edit heads and immutable revisions keyed by workspace and stable clip identity. Extend the existing render/remake model with a revision reference and a deduplication key. Add brand template heads/versions, media derivations, a credit ledger and balance projection, social delivery records, and developer access records as those workflows ship. Keep member/role, status, timestamps, revision pointer and credit-unit fields relational. Store bounded track and render configuration as validated JSONB. Keep large files, waveforms and full transcripts in private R2 with metadata in PostgreSQL.
-
-**Follow the query.** Bootstrap already uses one SQL statement for a consistent snapshot. Add fields needed immediately, starting with role and allowance hints, while tracing SQL, connection checkout, signing and body size separately. Keep detailed analytics, provider health, brand assets and template catalogs out of the default response. For recent jobs, measure `(workspace_id, created_at DESC, id DESC)` against existing indexes and a keyset page under history and backlog. For an editor save, verify membership and compare the head before inserting an immutable revision and updating the head atomically. For export, verify revision ownership and write the job and reservation before notifying the worker. Use two-account isolation tests for reads, writes, signed links and deletes. [Bootstrap handler](../../saas/api/bootstrap.py#L33) · [Bootstrap SQL](../../saas/data/dashboard.py#L7) · [Hosted job admission](../../saas/api/jobs.py#L168)
-
-**Sensitive fields.** Persist resource IDs instead of signed URLs in edit or brand documents. Return short-lived links only after permission checks. Keep internal IP/geo, third-party account tokens, billing email and session contents out of unrelated API payloads and logs. Developer API keys are shown once and stored as verifiers. Keep pagination semantics and error envelopes consistent.
-
-### Database request budgets
-
-These are proposed budgets for the fast path. Count database statements and external requests separately in a traced staging run. This table describes XOclip's target data flow.
-
-| Path | Target database path | What stays outside the database transaction |
+| Action | First visible response | Required network and persistence work |
 | --- | --- | --- |
-| Warm sidebar click | Zero statements when the scoped cache is fresh | Optional detail prefetch with its own budget |
-| Cold account bootstrap | One pooled checkout and one SQL snapshot for authorized first-page records and entitlement hints | URL signing and optional panels, measured separately |
-| Open an uncached project | One checkout with an authorized project/clip read; measure the current membership and artifact reads before combining | CDN media transfer and any deferred transcript |
-| Edit-to-preview | Zero SQL and zero API requests on the paint path | Debounced autosave after the preview is updated |
-| Draft save | One short transaction with an atomic head comparison and revision insert | No media operations or dispatch |
-| Export | One short transaction to validate revision, deduplicate and reserve work; final artifact publish uses its own worker transaction | Dispatch, source fetch, FFmpeg and output upload |
-| Job progress | One bounded indexed status read per active refresh, pooled and deduplicated across mounted routes | Media I/O; no inactive polling |
+| Cold studio entry | Shell, account readiness and first useful Home state | Existing GET /v1/me/bootstrap with one read transaction for a bounded snapshot. Provision the personal workspace once if absent. Defer catalog, analytics, support and provider health. |
+| Warm sidebar click | Cached page in the existing shell | Zero immediate requests for fresh account-scoped data. Only explicit invalidation, stale revalidation or a deep route requests data. |
+| List and card actions | Loaded rows stay visible. Favourite, collection and Undo Delete respond immediately when reversible. | Cursor pages and narrow writes. Keep optimistic state scoped to account and resource, merge the returned patch, and undo when the API rejects the write. |
+| Open clip | Inspector appears before signed-link/media load. | Consolidated existing detail endpoint, bounded link issuance and direct Range requests. Cold first frame is measured separately. No audio download or heavy editor download for grid thumbnails. |
+| Type a caption, drag a crop, scrub | Local update follows browser clock. | Zero requests to paint a text or crop change. Scrubbing can request a byte range. Autosave writes just the revision, after the visible update. |
+| Save, export, publish | Saved state shows the revision. Render and publish present their own pending or queued state. | Save is one short transaction. Export validates pinned input and schedules one render. Publishing references an already committed export and persists distinct delivery attempts. |
 
-## 3. Execution packages
+### Review focus and release gates
 
-All boxes are proposed work. Each package lists its deliverable, offline tests and one bounded staging or live check on XOclip. Use synthetic or account-owned fixtures. Record build/commit, API version, fixture profile, request counts, p50/p95, outcome and cost where applicable. Keep app review on port 8769 and verify the actual export bundle and proxy configuration before a live test. The pilot budget and current provider cap are distinct. Verify both before billable runs. [Business cost](../BUSINESS-COST.md)
+- Every mutation has double-click, timeout-after-commit, retry, stale worker, account-switch and unauthorized fixtures where applicable. Clear client credentials and private media state on sign-out. Use existing auth origin checks and never log private source text, headers or signed tokens.
+- Every release tests one fresh account, one populated account, another tenant and an old artifact. One additive database migration must support the current release and the rollback release. Test a clean install and a pre-change upgrade with disposable PostgreSQL. Pin live canaries to a specific build and backend version.
+- Proposed warm budgets are p95 below 200 ms click-to-useful, at or below 300 ms authenticated API round-trip within the measured pilot geography, and at or below 100 ms edit-to-paint for caption/style changes on a named reference device. No blocking server round trip for optimistic feedback. Define cold page, first decoded frame, new job first clip and export timing separately. Collect request and frame distributions, sample sizes and failures. For a sustained capacity claim, capture at least 100 successful observations per named fast path and report failures and timeouts beside latency. Keep single-shot smoke times labelled as samples.
+- Use fixture Playwright, targeted Python checks, disposable PostgreSQL and golden media first. Run authorized small live canaries on XOclip using disposable media and synthetic or consenting accounts. Use the same-origin route on 8769 and verify deployed build, trace and pool settings. Mark failed or blocked tests open and record how to repeat them. [Repo guidance](../../AGENTS.md) · [Cost runbook](../BUSINESS-COST.md)
+- Keep current provider trial credits, metered cost, enforced cap, real billing and operating spend separate. A broad load test runs against isolated staging under an agreed cost ceiling. Publish measured costs as compute, storage, delivery and provider totals per source minute, export and usable clip.
 
-### G0. Establish a trustworthy performance baseline
+## 3. Core studio goals
 
-**Outcome.** An authenticated regular account can open Home, Videos and Clip Inspector with known request counts. The acceptance gate distinguishes caching, API service time and queue wait. **Analogy.** A compact dashboard read model is the equivalent of OpusClip's observed workspace bootstrap.
+### G0. Establish the serving and measurement baseline
 
-- [ ] Verify the actual Next.js build and proxy route for bootstrap and detail. Record localhost and deployed asset/release identity, authentication state and route fallback counts.
-- [ ] Reuse `GET /v1/me/bootstrap` and the account-scoped shared query cache. Add only entitlement hints proven necessary at first render. Ensure Home, Videos and Creator route transitions reuse cached rows and links. Move expensive signing or optional data off the default path where the trace shows a need.
-- [ ] Propagate a request ID and existing `Server-Timing` metrics. Validate the length and characters of client correlation IDs. Log path templates, status and IDs appropriate for operational traces. Sample detailed telemetry and keep it off the response path.
-- [ ] Repeat identical authenticated prefetch-on/off and keepalive comparisons with the same build, offered rate, client zone and fixture. Retain sanitized outputs and exact commands, including completion and drain counts.
-- [ ] **Offline gate.** Run hosted identity/performance tests with disposable PostgreSQL and fixture Playwright. Check account switch and logout eviction, no duplicate personal-workspace POST, no internal document reload, and a bounded first page on an empty and populated account.
-- [ ] **Live gate.** Repeat small warm and cold runs through 8769 with a regular invited account. Pilot targets are warm click-to-useful p95 under 200 ms and warm API p95 at or below 300 ms in a defined reference geography. Collect enough samples per route to support percentiles. Record first useful content and first decoded frame separately.
+**Outcome.** An authenticated regular account can open Home, Videos and Clip Inspector under a known build, with request counts and independently attributable timings. The baseline catches old exports, wrong upstreams, anonymous results and dropped load iterations.
 
-[Hosted library](../../saas/web/features/staging/hosted-library.ts) · [API timings](../../saas/api/timing.py) · [Proxy](../../deploy/nginx-local-creator.conf) · [Load generator](../../scripts/load-generator.mjs)
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G0.1 Release identity | Expose a deployed build/version marker and sanitized request ID through the existing API/proxy path. Verify browser asset build, API upstream, route allowlist and fallback. Keep fixture and live bundles distinguishable. Use existing rollout gates for a small cohort and explicit rollback. | A mismatched export/API is visible in the report. Cover a missing bootstrap and show that the named backend actually handled the route. |
+| G0.2 Trace spans | Expand existing Server-Timing for auth, DB checkout, named query, media signing and serialization. Join job/attempt events through server-generated IDs. Log only normalized route and error family. Cap optional external telemetry and lazy-load support/feedback. | Unit-check visit and job correlation, masking, bounded cardinality, and a valid response when telemetry fails. |
+| G0.3 Bootstrap projection | Extend the existing typed snapshot with only the first-page fields that gate useful shell rendering. Put capability/version hints there, and keep team lists, provider status, full library and preset catalogs independently cached. Keep workspace provisioning once-per-account. | Blank and populated accounts return correctly bounded pages. Navigate cold/warm, switch accounts and sign out mid-fetch. Capture request counts and no document navigation on internal links. |
+| G0.4 Put transport claims on firm evidence | Keep existing regional warm/pool/JWKS setup and the preview keepalive change under review. Compare fixed authenticated scenarios changing one setting per run. Record completion, lag, drain, TCP/TLS evidence and success timings. Treat the earlier 300 req/s offered and 845 ms p95 as observations. | The generator identifies target, profile, auth mode, offered rate, completions, errors and incomplete run. Preflight and 401 samples cannot silently enter the authenticated passing profile. |
 
-### G1. Ship recorded ingestion, eligibility, and honest progress
+- [ ] Execute G0.1 through G0.4 in independent changes. Reuse fixture tests for bootstrap, held responses and hosted performance, and keep a sanitized case showing a fresh browser load.
+- [ ] **Live gate.** Verify a regular invited account through 8769 and a controlled staging origin. Repeat a fixed cold/warm profile. Collect navigation to useful content, first frame, p95 API, key request counts and build identity. Pass the agreed warm budgets and capture the deployed rollout reversal.
+- [ ] **Deliverable.** A repeatable baseline and account-scoped bootstrap with a documented request graph. Preserve the existing backend fallback during compatible rollout.
 
-**Outcome.** MP4 or an accessible, authorized Twitch VOD reaches a playable clip through one job contract. **Analogy.** Source resolution and resumable transfer lead to a separate durable project submission.
+[DSH boot sequence](OPUSCLIP_SYSTEM_AUDIT_DSH.md#311-boot-sequence-cold-load-of-httpsclipopusprodashboard-observed) · [Deep gateway](OPUSCLIP_DEEP_ARCHITECTURE.md#23-gateway-contract) · [Bootstrap API](../../saas/api/bootstrap.py) · [Queries](../../saas/data/dashboard.py) · [Frontend cache](../../saas/web/features/staging/hosted-library.ts) · [Proxy](../../deploy/nginx-local-creator.conf) · [Load harness](../../scripts/load-generator.mjs)
 
-- [ ] Keep direct R2 multipart upload. Restore sent-part state when the creator can reselect the same file safely, cap parallel parts and retries, renew expired part URLs, and clean abandoned uploads. Preserve earlier upload sessions.
-- [ ] Implement recorded-link acquisition through the existing Twitch VOD plan. Reuse metadata and range selection. Keep the Home guest rules and Creator channel-scoping rules from the PRD. Enforce eligibility server-side and pass bounded references to the worker. Add YouTube, Drive, Zoom, Vimeo and other sources one provider at a time through documented, authorized intake.
-- [ ] Reuse a single admission and retry identity for the same accepted input. Dispatch after commit. Show queued/running/terminal status and distinguish wait, acquisition, analysis and export. Treat queue rank as approximate until it reflects deferred attempts and immediate dispatch, and keep global counts off batch library reads by default.
-- [ ] Keep active-only polling and put compact status into the shared job cache. Hold current SSE until EOF/reconnect, pooled reads, proxy routing and measured dashboard capacity are addressed together.
-- [ ] **Offline gate.** Run hosted upload, job, worker and queue tests against disposable PostgreSQL and fake storage. Exercise expired URLs, duplicate submit, missing or inaccessible sources, guest limit, creator mismatch, upload resume, lost dispatch and terminal retry.
-- [ ] **Live gate.** In an approved pilot workspace, submit one small MP4 and one authorized Twitch VOD range. Reload during processing and play one resulting clip from each. Record handshake/metadata, queued time, stage times, upload/download bytes, spend and duplicate job/usage count. Target zero duplicates.
+### G1. Deliver source intake and a durable recorded pipeline
 
-[Roadmap 03](../ROADMAP.md#03--twitch-recording-to-playable-clips) · [Twitch VOD plan](../TWITCH-VOD-PLAN.md) · [Uploads API](../../saas/api/uploads.py) · [Dispatch](../../saas/workers/dispatch.py) · [R2 multipart guidance](https://developers.cloudflare.com/r2/objects/upload-objects/)
+**Outcome.** MP4 and an eligible Twitch VOD follow a single project lifecycle. Saved recipes, preview and quotes are separate from admission. The UI can describe progress, partial results and recovery without inventing phase estimates.
 
-### G2. Separate the editing document from the rendered clip
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G1.1 Preflight composer | Reuse existing upload/URL/picker controls and the source card. Return stable source reference, duration, language when known, poster, optional eligible ranges and a typed reason code. Keep short metadata requests cancellable and deduplicate rapid paste. Attach original MP4 or approved provider reference, optional SRT and recipe version. Use cached public metadata separately from account allowance. | Swap a slow source for a new one and verify stale data cannot replace the new card. Preview consumes no job, credit or acquisition. Cover private, expired, malformed, too long, and mismatched creator source. |
+| G1.2 Resumable transfer | Keep current R2 multipart API and part numbers. Persist upload ID plus verified part progress, renew scoped part URLs, use bounded exponential backoff and jitter, and stage expiration cleanup. Re-open only a safely reselected matching file. Verify owner, supported media, actual bytes/type and ordered part receipts at finalize. | Interrupt after a part, resume without retransmitting confirmed bytes, retry an expired URL, reject a mismatched file and finalize twice. Abort and TTL remove temporary objects. |
+| G1.3 Authorized sources and recipes | First finish the existing [Twitch VOD plan](../TWITCH-VOD-PLAN.md). Keep Home guest intake and Creator channel rules. Add provider adapters in batches for approved direct URLs, YouTube, Drive, Zoom, Vimeo and supported sources. Version recipe values for mode, time range, clip duration range, caption language, aspect, genre and requested moments. Offer basic, visual/multimodal, and edit-only paths as explicit settings. | Fixture for each provider proves failure code, cancel and retry, deduplication, and that recipe changes result in the correct submitted options. File and URL converge on one job contract. |
+| G1.4 Admission and phases | Use existing POST jobs and Idempotency-Key. Persist queued state, attempt, source and quote/allowance references once, then dispatch after commit. Add stage timestamps for acquisition, proxy/ASR, curation, first output and completion. Projects support partial success when at least one clip is playable. Queue rank is an estimate based on actual eligibility/lane, available from compact active status. Expose ETA only after calibration by input class. | Simulate lost dispatch, delayed retry, stale worker, lost response, partial output, cancellation during a later stage, and terminal replay. Another workspace cannot read or advance a job. |
+| G1.5 Progress and automated imports | Reuse one active-only polling owner keyed by workspace and job. Coalesce subscribers between library and detail, back off for hidden/retry states, and stop on terminal or unmount. If channel and playlist auto-import are added, persist cursor/source IDs and enforce one logical import and quota per new recording. | Instrument timers and requests for visible, hidden, complete, lost-response and account-switch cases. Auto-import replays pages without duplicates. Verify existing SSE remains gated until route, EOF, heartbeat, timeout, pooled reads and capacity tests pass together. |
 
-**Outcome.** A creator saves a caption edit, reloads and sees that word in the draft with zero render calls. G3 attaches that same edit to video playback. **Analogy.** An editing decision list stores instructions. Rendering turns a chosen set of instructions into a file.
+- [ ] Complete G1.1–G1.5 in order, with G1.5 auto-import as a separable follow-up after the first two source paths pass.
+- [ ] **Live gate.** Submit one approved short MP4 and one authorized Twitch VOD range. Interrupt the MP4 upload once. Reload one project during processing. Play the first available output and capture byte counts, queue/stage timestamps, retries and spend. Show one job and one allowance reservation per input. Verify the newest recipe's values survived reload and worker start.
+- [ ] **Deliverable.** An inviter-ready recorded workflow, an auditable state model, working resume and replay, and a provider adapter checklist. Guest processing needs a separate pilot admission test and budget.
 
-- [ ] Reuse `GET .../jobs/{job_id}/transcript` and its attempt-linked metadata. Expose bounded edit-window words with stable IDs and an explicit coverage/status indicator. Preserve source word timing and language. Open old clips even when their transcript or clean source proxy is unavailable.
-- [ ] Define EDL v1. Use integer microseconds for interchange and presentation timestamps for frame comparisons. Every video segment maps half-open source intervals to half-open timeline intervals. The first release is ordered, non-overlapping and 1× speed. Keep caption correction and caption hiding keyed by word ID, separate from a timeline cut that removes audio and video. Resolve trims into timeline positions from the same mapping in preview and export.
-- [ ] Store a bounded immutable snapshot per saved revision, plus an edit head for the clip. Scope both to workspace and stable clip identity. Carry media revision, transcript revision, `schema_version`, pinned brand version and validated layout, caption and segment settings. Use optimistic concurrency and idempotent autosaves. A stale base returns a conflict with the current head. Preserve the local draft and give the creator a way to resolve it. Add checkpoint or delta compaction only if revision storage becomes measurable.
-- [ ] Proposed interfaces under the existing clip path are `GET .../edit` and `PUT .../edit` with expected head revision and an idempotency key. A successful PUT returns the new revision. Both use the existing membership checks. Retain existing metadata PATCH for title and description, and maintain the legacy editor for clips that need it during rollout.
-- [ ] **Offline gate.** Add edit contract tests for half-open boundaries, zero time, invalid ranges, source bounds, old clips, hidden word vs. cut, Unicode caption text, concurrent tabs and cross-workspace denial. Test repeated edits and stale writes against actual PostgreSQL.
-- [ ] **Live gate.** On one authorized clip in staging, make ten caption edits, reload, open a second tab and trigger a stale-save conflict. Confirm the final draft, zero renders before export, unchanged source media and zero duplicate revisions from retries.
+[DSH source controls and contracts](OPUSCLIP_SYSTEM_AUDIT_DSH.md#32-home--ingestion-pipeline) · [Deep upload](OPUSCLIP_DEEP_ARCHITECTURE.md#32-local-upload--the-resumable-gcs-handshake) · [XOclip uploads](../../saas/api/uploads.py) · [Jobs](../../saas/api/jobs.py) · [R2 multipart](https://developers.cloudflare.com/r2/objects/upload-objects/)
 
-[Project detail](../../saas/web/features/projects/project-detail.tsx) · [Transcript UI](../../saas/web/features/projects/recorded-transcript.tsx) · [Transcript backend](../../saas/data/transcripts.py) · [Existing edit/remake contract](../../saas/api/remakes.py)
+### G2. Define project review, the edit document and history
 
-#### Proposed edit contract for G2 and G3
+**Outcome.** Creators can open a ready project, select a ranked clip, edit a transcript or trim, save, reload, and resume the exact revision with no export job. Reuse the current native route and inspector.
 
-| Field | Rule |
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G2.1 Project and clip projections | Reuse list, detail and saved library API. Add cursor-filtered project cards, clear ready/partial/failed, clipping model/recipe, safe retention hints, and clip-card duration, playback, score and edit status. Preserve search/filter/selection across deep links. Scope bulk select, duplicate, delete, share and favourite to exact IDs and authorized actions. | Cursor ties never duplicate rows. Return from inspector to the same selection and scroll state. Optimistic changes survive route transitions or roll back. Test multi-select and protected/deleted resources. |
+| G2.2 Transcript substrate | Reuse the hosted transcript endpoint and attempt reference. Return editor-window words with stable IDs, source timestamps, speaker/chapter metadata when available and coverage. Keep the immutable source transcript. Store text replacements and hidden flags in the EDL. Hide-word means caption omitted, while cut-word/range is a timeline operation that changes audio and image. | Use absent transcript, empty section, partial coverage, multi-speaker Unicode, corrected spelling, hide/unhide, and a spoken word spanning a trim. Verify the time map and visible text. |
+| G2.3 EDL and save | Add one typed clip edit API under the current workspace/job/clip namespace. GET loads head. PUT includes expected base revision and mutation ID and returns new revision. Store a validated immutable full snapshot first, with optional operation summary and named checkpoint. Restore creates a new revision. Reuse the existing details PATCH for title and description. | Replaying a timed-out save returns the same revision. A different body with the same mutation ID is rejected. Two tabs with the same base yield one save and one 409 with current head. Drafts remain available for explicit reconciliation. |
+| G2.4 Editing interactions | Apply trim, short transcript correction, hide words, simple crop and caption settings through local history, undo/redo and autosave. Show dirty/saving/saved/conflict distinctly. Keep uncommitted drafts scoped to account and clip. Dispose on switch; handle tab close and retry without rendering. | Tests cover keyboard shortcuts, focus, rapid edits, failed autosave, reload, revision restore and another tenant's revision. Assert zero render requests until an explicit export. |
+| G2.5 History scaling | Collect document sizes, save frequency and time-to-load. Add named searchable checkpoints first. Introduce periodic snapshots plus validated operation chains only if observed storage or save latency justifies it. Migrate snapshots without dropping old history or changing exported output. | Reconstruct the same normalized snapshot and hash at every checkpoint, reject a missing/corrupt operation, and verify export after rollback to an older checkpoint. |
+
+- [ ] **Deliverable.** Stable project/clip identity plus a versioned EDL, undo and conflict handling. G3 connects it to media timing, preview, and export.
+- [ ] **Live gate.** With an existing authorized clip, save and reload ten caption changes across two tabs. Force one stale save and retry one acknowledged mutation. Verify the last accepted snapshot, undo semantics, revision count and zero render jobs.
+
+[DSH projects and ranking](OPUSCLIP_SYSTEM_AUDIT_DSH.md#33-my-projects--project-detail-clip-list) · [DSH edit persistence](OPUSCLIP_SYSTEM_AUDIT_DSH.md#343-mutation-model-how-edits-are-persisted-observed) · [Current inspector](../../saas/web/features/projects/project-detail.tsx) · [Library API](../../saas/api/library.py) · [Transcript data](../../saas/data/transcripts.py)
+
+#### Editing decision list v1
+
+| Field | XOclip contract |
 | --- | --- |
-| `schema_version`, `revision_id`, `base_revision_id` | Server assigns the revision. A replay of the same scoped mutation key and payload returns the same saved revision. |
-| `source_revision`, `transcript_revision` | Immutable references verified against the clip and its workspace. Media links are fetched separately and can expire without invalidating the edit. |
-| `segments[]` | Each segment carries `source_start_us`, `source_end_us` and `timeline_start_us`. Define timeline duration as source duration in v1. Validation rejects overlaps, out-of-bounds intervals and unsupported speed. |
-| `word_edits` | Stable word ID to `{text?, hidden?}`. Store source words once. Hiding a caption preserves the original audio and original text for undo. |
-| `layout`, `caption_style`, `brand_version_id` | Validated XOclip-owned render preferences applied deterministically in preview and export. Templates resolve to a pinned version. |
-| `export_profile` | A separate request binds the saved edit to a codec, canvas size, frame or timestamp policy and renderer version. The worker does not read the mutable draft head for an export already admitted. |
+| Identity | Server-owned workspace and clip reference, schema version, revision and parent. Reference immutable source media, transcript and template revisions. Tenant scope and ACL are verified on the server. |
+| Time | Store integer microseconds. Source is the raw media presentation timeline. Output is the concatenated edited timeline. Segments carry source start/end and output start. Half-open intervals avoid duplicate boundary frames. Reject negative, zero-length and unsupported overlapping intervals in v1. Normalize source start offset and timebase at probe time. |
+| Caption and anchors | Reference stable source word IDs. Words carry start/end and optional speaker. A hidden word leaves the audio intact. Word-anchored overlays resolve through the same map. If an anchor was cut, omit it or require explicit re-anchoring. |
+| Geometry and tracks | Normalize crop coordinates relative to oriented source, pin output canvas/aspect, allow explicit track order, clip relative offsets, gains and validated defaults. V1 supports a video segment list, captions and one overlay. Subsequent tasks add audio and other layers. |
+| Replay | Pin font files, template and render version. Compare normalized snapshot content for export identity. Keep user-owned media scope by reference; transient URLs and expiring grants never enter stored snapshots. |
 
-### G3. Build instant preview and deterministic export
+Fixture: source intervals [2 s, 5 s) and [8 s, 10 s) produce a 5 s output. Source 8.5 s maps to output 3.5 s and source 6 s is cut. Caption and audio export use the same mapping. Include rotated and variable-frame-rate equivalents in G3.
 
-**Outcome.** Caption, layout and trim changes preview locally. Exporting a saved revision creates a playable file through the existing queue. **Analogy.** The browser plays a clean proxy plus overlay tracks. FFmpeg renders the final selected revision.
+### G3. Build local compositor, preview derivatives and revision-pinned export
 
-- [ ] Reuse the three-pane XOclip inspector and load the editor code only on entry. Use a clean, low-resolution preview with browser-compatible video and audio as the clock. G3 owns the first clean proxy for the selected edit window, using the existing worker and R2. G5 generalizes derivative deduplication and adds waveforms. Drive an HTML or Canvas overlay from the EDL and the displayed frame timestamp. Define font availability, aspect ratio and crop snapping once in the render contract. Scrubbing may seek media. Caption text/style edits produce no new media fetch and no FFmpeg job.
-- [ ] Start with contiguous single-source playback, caption text/style/hide, simple crop/framing and trim. Add multi-segment cuts and gap handling using the same clock mapping. Add waveform display after the cached derivation in G5.
-- [ ] Extend the existing remake endpoint and worker to accept an immutable EDL revision and export options. Pin source, transcript, brand assets, fonts, renderer version and output profile. Deduplicate equivalent export inputs within a workspace. Render to a new R2 object key and publish only when the correct attempt succeeds. Preserve the last successful output if the next export fails.
-- [ ] Render from the saved words and style, bypassing re-transcription when coverage is sufficient. Keep legacy source extraction for old jobs during migration. A burned-caption export still renders video. Treat remux-only paths and partial composition as separately measured optimizations.
-- [ ] **Offline gate.** Use Playwright desktop and mobile fixtures for edit-to-preview, keyboard controls, playback, seek, signed-link refresh and media fallback. Run real FFmpeg golden fixtures for frame/time alignment, caption lines, trim boundaries, 90° orientation, variable frame rate, aspect ratios and font fallback. Compare semantic outputs and timestamps with frame-based tolerances defined per fixture.
-- [ ] **Live gate.** On one short clip, record first frame and caption edit-to-paint, confirm zero renders for ten edits, then export once and verify one render job and one existing remake-usage reservation. G6 introduces the paid ledger. Proposed pilot edit-to-paint target is p95 at or below 100 ms on a named reference device. Record the preview/export discrepancy and final export time separately.
+**Outcome.** Caption, layout and trim edits preview locally. A validated export request creates one output for a saved revision. A creator can leave the editor while export runs.
 
-[Clip controls](../../saas/web/features/projects/local-clip-controls.tsx) · [Hosted remake client](../../saas/web/features/staging/hosted-remake.ts) · [Renderer](../../saas/workers/remake.py) · [Remake worker](../../saas/workers/remake_runner.py) · [Observed MP4 preview](OPUSCLIP_SYSTEM_AUDIT.md#generated-local-project-clip-media-and-editor)
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G3.1 Clean proxy and media grants | Generate a clean, browser-compatible source proxy on demand for the edit window on the existing worker. Bound resolution/bitrate and probe actual source presentation time. R2 owns bytes. Authorize the clip before issuing a short-lived URL for the precise derivative. Use byte ranges and preserve a usable poster and retry on expiry. | Verify 206/416, CORS on allowed origin, URL expiry/refresh, denied issuance to another tenant, and quiet fallback when a proxy is missing or still being built. Check unsupported browsers and source rotation. |
+| G3.2 Local compositor v1 | Use browser video time/frame callbacks with HTML/Canvas overlay and the G2 edit map. Apply caption changes, clean trim, crop and ratio immediately. Load fonts and graphics lazily. Move composition off-thread or adopt WebCodecs only after comparing seek/drag latency, dropped frames, device memory and support. Keep the fallback path. | With a real fixture media file, show exact trimmed range, mapped caption visibility, clean geometry and no render or new media fetch on a caption-style change. Check mobile Safari and Chromium; add explicit capability fallback assertions. |
+| G3.3 Export path | Extend the existing remake job to accept pinned EDL revision plus a target/profile. Explicitly save before export. Deduplicate by workspace/revision/target/dependency digest. Render saved words, layout and fonts via the common server renderer. Use an attempt-scoped immutable R2 key and commit the winner, keep last good output if attempt fails, and make older exports available by revision. | Use golden FFmpeg fixtures for ratio, rotation, VFR, subtitle bounds, trim/crop/audio parity, retry and stale worker overlap. Repeated export of same input returns the same job or artifact. |
+| G3.4 Downloads and interchange | Ship MP4 and SRT first, then tested FCP7 XML/interchange package with relative references. Add captions-only download, alternative ratios, resolution profiles, bulk bundles and optional upscale as separate targets. Use normal scoped delivery for large exports. | ffprobe confirms output dimensions, duration and audio. SRT timings are monotonic within output bounds. XML parses and all relative assets resolve. Validate an actual Premiere/Resolve import when available before claiming that integration. |
+| G3.5 Editor parity expansion | Add waveform/chapters, transcript search, timeline snap/split/merge, speaker layouts, background fit/fill, custom reframing, audio fades/music, transitions, text/graphics and word-anchored layers in small releases. Apply one pinned feature at a time to both preview and export. | Each feature adds an edit fixture, one expected frame or audio check on both surfaces, undo/redo and fallback on device capability. Frame and caption errors are tracked separately. |
 
-### G4. Make scoring and transcription useful inside the editor
+- [ ] **Live gate.** In an approved staging account, enter a short clip and log first frame. Make ten local changes, save and reload, then export once. Verify edit-to-paint target, no intermediate render jobs, one persistently identified export, one corresponding usage result and playable output. Keep the legacy remake path behind the compatibility gate until parity passes.
+- [ ] **Deliverable.** One end-to-end creator editor path, an audited preview/export contract, and an export regression fixture set. G5 generalizes derivative reuse.
 
-**Outcome.** A creator sees why a clip was recommended and can trust word-level caption alignment. **Analogy.** The score is a rubric with explanations, while editable timing is a stable transcript input.
+[DSH editor and XML](OPUSCLIP_SYSTEM_AUDIT_DSH.md#34-clip-editor--export) · [Deep mezzanine](OPUSCLIP_DEEP_ARCHITECTURE.md#37-mezzanine--media-delivery) · [Stack media engine](OPUSCLIP_TECH_STACK.md#3-the-editor--media-engine--the-most-distinctive-part) · [Remake API](../../saas/api/remakes.py) · [Renderer](../../saas/workers/remake.py) · [Worker](../../saas/workers/remake_runner.py)
 
-- [ ] Finish the in-flight four-dimension implementation before expanding it. Apply migration 0021 in clean and upgrade CI paths. Preserve dimensions through worker delivery and API response. Include rubric version, intended range and provenance. Support old total-only records and explicit missing dimension states.
-- [ ] Evaluate six XOclip dimensions on labelled pilot fixtures. Start with hook, coherence, audience connection, and relevance. Add payoff and standalone context if reviewer agreement and usefulness improve. Keep the numbers versioned, show each critique and compare revisions using a stable known rubric. Require a complete rubric for new aggregate comparisons, or label partial scores. Describe relevance with observable evidence and label trend as unknown when no trend signal exists.
-- [ ] Benchmark existing ASR against faster-whisper and, optionally, Qwen3-ASR plus its aligner. Normalize timestamps and language into one internal contract. Evaluate word error rate, timestamp error, speaker overlap, long and noisy VOD, throughput, and cost per source minute. Use the existing ASR as fallback. Keep model version pinned per job and avoid silently reprocessing existing media.
-- [ ] Add prompt-to-clip, reprompting and timeframe selection, genre recipes, filler and silence removal, active speaker/reframe and multimodal clip search incrementally. Reuse cached transcript and run optional visual/audio analysis when it has a measured quality benefit.
-- [ ] **Offline gate.** Run the scoring suite and an artifact round-trip through PostgreSQL. Include malformed dimensions, zero score, partial scores, old clips, Unicode critique, retry idempotency, transcript offset and silent footage. Review a small blinded fixture set with expected moments.
-- [ ] **Live gate.** Process a consented, held-out long or noisy recording through the current candidate and one challenger within the run budget. Record quality plus cost and show at least one clip with its real persisted critique in the inspector. Set the acceptance thresholds before the comparison.
+### G4. Improve transcription, curation, ranking and explanations
 
-[Scoring prompt](../../studio/brain.py) · [Worker metadata delivery](../../saas/workers/delivery.py) · [Dimensions migration](../../saas/data/migrations/0021_clip_dimensions.sql) · [Current ASR](../../studio/transcribe.py) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)
+**Outcome.** Ranked clips have reproducible source timing and understandable rationale. Creators can ask for moments, filter suggestions, and compare candidates without rerunning the whole job.
 
-### G5. Reuse media derivatives and support portable Brand Kits
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G4.1 Persist existing breakdown | Finish the in-flight four-dimension work before changing the model. Include migration 0021 in clean and upgrade CI. Preserve dimensions through worker delivery and detail schema. Bump rubric/prompt version and store source model and timestamp. Render sparse breakdowns and legacy scores intentionally. | A fixture flows through selection, worker delivery, artifact publication, detail API and inspector. Missing and zero have different states. A schema through 0020 has an explicit supported deploy order. |
+| G4.2 Versioned rubric | Use a human-reviewed candidate rubric with hook, coherence, audience value, relevance, payoff and amount of independent context. Keep overall/curved scores, sponsorship and rank distinct. Persist criterion score, short rationale and evidentiary span when available. Rate clips under a frozen rubric and label outputs that lack complete scores or current trend evidence. | Validate ranges, relevance claims, no fabricated source text, score/completeness/sort behavior, rounding and legacy reads. Compare reviewer agreement and preferred clip rate on a holdout before promotion. |
+| G4.3 Transcript engine bake-off | Keep current Sherpa/ASR path for compatibility, benchmark faster-whisper and optionally Qwen3-ASR plus a suitable aligner using timestamp contract v1. Normalize Unicode, timestamps, language and coverage. Pin provider/model/version and source fingerprint. Use current ASR as fallback. Historical provider identifiers are evidence of an interface, not an available model. | Compare word error, timestamp error, dropout, peak memory, runtime and cost per source minute on multilingual, noisy, multi-speaker, silent and long VOD clips. Place model assets behind version and checksum. |
+| G4.4 Curation and search | Use transcript-first clip discovery with a bounded window, named recipe, result count and explicit special instructions. Cache the reusable transcript and optional scene/shot/speaker features by source revision. Add prompt curation, reranking and recut funded as separate operations. Start source/clip search with scoped PostgreSQL text search. Evaluate embeddings, visual search and OpusSearch-like retrieval against known relevant clips. | Labelled speech and low-dialogue fixtures verify useful boundaries, ranking, no duplicate spans, partial fallback, private text isolation and whether search finds the known clip. A failed rerank preserves old recommendations. |
+| G4.5 Content and score feedback | Implement clip impression/open/export/publish outcome events with rubric/model metadata and privacy controls. Use sampled aggregate feedback, human edits and review for evaluation. Keep scoring explanations outside billing/eligibility logic. | Deduplicate replayed events, enforce tenant and consent, verify source time and score version on each export outcome, and reconcile rough counts to actual actions. |
 
-**Outcome.** One reusable proxy and waveform serve repeat edits, and a versioned template produces consistent results across projects. **Analogy.** A mezzanine is an editing copy. A brand template is a versioned recipe resolved by both preview and export.
+- [ ] **Deliverable.** Persisted explainable rankings, editable source-aligned transcript, repeatable quality evaluation, and a cost/quality scorecard for model selection.
+- [ ] **Live gate.** In an approved cohort, run one held-out speech-heavy and one visually driven or noisy recording through the current candidate and one challenger. Capture timestamp accuracy, first clip time, cost and blinded preference. Verify the persisted rationale in the inspector and compare results to the nominated budget.
 
-- [ ] Extend the first clean proxy from G3 into a reusable derivative pipeline and add waveform peaks and thumbnails for an authorized source or edit window. Benchmark 720p against smaller proxies for first frame, seek response, bytes and cost. Generate them lazily for older projects.
-- [ ] Key derivatives by workspace, immutable source fingerprint, range, parameters and producer version. Ensure concurrent requests share a build. Track `pending/ready/failed`, expiry and deletion ownership. Store bytes in R2; store references and status in PostgreSQL. Separate ASR, analysis and render cache keys so a caption edit cannot invalidate the analysis.
-- [ ] Add Brand Kit heads and immutable versions. Define allowed fonts, colors, caption style, layout and optional logo first. Start with a small original preset catalog and add media assets, custom fonts, vocabulary, intro/outro and music through private object references and explicit permissions. Resolve a template ID plus version to a validated render spec and pin it in the EDL. Add adaptive reframe, stock/AI B-roll, motion graphics, voiceover, dubbing, enhancement and background removal as separate capabilities with preset, license and resource limits.
-- [ ] **Offline gate.** Test cache hits, key invalidation, object cleanup, repeated requests and cross-tenant access. Add screenshot and rendered-frame fixtures for pinned old template, missing font or logo, asset expiry and fallback.
-- [ ] **Live gate.** Edit the same clip twice with a saved template and export two revisions. Observe derivative reuse, object bytes and timings. Update the brand template and confirm the earlier revision still produces the original branded result.
+[DSH ranking](OPUSCLIP_SYSTEM_AUDIT_DSH.md#333-how-ranking-and-virality-actually-work-observed) · [Stack compute](OPUSCLIP_TECH_STACK.md#44-compute-pipeline--vendors) · [Scoring engine](../../studio/brain.py) · [ASR](../../studio/transcribe.py) · [Worker metadata](../../saas/workers/delivery.py) · [CI migrations](../../.github/workflows/ci.yml) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR)
 
-[Brand and assets audit](OPUSCLIP_SYSTEM_AUDIT.md#projects-brand-kit-asset-library-calendar-and-analytics) · [R2 storage tree](../../saas/storage/) · [Transcript metadata pattern](../../saas/data/transcripts.py) · [Competitor capability catalog](https://www.opus.pro/pricing)
+### G5. Reuse derivatives and ship portable branding
 
-### G6. Protect capacity, accounting, and Live before widening access
+**Outcome.** Preview assets and analysis are generated once per equivalent input. A creator can save a brand and apply it to new or existing clips, while older exports stay reproducible.
 
-**Outcome.** Dashboard requests stay responsive under authenticated mixed traffic and one workload cannot monopolize processing. **Analogy.** Separate checkout counters and kitchens. People can browse and reserve work while processing is at its limit.
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G5.1 Media group | Generalize G3's proxy into scoped video, audio-only, wave peaks and poster derivatives. Store a manifest with media, codec, duration, coverage, dimensions, timebase and producer version. Benchmark smaller proxies against 720p. Start with one format and avoid decoding full source audio just for waveform. | Two simultaneous requests share one build. Signed expiry never regenerates media. Old, missing and corrupt derivatives have appropriate fallbacks. |
+| G5.2 Analysis cache and retention | Key by workspace, source content/version fingerprint, range, parameters, artifact type and producer version. Keep analysis, proxy and render dependencies separate. Store asset refs with hashes. Use lifecycle sweeps for abandoned objects and expired projects, and respect pinned exports, shares and saved projects. | Test keep-versus-expire races, stale publish, delete with active worker, digest mismatch, re-derive and private sharing expiration. Track that a caption edit cannot invalidate cached ASR or scene analysis. |
+| G5.3 Brand Kit and portable catalog | Separate template identity from immutable versions. Provide a small original preset catalog and a JSON render preference schema across supported ratio, background, layout, caption animation, fonts, colors, highlights, emoji, logo and intro/outro. Applying a sample version writes the pinned reference and resolved defaults into subsequent saves. | Fork an original preset, publish two revisions, apply one to a project and selected clips, and confirm old artifacts still reproduce after update or removal. Test missing fonts and allowed overrides. |
+| G5.4 Asset library and motion packs | Handle team-owned image, video, audio, alpha media and font assets through scoped storage receipts. Add vocabulary and censor/proper-noun lists as separately versioned text assets. Load version/hash-addressed public motion packs only on active editor use. Verify model and pack checksums where content is loaded from object storage. | Invalid media, unowned assets, excessive quota, failed finalize, revoked member, retention, unsupported asset/font and version mismatch all have test cases. Public assets retain licence and revision metadata. |
 
-- [ ] Write reserve, settle, release and compensating ledger entries with a scoped uniqueness constraint on the logical operation and phase. Atomically enforce allowance and create the job or render in the same transaction. Use integer units. Run a shadow ledger alongside current usage before enabling paid balances. An identical retry returns the prior outcome. Reusing the key with a different payload yields a conflict.
-- [ ] Set bounded concurrency, queue-age targets and per-workspace fairness separately for acquisition/ASR, export and Live. Keep commit-before-dispatch and lease recovery. Put backpressure on submissions and preserve available library actions. Define the steady state and failure budget before changing container limits.
-- [ ] Complete Twitch manual Live via the existing Creator tab with persistent sessions, owner controls, reconnect, deadline, and a separate allowance. Feed generated clips into the normal library. Add automatic clipping after manual sessions survive interruption.
-- [ ] Define 100, 1,000 and 10,000 session profiles with separate rates for sign-in, browsing, playback, uploads, polling, writes, export and Live. At one navigation per 30 s, 10,000 sessions imply about 333 navigations/s and about 980 API requests/s at the historical 2.95 calls/navigation before other traffic. Model peak upload/render arrivals, bytes/s and mean service time independently. These numbers represent a sizing scenario.
-- [ ] **Offline gate.** Use disposable PostgreSQL and authenticated synthetic users. Run fixed arrival rates with warm-up and a complete drain. Exercise duplicate submit, stale lease, dispatcher loss, quota exhaustion, delayed retry, failed export and Live capacity exhaustion. Require zero duplicate settlement and zero cross-workspace results.
-- [ ] **Live gate.** Start with a budgeted pilot canary and controlled staging traffic. Record p95 UI and API, connection checkout, 5xx/429, queue age, time to first clip, utilization and cost per usable clip. Set the approved error/queue targets from the fixture service profile before scale-up. Expand only when the prior rung holds under sustained mixed traffic and upon recovery. Treat the 10,000-session claim as open until a matching profile passes.
+- [ ] **Deliverable.** A reusable media manifest and private asset library, original presets and pinned templates, with traceable cache hits and storage lifecycle.
+- [ ] **Live gate.** Open the same source twice and verify no duplicate proxy, peaks or analysis build. Export two revisions with a custom template. Publish a new template version, open a historic edit and verify its original appearance. Count bytes and compare first frame, source transfer and export time.
 
-[Capacity runbook](../CAPACITY.md) · [Business cost](../BUSINESS-COST.md) · [Live execution](../EXECUTION.md#c-hosted-live) · [Attempt leases](../../saas/data/attempts.py) · [Fixed arrival rate tests](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/)
+[DSH brand and assets](OPUSCLIP_SYSTEM_AUDIT_DSH.md#35-brand-kit--asset-library) · [Deep media groups](OPUSCLIP_DEEP_ARCHITECTURE.md#37-mezzanine--media-delivery) · [Stack asset packaging](OPUSCLIP_TECH_STACK.md#34-asset-packaging--motion-packages) · [Hosted storage](../../saas/storage/) · [Transcript artifact precedent](../../saas/data/transcripts.py)
 
-### G7. Finish the creator library, distribution and SaaS surfaces
+### G6. Isolate processing and prove capacity, accounting and Live
 
-**Outcome.** A creator can turn a clip into a shareable or scheduled post, and operators can support and account for that delivery. **Analogy.** Publishing is an auditable delivery job that references a fixed export.
+**Outcome.** Interactive work stays responsive during acquisition, exports and live recording. Usage explains each admitted operation, and sustained capacity is recorded before widening access.
 
-- [ ] Finish project search, filters, favourites, collections, bulk actions, sharing and privacy/expiry controls through the existing library APIs. Add HD downloads, SRT and one editable interchange format. Use a common EDL export contract for additional resolutions, bulk bundles and Premiere/DaVinci interchange.
-- [ ] Launch one social provider with OAuth, encrypted tokens, scopes, account limits and disconnect/revoke. Persist timezone-aware scheduled intent and delivery state. Add a delivery idempotency key and reconciliation for ambiguous provider responses. Grow supported providers as their test-account publishing and quotas are verified. Add caption/hashtag suggestions, approval controls and batch scheduling after single-post delivery works.
-- [ ] Show calendar state and provider-reported analytics separately from XOclip activity. Unknown provider metrics remain unknown. Add team roles/invites, onboarding, recovery, account deletion, subscription checkout and usage history after the admission and ledger gates. Scope exports, delivery and billing actions by role.
-- [ ] **Offline gate.** Test provider callbacks, expired tokens, DST schedule boundaries, repeated webhook events, duplicate publish attempts, cancellation races, ledger replay, and account deletion across objects and scheduled jobs. Review original desktop/mobile views and keyboard flows.
-- [ ] **Live gate.** Schedule one approved private or sandbox post to a test account, reschedule it, observe exactly one actual delivery and show its status or metrics. Run sandbox checkout and an idempotent webhook replay before paid billing is enabled.
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G6.1 Entitlements | Implement typed capability, enum restrictions, count quota and metered allowance consistent with the bootstrap read. Define effective time, plan version and source of truth. Include upload size, allowed providers/ratios, concurrent jobs, storage, brand seats and publishing where relevant. Check policy in API and again for operations that start later. | Fixture for over-quota, downgrade, plan rollover and an old client. UI and API return equivalent decisions. A cached capability cannot authorize a conflicting write. |
+| G6.2 Ledger and billing terms | Define integer units and quote version, expiration and planned versus actual quantity. Model reserve, settle, release, adjustments and optional expiring grants. Atomically lock allowance and create job plus reservation. Enforce scoped uniqueness by operation and phase. Replay identical input, reject changed input. Run in shadow alongside current usage before monetizing. | Concurrent requests against the last available amount, cancellation vs. settlement, same operation retried across API/worker, negative invariant checks, rollover timezone and ledger replay all reconcile exactly. |
+| G6.3 Workload isolation | Reserve explicit short request, acquire/ASR, export, Live and background delivery budgets with per-workspace fairness and bounded queues. Reuse leases, reservation, commit-before-spawn and recovery. Keep ingest and render independently throttleable, and classify overdue jobs by stage. Route a new pool via a feature cohort and measure before raising container floors or caps. | Saturate one lane while another can admit, complete and browse. Kill worker leases, replay pending dispatch, check late result and maximum retries. Confirm no duplicate publication or spend. |
+| G6.4 Hosted Live | Use the existing Creator tab and timeline. Start, reconnect, segment, choose manual range, clip and stop through durable sessions and separate daily limit. A lease and deadline bound media acquisition even with browser closed. Delay/re-align audio timestamps and test discontinuities. Add auto clips after recovery and fairness are proven. | Use synthetic authorized HLS fixtures for discontinuity, stall, repeated Stop, lease loss, reconnect and exact time mapping. A live clip appears in the normal library without changing VOD admission behavior. |
+| G6.5 Authenticated scale test | Model 100, 1,000 and 10,000 sessions separately from jobs. At one navigation per 30 s, 10,000 active sessions yield 333 navigations/s, or roughly 980 API requests/s at historical 2.95 requests/navigation before auth, writes and status. Measure prefetch and active polling independently. Worker planning uses accepted jobs/min × mean work duration in minutes, then applies measured headroom and queue SLO. | Fixed arrival rates, named traffic mix, warm-up, achieved load, dropped iterations, complete drain, per-path latency and service pressure. Run the same setup with prefetch profiles, queue backlog and shared service saturation. |
+| G6.6 Capacity release | Target warm API p95 at or below 300 ms and warm UI p95 below 200 ms on the published profile. Set maximum queue age, first-clip budget, 5xx budget and cost envelope per rung before running it. Stop on breached ceiling or rising undrained backlog. Scale the measured constraint. Keep dynamic pricing, broker adoption, multi-region compute and replicas as separate measured decisions. | Stage tests demonstrate pause, backpressure, fallback and backwards-compatible rollback. A slow or rejected request has an actionable API code. Reports explicitly count 429, 5xx, retries and abandoned work. |
 
-[Existing library API](../../saas/api/library.py) · [Roadmap](../ROADMAP.md) · [Calendar and analytics audit](OPUSCLIP_SYSTEM_AUDIT.md#projects-brand-kit-asset-library-calendar-and-analytics) · [Public feature catalog](https://www.opus.pro/pricing)
+- [ ] **Deliverable.** An attributable ledger, independent pace for interactive and media work, tested Live recovery, and a release scorecard per supported traffic profile.
+- [ ] **Live gate.** First test one small account and task mix on staging. Confirm real budget and run controlled rungs with distinct identities and at most the accepted spend. Record phase, cost, p95/p99, DB checkout, container occupancy, queue age and recovery. A 10,000-session claim is open until the matching profile drains and meets the reported budgets.
 
-### G8. Add external automation and advanced capabilities on stable contracts
+[DSH credits and packs](OPUSCLIP_SYSTEM_AUDIT_DSH.md#314-feature-packs-the-planentitlement-model-observed) · [Deep job clusters](OPUSCLIP_DEEP_ARCHITECTURE.md#34-job-state-machine) · [Capacity](../CAPACITY.md) · [Attempt leases](../../saas/data/attempts.py) · [Live execution](../EXECUTION.md#c-hosted-live) · [Fixed arrival rate tests](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/)
 
-**Outcome.** Customers can submit, edit, export and publish through scoped integrations while the studio stays stable. **Analogy.** The public API and MCP are alternative clients of the same workspace operations.
+### G7. Complete the creator library, distribution and commerce
 
-- [ ] Add scoped, revocable API keys shown once and stored as verifiers. Publish versioned, paginated project, clip, transcript, edit, export, collection and posting operations. Apply per-key quotas and the same workspace, admission and ledger rules as the UI.
-- [ ] Emit signed webhook events from a durable outbox. Define event ID, workspace, type, resource reference and timestamp. Use bounded retries, delivery audit, replay protection, and controlled outbound destinations. Add MCP as an adapter using the same APIs and scopes.
-- [ ] Evaluate natural-language search over existing indexed transcripts before adding embeddings or a new store. Add higher-cost multimodal search, an editing agent and enterprise queue or storage isolation as individually priced capabilities. Verify export and publishing behavior independently of agent output.
-- [ ] **Offline gate.** Test scoped access, key rotation/revocation, leakage prevention, rate limiting, cursor consistency, retries, webhook signatures and tenant isolation with synthetic workspaces.
-- [ ] **Live gate.** With a short-lived staging key, submit an authorized fixture through the API, read its transcript, save an edit, export and receive one verified webhook. Revoke the key and verify the same requests no longer succeed. Record quota and cost reconciliation.
+**Outcome.** Teams find finished media, review it, publish it reliably, and see attributable status, usage and outcomes.
 
-[OpusClip public API](https://www.opus.pro/api) · [MCP tool reference](https://www.opus.pro/mcp) · [XOclip hosted API conventions](../PRD.md)
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G7.1 Project library and sharing | Finish saved/temporary/expired states, search and filters, sorting, folders and collections, starred views, retention policy, bulk export and capability checks. Model anonymous share grants as deliberate expiring references with scope and revocation. Keep title/template changes versioned where they affect exports. | Page correctly across equal timestamps, deleted/expired IDs and account switch. Verify share creation, revoke/expire, link to correct immutable media, and bulk selection. |
+| G7.2 Connections and destination health | Separate ingestion grants from social OAuth. Start one platform using current connected-app UI. Keep provider token and refresh encrypted or in managed secrets. Store workspace and provider-account mapping, scope/status/expiry and safe reauthorization. | Test permission denial, CSRF/state binding, expired/revoked access, a wrong workspace, duplicate or concurrent connects, callback replay and secret redaction. |
+| G7.3 Scheduler and post delivery | Use one publish contract for now and scheduled. Pin a published export revision. Store provider destination, approved copy, local display time and canonical UTC instant. Persist durable work/outbox and separate provider delivery attempt. Reconcile ambiguous provider acknowledgements before retrying. Add reschedule, cancellation, posts by campaign, multi-destination and calendar queue views in order. | Test DST gaps/folds, reschedule concurrent with claim, repeated provider callback, provider rate limit, partial success across destinations and timed-out success. Exactly one delivered post per intended attempt, where provider supports that guarantee. |
+| G7.4 Social copy and outcomes | Generate optional platform-specific copy from authorized fields and display edit/approval state. Keep operational delivery status distinct from provider metrics. Track provider collection time, unknown and stale data, and a small set of explicit metric meanings. Add campaign and account/date filters. | Empty, zero, pending, expired and unsupported metrics render distinguishably. Backfill, DST boundaries, late data and entitlement downgrade maintain correct totals. |
+| G7.5 Team workflows and account lifecycle | Keep the personal workspace and add invitations, roles, entitlement seats, roles for sharing/export/publishing/billing, review and approval, localizable account UI and notifications. Implement deletion, recovery and privacy lifecycle over content, posting and object grants. | Test single-use invitations, last owner, concurrent seat claims, expired invite, revoked member with pending operation, delivery after approval changes, account deletion and recovery with sessions. |
+| G7.6 Commerce | Integrate a hosted checkout provider such as Stripe after G6. Use verified callbacks, reconciliation and immutable ledger credits. Add subscription, checkout/upgrade, consumption history, permitted credit adjustments and operator audit. Keep payment data outside XOclip. | Exercise repeated/out-of-order callbacks, payment failure, renewal, cancellation, stale quotes, refund policy and reconciliation with no duplicated grant. |
+| G7.7 Customer and mobile surfaces | Finish onboarding, language resources, responsive controls, notification preferences, status/degraded state and support surfaces. Defer optional support SDK and marketing analytics until useful content and consent. Use a simple status/feedback path until measured demand justifies providers. | Visual and accessible journeys on phone/desktop for cold/empty/failed/over-quota, reduced motion, keyboard navigation and requested deletion. Track request budget and consent events. |
 
-## 4. Release order and review focus
+- [ ] **Deliverable.** A complete one-provider publish journey, attribution for export and delivery, and commercial/team paths behind verified entitlements. Add each subsequent social adapter as its own release.
+- [ ] **Live gate.** Use a controlled test account to connect, schedule, reschedule and verify one approved private/sandbox post. Record provider status and polling/callback behavior. Run sandbox checkout and callback replay. Review a second workspace and a read-only member.
 
-1. **Start G0 and G1.** Keep recorded pilot and Twitch VOD moving. Fix the regression risks from the current scoring change before a combined deployment.
-2. **Build the G2/G3 vertical slice as the first editor release.** One real clip, a caption edit, immediate preview, saved revision surviving reload, and one explicit FFmpeg export.
-3. **Complete G4/G5 around that editor contract.** Score explanations, higher-quality models, more edit tools, cached media and branding can ship independently after the core contract works.
-4. **Use G6 as the access expansion gate.** Pilot Live can proceed as a bounded feature under the current roadmap. Broader access and paid capacity follow measured admissions, cost and recovery.
-5. **Add G7 then G8.** Each new feature reuses the established contracts. Every added route or optional read has measured impact on request count and latency.
+[DSH library](OPUSCLIP_SYSTEM_AUDIT_DSH.md#33-my-projects--project-detail-clip-list) · [DSH post and analytics](OPUSCLIP_SYSTEM_AUDIT_DSH.md#36-post-section-calendar-analytics--social-media-integrations) · [Existing library and collection API](../../saas/api/library.py) · [Connected apps](../../saas/web/features/settings/local-connected-apps.tsx) · [Queue shell](../../saas/web/features/queue/post-queue.tsx) · [Roadmap](../ROADMAP.md)
 
-| Review failure to reproduce | Owning package |
+### G8. Add external automation on the same core services
+
+**Outcome.** Developers submit, read, edit, export and publish with scoped automation. The browser and public API share the same admission, ACL, revisions and ledger.
+
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G8.1 Versioned developer API | Publish documented resource, job, transcript, export and collection contracts. Reuse the same domain layer. Use opaque cursor page order, a stable error format, operation IDs, Retry-After for retryable overload, and separate monthly, rate and concurrency limits. Gate on conformance tests and version compatibility. | Test browser/API policy parity, inclusion of pagination ties, correct 429 vs. contract refusal, expiry and changed payload using the same idempotency key. |
+| G8.2 Developer credentials | Use workspace-scoped least-privilege keys with identifiable prefix, one-time secret display, stored verifier, expiration, rotate/revoke and metadata listing. Keep API keys separate from webhook secrets. Audit key use without retaining the key. | Use allowed, insufficient, expired, revoked and rotated keys. Metadata reads and logs contain no secret. A key for a deleted workspace cannot retrieve former artifacts. |
+| G8.3 Webhooks and connectors | Write stable lifecycle events into an outbox in the same commit as the transition. Deliver signed timestamps and event IDs with bounded retry/backoff, attempts and manual replay. Constrain callback destinations to approved network targets. Add public status polling too. Use the same contracts for optional no-code integrations and MCP. | Fail, retry and recover delivery. Verify signer rotation, rejection of tampered payload/replay, destination validation, delivery fan-out, and stable event ID across attempts. |
+| G8.4 Agent interface | Map browse, transcript, edit patch, clips, export and schedule to a thin MCP adapter. Ask the user to confirm billable generation or publication where required. Return operation IDs and audit intent, permission and provider outcome. | Test tool scope, accidental replay after timeout, confirmation and refusal, partial delivery, rate-limit behavior, and no new admin capability. |
+
+- [ ] **Deliverable.** Public endpoints, a self-service key lifecycle, delivery logs and a scoped agent integration.
+- [ ] **Live gate.** With a short-lived staging key, submit one authorized fixture, read transcript, edit, export and receive a verified webhook exactly once logically. Verify attempted replay, revocation and ledger. Add provider integration tests before exposing scheduling tools.
+
+[DSH developer surface](OPUSCLIP_SYSTEM_AUDIT_DSH.md#37-api-access--developer-surface) · [DSH API inventory](OPUSCLIP_SYSTEM_AUDIT_DSH.md#61-full-api-endpoint-inventory-httpsapiopusproapi) · [OpusClip API](https://www.opus.pro/api) · [OpusClip MCP](https://www.opus.pro/mcp)
+
+### G9. Expand advanced creation tools without destabilizing the core
+
+**Outcome.** The high-cost and specialized competitor capabilities have explicit XOclip release slices. Each tool returns an editable result with visible eligibility, cost and fallback.
+
+| Slice | Implementation contract | Offline acceptance |
+| --- | --- | --- |
+| G9.1 Editing assistants | Add optional filler and silence removal, bad-take suggestions, automatic clipping, visual hooks, on-demand caption regeneration and speaker reframing. A suggested edit becomes a previewable G2 operation or set of operations. Apply keeps the creator's current revision intact in history. | Golden take and silence fixtures verify that an accepted suggestion maps to the intended words and frames, can be undone and does not change unrelated tracks. |
+| G9.2 Generative assets | Add stock and licensed B-roll first, then image or video generation, motion graphics, automatic music/SFX, text animations and selected thumbnail generation. Route each through scoped request, quote, approved provider and content provenance. Cache compatible outputs and pin the selected asset in the EDL. | Mock provider success, rejection, malformed/oversize output, cancel after reserve and fallback. Each output is private and is added only to the intended revision. |
+| G9.3 Speech and presentation tools | Add enhancement, translation/caption tracks, dubbing, voiceover and optional eye-contact/matting/avatar effects as gated tools. Use opted-in, authorized voices and assets. Feature-detect on-device inference, measure fallbacks and keep audio sync. | Compare timing and quality on two languages and overlapping speech. Test allowed and revoked voice/asset grants, unsupported hardware, and a reversible edit with no collateral track changes. |
+| G9.4 Focused routes and assisted creation | Add smaller entry flows for clipping, captions, reframe, transcript, thumbnails and batch imports using the same jobs and editor. Build an assistant workspace on G8 only when it can reliably reuse that core. Place higher-cost enterprise policies, dedicated storage/queue, SSO and data retention here. | From each entry point verify actual output, account quota, equivalent status and reuse of the same workspace and library. Validate downgrade and rollback with existing assets. |
+
+- [ ] **Deliverable.** A modular tool catalog with the same edit, accounting and media primitives. Track individual tools and releases independently.
+- [ ] **Live gate.** Pick one feature at a time. In an approved test workspace compare quality, processing time and cost against the existing workflow on fixed owned fixtures. Verify the edited result through preview and export, then limit rollout to the tested capability/plan/device set.
+
+[DSH editor tools](OPUSCLIP_SYSTEM_AUDIT_DSH.md#345b-ai-tool-endpoints-callable-from-the-editor-templated-bundle) · [DSH secondary surfaces](OPUSCLIP_SYSTEM_AUDIT_DSH.md#38-sub-tools--secondary-surfaces-for-completeness) · [OpusClip capability catalog](https://www.opus.pro/pricing)
+
+## 4. Implementation boundaries and release order
+
+### Route and contract ownership
+
+Use W below for /v1/workspaces/{workspace_id} and C for W/jobs/{job_id}/clips/{clip_id}. Paths marked proposed describe interface intent. When starting a task, check the exact existing route and response types against OpenAPI and reuse an existing route with equivalent semantics. Keep legacy UI/domain adapters within their existing surface during the transition.
+
+| Surface | Retain now | Extend or add by goal | Suggested ownership |
+| --- | --- | --- | --- |
+| Shell, access and profile | GET /v1/me/bootstrap, existing profile, usage and auth paths | G0 adds typed bootstrap hints and measurements, G6 owns effective capabilities, G7 owns account/role/commerce | [Existing bootstrap](../../saas/api/bootstrap.py) · [Data snapshot](../../saas/data/dashboard.py) · [Query provider](../../saas/web/features/staging/hosted-query.tsx) · [Auth](../../saas/api/auth.py) |
+| Intake and review | W/uploads, W/jobs, job detail, transcript, links and workspace library | G1 adds normalized source/recipe contract while preserving Twitch preview, G2 adds filtered projection, G5 adds an authorized media manifest | [Uploads](../../saas/api/uploads.py) · [Public VOD](../../saas/api/public_vod.py) · [Jobs](../../saas/api/jobs.py) · [Hosted transfer](../../saas/web/features/staging/staging-client.ts) |
+| Editing and rendering | Existing clip details PATCH and C/remakes | G2 introduces GET/PUT C/edit as draft/revision boundary. G3 extends C/remakes with edit revision and output target, preserving old input during rollout. | Add a focused edit data/API module when implementing. Reuse [remake admission](../../saas/api/remakes.py), [remake store](../../saas/data/remakes.py), and the [remake worker](../../saas/workers/remake_runner.py). |
+| Branding | Existing clip options and presets | G5 adds versioned workspace Brand Kit and asset contracts, and attaches pinned revisions to clip edits. | Keep catalog fetch out of shell. Begin with [clip options](../../saas/api/remakes.py) and [existing controls](../../saas/web/features/projects/local-clip-options.tsx). |
+| Publishing | Existing Connected Apps and queue UI concepts | G7 defines workspace connection, delivery list and publish/schedule actions. G8 wraps the same services. | Reuse [connected-app UI](../../saas/web/features/settings/local-connected-apps.tsx) and [queue UI](../../saas/web/features/queue/post-queue.tsx). Keep OAuth and provider adapters in backend feature modules. |
+| Ops | Existing attempt, queue and model/operator APIs | G0 adds trace/version, G4 adds quality/score provenance, G6 adds ledger checks, per-lane capacity, queue age and admission controls | [Ops](../../saas/api/ops.py) · [Attempt data](../../saas/data/attempts.py) · [Hosted ops UI](../../saas/web/features/staging/hosted-ops.tsx) |
+
+### Dependency order
+
+| Release | Required slices | Checkpoint outcome |
+| --- | --- | --- |
+| R1. Trusted baseline and recorded pilot | G0, G1.1–G1.4. Repair the scoring migration and delivery regression from G4.1 before combining releases. | Known deployed version and a real MP4/Twitch playback with reliable progress, replay and bounded spend. Start with the existing [recorded pilot](../ROADMAP.md#pilot-delivery). |
+| R2. First editor | G2.1–G2.4, G3.1–G3.3; shape test fixtures before changing persistence. | One authorized real clip supports live caption preview, saves without rendering and exports one pinned revision. Actual preview/export parity is visible. |
+| R3. Editing depth and reuse | G3.4–G3.5, G4.2–G4.5, G5.1–G5.4. G2.5 optimization follows measured history size. | Reliable interchange, explainable scores, original brand options, sustained derivative reuse and optional advanced editing one track at a time. |
+| R4. Growth and Live | G6.1–G6.6. A restricted Live pilot can progress alongside R2 with independent allowances and worker limits. | Capacity report plus ordered release at each acceptable rung, accounting reconciliation and deploy/rollback proved. |
+| R5. Distribution and commerce | G7.1–G7.7. Social delivery needs G3 export; billing needs G6.2. | One verified social adapter and one verified checkout/reconciliation journey before widening. |
+| R6. Developer and advanced features | G8, G9 and the remaining G1 source adapters/auto-import. | Developer and agent workflows reuse established contracts. Introduce expensive models, effects and enterprise features individually. |
+
+**Infrastructure promotion criteria.** Evaluate alternative stacks with the same versioned load script, dataset, first-frame fixture, age of queue and expected request mix. Hold provider changes until the proposed split shows an actual gain against the current baseline. Typical reasons to revisit are interactive capacity missing its p95 with CPU/connection evidence, lane starvation, repeated transfer costs that footprint optimizations cannot resolve, or a new compliance region. A comparison reports wall-clock times, success/error mix, total service cost, deployment effort, rollback and old data compatibility. Test a read-only shadow snapshot before switching writers or replacing a datastore. Keep one authority for authorization and money throughout.
+
+### Execution checklist by slice
+
+The descriptions and per-goal gates above are the acceptance contract. Mark a slice complete when its relevant offline tests pass and its specific live journey is recorded. Keep a slice open when its live proof is queued, blocked by the budget or missing. Move each started step into Execution with an owner and exact reproduction commands.
+
+#### G0 slices
+
+- [ ] **G0.1** Release identity
+- [ ] **G0.2** Trace spans
+- [ ] **G0.3** Bootstrap projection
+- [ ] **G0.4** Put transport claims on firm evidence
+
+#### G1 slices
+
+- [ ] **G1.1** Preflight composer
+- [ ] **G1.2** Resumable transfer
+- [ ] **G1.3** Authorized sources and recipes
+- [ ] **G1.4** Admission and phases
+- [ ] **G1.5** Progress and automated imports
+
+#### G2 slices
+
+- [ ] **G2.1** Project and clip projections
+- [ ] **G2.2** Transcript substrate
+- [ ] **G2.3** EDL and save
+- [ ] **G2.4** Editing interactions
+- [ ] **G2.5** History scaling
+
+#### G3 slices
+
+- [ ] **G3.1** Clean proxy and media grants
+- [ ] **G3.2** Local compositor v1
+- [ ] **G3.3** Export path
+- [ ] **G3.4** Downloads and interchange
+- [ ] **G3.5** Editor parity expansion
+
+#### G4 slices
+
+- [ ] **G4.1** Persist existing breakdown
+- [ ] **G4.2** Versioned rubric
+- [ ] **G4.3** Transcript engine bake-off
+- [ ] **G4.4** Curation and search
+- [ ] **G4.5** Content and score feedback
+
+#### G5 slices
+
+- [ ] **G5.1** Media group
+- [ ] **G5.2** Analysis cache and retention
+- [ ] **G5.3** Brand Kit and portable catalog
+- [ ] **G5.4** Asset library and motion packs
+
+#### G6 slices
+
+- [ ] **G6.1** Entitlements
+- [ ] **G6.2** Ledger and billing terms
+- [ ] **G6.3** Workload isolation
+- [ ] **G6.4** Hosted Live
+- [ ] **G6.5** Authenticated scale test
+- [ ] **G6.6** Capacity release
+
+#### G7 slices
+
+- [ ] **G7.1** Project library and sharing
+- [ ] **G7.2** Connections and destination health
+- [ ] **G7.3** Scheduler and post delivery
+- [ ] **G7.4** Social copy and outcomes
+- [ ] **G7.5** Team workflows and account lifecycle
+- [ ] **G7.6** Commerce
+- [ ] **G7.7** Customer and mobile surfaces
+
+#### G8 slices
+
+- [ ] **G8.1** Versioned developer API
+- [ ] **G8.2** Developer credentials
+- [ ] **G8.3** Webhooks and connectors
+- [ ] **G8.4** Agent interface
+
+#### G9 slices
+
+- [ ] **G9.1** Editing assistants
+- [ ] **G9.2** Generative assets
+- [ ] **G9.3** Speech and presentation tools
+- [ ] **G9.4** Focused routes and assisted creation
+
+### Verification commands and evidence format
+
+For each slice, confirm the matching script's environment in current CI before executing it. Use the existing test directories and fixture identities and keep verification out of the production database.
+
+| Area | Starting verification |
 | --- | --- |
-| Account changes while a previous draft save or fetch is still returning | G0, G2 |
-| Provider or R2 responds after the browser gives up, then the creator retries | G1, G3, G6, G7 |
-| A caption is hidden or corrected where a source cut crosses its timestamp | G2, G3 |
-| The source, transcript, font, or template has been purged or replaced | G2, G3, G5 |
-| A crowded queue and stale worker lease occur during ordinary navigation | G1, G6 |
-| A legacy project is opened after an additive database deploy or UI rollback | G2, G4, G5 |
+| Dashboard and editor | From saas/web, run npm run typecheck and npm run build:fixtures, then the existing hosted fixture Playwright workflow for bootstrap, held responses, cloud library and the relevant project/editor cases. Verify the real production export separately when the live bundle changes. |
+| Jobs, pools, tenancy and media | Use the CI migration path for clean and upgrade databases. Run tests/test_hosted_performance.py, test_hosted_identity.py, test_hosted_uploads.py, test_hosted_jobs.py, test_hosted_artifacts.py, test_hosted_worker.py and test_hosted_remake.py as appropriate with disposable PostgreSQL and fake storage. Some standalone tests truncate data. Keep them on fixtures. |
+| Shared engine and timing | Run python tests/run.py for Studio changes using the repository's configured fixture environment. Add focused word-timestamp, renderer and ranking fixtures. Use ffprobe or the renderer's existing frame fixtures for artifact checks. |
+| Scale and costs | Start with scripts/check_hosted_capacity.py and authenticated scripts/load-generator.mjs against an approved target. Keep the concurrency mix and abort thresholds fixed for any comparison. Read the Business Cost runbook before spending and verify the actual cap. |
+| Real-device and failure playback | Use the built preview on desktop and phone with a small consented clip and a non-admin account. Record viewport, browser, network and hardware. Play after a hard refresh, seek, edit, save, reopen and export. Capture measurable outcomes before any broader release. |
 
-A release is ready when its automated checks pass, the built application passes the named staging journey, the rollout can fall back to the existing path, and the evidence is recorded. Reuse [repository verification guidance](../../AGENTS.md). Typical checks start with `python3 tests/test_hosted_performance.py`, the affected hosted tests with a **disposable** database, and `npm run build:fixtures` followed by the affected Playwright tests from `saas/web`. Check the current CI fixture environment before running.
+Record goal/slice, revision, fixture, environment and identity role, expected result, observed result, request and media timings, sanitized trace location, measured metered cost, rollback and next action. Review data schema, UI action semantics, async failures, version compatibility and cost in the same handoff.
+
+### Research coverage and follow-ups
+
+| Audit area | Covered at | Remaining research or validation |
+| --- | --- | --- |
+| Every major route and gateway family, auth, entitlements and credit envelopes | G0, G6–G8 | Exact competitor database schema is private. Compare our decision and serving metrics from authenticated traces rather than assuming a Mongo/Redis migration reproduces performance. |
+| Upload handshake, recipes, job states, grants, media and streaming | G1, G3, G5, G6 | Connect each new authorized source separately, compare projected and actual source cost, and validate byte-range, proxy expiry and retry on target devices. |
+| Clip detail, score, editor, brand, history and export | G2–G5, G9 | Preserve wire/bundle distinction for unexercised tools. Verify Preview/Save/Export independently. Measure XML compatibility in real target applications. |
+| Scheduling, analytics, teams, developer access, automation and secondary features | G7–G9 | Some flows were plan-gated or inferred in the audit. Require approved XOclip test credentials and provider sandbox results for actual feature release. |
+| Tooling and proof quality | G0 and cross-cutting review | Keep optional static tooling isolated. Compare confirmed findings, count unsupported coverage, and serve no role in the product runtime. |
+
+**First implementation handoff.** Reconcile G0.1 with the running export and API before changing routing. In parallel where owners are available, finish the G1 eligibility path and G4.1 persistence fix without combining deployments. Start G2/G3 with a single clip or fixture carrying the existing transcript. The first editor release must demonstrate a persisted caption edit and a local visual update, with zero intermediate render admissions and one explicit export in the acceptance journey.
