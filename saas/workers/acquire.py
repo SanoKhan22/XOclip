@@ -13,8 +13,6 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from psycopg.types.json import Jsonb
-
 from .twitch_source import prepare_twitch_source
 
 log = logging.getLogger("saas.acquire")
