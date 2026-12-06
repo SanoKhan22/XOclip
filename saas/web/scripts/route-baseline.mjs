@@ -37,6 +37,8 @@ const PROFILE = arg("profile", undefined);
 const SESSION = arg("session", process.env.XOCLIP_BASELINE_SESSION);
 const RUNS = Number(arg("runs", "3"));
 const HEADED = args.includes("--headed");
+// Only for `--url` runs against a local issuer with a throwaway certificate.
+const INSECURE_LOCAL = args.includes("--insecure-local");
 
 /** Read the page's own resource timeline, so the numbers come from the browser rather than a wrapper timer. */
 const collect = () => ({
@@ -144,9 +146,10 @@ async function measureLoop(page, steps, label) {
 
 // A persistent profile has to arrive as `userDataDir`, not as a `--user-data-dir` arg: Playwright rejects the arg
 // form outright, which made every profiled run fail before the browser ever opened.
+const launchOptions = { headless: !HEADED, ignoreHTTPSErrors: INSECURE_LOCAL, viewport: { width: 1440, height: 900 } };
 const context = PROFILE
-  ? await chromium.launchPersistentContext(PROFILE, { headless: !HEADED, viewport: { width: 1440, height: 900 } })
-  : await (await chromium.launch({ headless: !HEADED })).newContext({ viewport: { width: 1440, height: 900 } });
+  ? await chromium.launchPersistentContext(PROFILE, launchOptions)
+  : await (await chromium.launch({ headless: !HEADED })).newContext(launchOptions);
 // `browser` is only used to close everything and to open the touch viewport; a persistent context owns its own.
 const browser = PROFILE ? { close: () => context.close(), newContext: async (options) => {
   const page = await context.newPage();

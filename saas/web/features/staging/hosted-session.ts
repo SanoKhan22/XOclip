@@ -3,6 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { createContext, createElement, useContext, useEffect, useState, type ReactNode } from "react";
+
+import { sessionToken, sessionUser } from "./session-shape.mjs";
 import { browserAuthConfig } from "./browser-auth-config";
 import { request, type ProcessingUsage } from "./staging-client";
 
@@ -72,7 +74,7 @@ function useSupabaseSession(enabled: boolean) {
     if (failure) setError(failure.message);
   }
 
-  return { session, token: session?.access_token ?? "", user: session?.user.id, ready: Boolean(client) && initialized, error, signIn, signOut };
+  return { session, token: sessionToken(session), user: sessionUser(session), ready: Boolean(client) && initialized, error, signIn, signOut };
 }
 
 const SessionContext = createContext<ReturnType<typeof useSupabaseSession> | null>(null);
@@ -86,7 +88,7 @@ export function useHostedSession(enabled: boolean, returnPath: string) {
   const account = useContext(SessionContext);
   const session = enabled ? account?.session : null;
   return {
-    session, token: session?.access_token ?? "", user: session?.user.id,
+    session, token: sessionToken(session), user: sessionUser(session),
     ready: enabled && Boolean(account?.ready), error: enabled ? account?.error ?? "" : "",
     signIn: () => account?.signIn(returnPath),
     signOut: () => account?.signOut(),
