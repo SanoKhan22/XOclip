@@ -4,7 +4,6 @@ import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@
 import { useState } from "react";
 import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
 import { request, StagingError, type Clip, type ClipDetails, type Job, type RecentJob } from "./staging-client";
-import { useJobEvents } from "./job-events";
 import type { LocalJob } from "@/features/projects/local-project";
 
 type Workspace = { id: string; job_quota_exempt?: boolean };
@@ -110,27 +109,9 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     return true;
   });
   const active = loadRecent ? rows?.filter(isActive).map(row => row.id) : undefined;
-  // One held stream per active job (see job-events.ts). If streaming is unavailable the polled query below
-  // still runs, so a browser that cannot stream degrades to the behaviour this screen shipped with.
-  const streaming = useJobEvents({
-    endpoint,
-    token,
-    jobIds: active,
-    onStatus: job => {
-      const merge = (current: InfiniteData<Page> | undefined) => current && ({
-        ...current,
-        pages: current.pages.map(page => ({
-          ...page,
-          jobs: page.jobs.map(row => (row.id === job.id ? { ...row, ...job, filename: row.filename } : row)),
-        })),
-      });
-      client.setQueryData(bootstrapKey, merge);
-      if (separateList) client.setQueryData(listKey, merge);
-    },
-  });
   const progress = useQuery({
     queryKey: ["hosted-progress", endpoint, active],
-    enabled: Boolean(endpoint && active?.length) && !streaming,
+    enabled: Boolean(endpoint && active?.length),
     queryFn: async ({ signal }) => {
       const updates = await Promise.allSettled(active!.map(id => request<Job>(`${endpoint}/jobs/${encodeURIComponent(id)}`, token, { signal })));
       const jobs = updates.flatMap(result => result.status === "fulfilled" ? [result.value] : []);

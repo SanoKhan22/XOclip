@@ -1,6 +1,5 @@
 """Admit an authenticated workspace's ready uploads into the durable job queue."""
 
-import asyncio
 import json
 import logging
 from pathlib import Path
@@ -11,7 +10,6 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, Field, field_validator
 
 from saas.data import artifacts, creators, jobs, ops, remakes, transcripts, workspaces
@@ -256,74 +254,6 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     if job["cancel_requested_at"] is None and job["status"] != "cancelled":
         job = {**job, **jobs.request_cancel(conn, job_id, queued=job["status"] == "queued")}
     return _view(job)
-
-
-# How often a held stream looks for a new status, and how long it may stay open before asking the client to
-# reconnect. The cap keeps a forgotten tab from holding a socket forever.
-EVENT_POLL_SECONDS = 1.0
-EVENT_MAX_SECONDS = 300
-TERMINAL_STATUSES = ("done", "failed", "cancelled")
-
-
-def _status_event(row):
-    """The same view the polled endpoint returns, so a client reads one shape whichever way it watches.
-
-    Serialised through the response model rather than raw, so UUIDs and timestamps come out exactly as the polled
-    endpoint formats them instead of raising in json.dumps.
-    """
-    return Job.model_validate(_view(row)).model_dump(mode="json")
-
-
-@router.get("/{job_id}/events")
-async def job_events(workspace_id: UUID, job_id: UUID, request: Request, user_id: UserId):
-    """Stream one job's progress as it changes, then close when the job reaches a final state.
-
-    A waiting creator polls the status route every few seconds; each poll costs a TLS handshake and a round trip
-    through the proxy. This holds one connection instead. It deliberately takes no request-scoped database
-    connection: that dependency lives for the whole request, and a held stream would keep it pinned. Each look
-    instead opens and closes its own short connection, so open streams never become open connections.
-    """
-    settings = request.app.state.settings
-
-    def read_once():
-        with measure("db_connect"):
-            conn = workspaces.open_database(settings.database_url)
-        try:
-            row = jobs.for_member(conn, workspace_id, job_id, user_id)
-            return None if row is None else _status_event(row)
-        finally:
-            conn.close()
-
-    first = await asyncio.to_thread(read_once)
-    if first is None:
-        raise HTTPException(404, "Job not found.")
-
-    async def stream():
-        sent = None
-        started = asyncio.get_running_loop().time()
-        while True:
-            if await request.is_disconnected():
-                return
-            # The first read already happened during authorisation; do not re-read for it.
-            current = first if sent is None else await asyncio.to_thread(read_once)
-            if current is not None and current != sent:
-                sent = current
-                yield f"event: status\ndata: {json.dumps(current)}\n\n"
-                if current["status"] in TERMINAL_STATUSES:
-                    yield "event: end\ndata: {}\n\n"
-                    return
-            if asyncio.get_running_loop().time() - started > EVENT_MAX_SECONDS:
-                # Tell the client to reconnect rather than dropping the socket silently.
-                yield "event: end\ndata: {}\n\n"
-                return
-            await asyncio.sleep(EVENT_POLL_SECONDS)
-
-    return StreamingResponse(stream(), media_type="text/event-stream", headers={
-        "cache-control": "no-store",
-        # nginx and similar proxies buffer by default, which would hold every event until the stream ends.
-        "x-accel-buffering": "no",
-        "connection": "keep-alive",
-    })
 
 
 def _clip_cards(rows, store, *, previews=False):

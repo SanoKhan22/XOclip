@@ -12,7 +12,10 @@ from . import ai, config, games, usage, roman
 from .clip_schema import RECORDED_SCHEMA, SCHEMA
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
-RECORDED_PROMPT_VERSION = "recorded-v3"
+# Bumped to v4 when the rubric gained the four dimensions (hook, coherence, connection, trend). The version is
+# stored with each selection, so scores from before and after the change stay distinguishable instead of
+# being silently compared.
+RECORDED_PROMPT_VERSION = "recorded-v4"
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)
