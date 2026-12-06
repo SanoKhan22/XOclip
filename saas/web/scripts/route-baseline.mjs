@@ -20,6 +20,8 @@
  * Routes it cannot measure are written as `skipped` with a reason rather than silently omitted.
  */
 import { chromium } from "playwright";
+
+import { p95 } from "./percentile.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { buildFromHeaders, compareBuilds } from "./build-identity.mjs";
 import { dirname } from "node:path";
@@ -38,6 +40,17 @@ const HEADED = args.includes("--headed");
 
 /** Read the page's own resource timeline, so the numbers come from the browser rather than a wrapper timer. */
 const collect = () => ({
+  // Time to the first painted frame. A1 names this separately from navigation because a document can arrive
+  // long before anything is on screen.
+  firstFrame: (() => {
+    const paints = performance.getEntriesByType("paint");
+    const first = paints.find((p) => p.name === "first-paint");
+    const content = paints.find((p) => p.name === "first-contentful-paint");
+    return {
+      firstPaint: first ? Math.round(first.startTime) : null,
+      firstContentfulPaint: content ? Math.round(content.startTime) : null,
+    };
+  })(),
   nav: (() => {
     const n = performance.getEntriesByType("navigation")[0];
     return n ? { domContentLoaded: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd) } : null;
@@ -54,6 +67,22 @@ const collect = () => ({
       serverTiming: (r.serverTiming ?? []).map((t) => ({ name: t.name, ms: Math.round(t.duration) })),
     })),
 });
+
+/** API timing across every route, which is the "p95 API" figure A1 asks for. */
+function apiSummary(routes) {
+  const entries = routes.flatMap((r) => r.timeline?.api ?? []);
+  const durations = entries.map((e) => e.duration).filter((n) => typeof n === "number");
+  const ttfb = entries.map((e) => e.ttfb).filter((n) => typeof n === "number");
+  return {
+    requests: entries.length,
+    p95DurationMs: p95(durations),
+    p95TtfbMs: p95(ttfb),
+    // A percentile over a handful of calls says very little, so the count travels with it.
+    sample: durations.length,
+    // A null percentile because nothing was requested is not the same as one that could not be measured.
+    note: durations.length ? undefined : "no API responses were observed; an anonymous run makes none",
+  };
+}
 
 /** Wait for a condition and report how long it took, or null when it never arrived. */
 async function until(page, text, timeout = 15000) {
@@ -252,6 +281,10 @@ mkdirSync(dirname(OUT), { recursive: true });
 // deployed, while the page says what actually answered. A stale image or a bad copy makes those disagree, and
 // the disagreement is the thing worth catching.
 const frontendBuild = servedBuild;
+artifact.api = apiSummary(artifact.routes);
+artifact.firstFrame = artifact.routes.map((r) => ({
+  label: r.label, ...(r.timeline?.firstFrame ?? { firstPaint: null, firstContentfulPaint: null }),
+}));
 artifact.build = {
   ...compareBuilds({ frontend: frontendBuild, api: apiIdentity?.api ?? "unknown" }),
   region: apiIdentity?.region,
