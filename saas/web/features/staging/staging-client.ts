@@ -1,3 +1,5 @@
+import { retryDelay, shouldRetry } from "@/features/projects/upload-retry.mjs";
+
 export type Upload = { id: string; part_size: number; status: string; uploaded_parts: number[]; source_seconds?: number | null };
 export type ProcessingUsage = {
   used_seconds: number;
@@ -52,11 +54,32 @@ export async function sendParts(
     const start = (number - 1) * upload.part_size;
     const end = Math.min(file.size, start + upload.part_size);
     if (!upload.uploaded_parts.includes(number)) {
-      const part = await request<{ url: string; length: number }>(`${path}/parts/${number}`, token, { method: "POST" });
-      if (part.length !== end - start) throw new Error("The server returned an unexpected upload part size.");
-      const result = await fetch(part.url, { method: "PUT", body: file.slice(start, end), credentials: "omit" })
-        .catch(() => { throw new Error(`Couldn’t send part ${number} to storage. Keep this file selected and choose Make clips to retry.`); });
-      if (!result.ok) throw new Error(`Upload part ${number} failed (${result.status}).`);
+      // Retry with the same bounded backoff the local uploader uses (Goals.md G1.2). This path had no
+      // retry at all, so one dropped part failed the whole upload on the screen a signed-in creator sees.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const part = await request<{ url: string; length: number }>(`${path}/parts/${number}`, token, { method: "POST" });
+          if (part.length !== end - start) throw new Error("The server returned an unexpected upload part size.");
+          const result = await fetch(part.url, { method: "PUT", body: file.slice(start, end), credentials: "omit" });
+          if (result.ok) break;
+          // A rejected part is a real failure whether or not it is worth retrying: falling through here
+          // would mark the part as sent and let the upload continue on top of a missing chunk.
+          if (shouldRetry({ status: result.status }, attempt)) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)));
+            continue;
+          }
+          throw new Error(`Upload part ${number} failed (${result.status}).`);
+        } catch (error) {
+          // `fetch` rejected: the request never reached storage, which is what a retry is for.
+          if (shouldRetry({ status: 0 }, attempt)) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)));
+            continue;
+          }
+          throw error instanceof Error
+            ? error
+            : new Error(`Couldn’t send part ${number} to storage. Keep this file selected and choose Make clips to retry.`);
+        }
+      }
     }
     onProgress(end);
   }

@@ -1,5 +1,6 @@
 import type { LocalJob } from "./local-project";
 import type { ClipOptions } from "./local-clip-options";
+import { MAX_ATTEMPTS, retryDelay, shouldRetry } from "./upload-retry.mjs";
 
 export type UploadLimits = { max_upload_mb: number; upload_part_mb: number; max_batch: number; min_source_seconds: number; styles: Record<string, string>; layouts: Record<string, string> };
 export const bytesPerMiB = 1024 * 1024;
@@ -8,7 +9,8 @@ class UploadError extends Error {
   constructor(message: string, readonly status = 0) { super(message); }
 
   get retryable() {
-    return this.status === 0 || this.status >= 500 || this.status === 408 || this.status === 429;
+    // One policy, shared with the hosted client, so both screens retry the same way (Goals.md G1.2).
+    return shouldRetry({ status: this.status });
   }
 }
 
@@ -76,9 +78,12 @@ export async function uploadLocalFile(file: File, creator: string, partMiB: numb
           report(index, part.size);
           break;
         } catch (error) {
-          if (controller.signal.aborted || attempt >= 3 || !(error instanceof UploadError && error.retryable)) throw error;
+          const status = error instanceof UploadError ? error.status : 0;
+          if (!shouldRetry({ status, aborted: controller.signal.aborted }, attempt)) throw error;
           report(index, 0);
-          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+          // Bounded exponential with spread: the linear delay this replaced made every client retry in
+          // lockstep, and each attempt waited longer than the last for no reason beyond arithmetic.
+          await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)));
         }
       }
     }
