@@ -22,6 +22,24 @@ import uvicorn
 from scripts.local_auth_jwks import make_key, mint, serve_jwks
 
 
+class _SigningStore:
+    """Enough of R2Store to build a response, so project routes can be measured offline.
+
+    The real store signs against R2; without credentials this harness previously passed `object()`, which has no
+    `sign_thumbnail` at all, so every route listing a project raised `AttributeError` and could only be measured
+    as an empty page. These URLs are deliberately obvious placeholders - nothing here is fetchable.
+    """
+
+    def sign_thumbnail(self, key, expires):
+        return f"https://example.invalid/thumb/{key}" if key else None
+
+    def sign_artifact(self, key, clip_id, *, download, expires):
+        return f"https://example.invalid/clip/{clip_id}"
+
+    def sign_source_preview(self, key, expires):
+        return f"https://example.invalid/source/{key}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8799)
@@ -70,7 +88,7 @@ def main():
     # `trust_env=False` in create_app means SSL_CERT_FILE is ignored, so the CA is supplied as a real TLS
     # transport rather than an environment variable. This is still a genuine HTTPS round trip to the issuer.
     transport = httpx.HTTPTransport(verify=args.ca) if args.ca else None
-    app = create_app(settings, upload_store=object(), auth_transport=transport)
+    app = create_app(settings, upload_store=_SigningStore(), auth_transport=transport)
 
     token = mint(private, base.rstrip("/") + "/auth/v1", user)
     with open(args.token_out, "w", encoding="utf-8") as handle:
