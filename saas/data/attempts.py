@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
+from . import stages
 from . import artifacts as clip_artifacts
 from . import transcripts
 
@@ -95,9 +96,20 @@ def checkpoint(conn, claim, stage, progress, summary):
     if job["cancel_requested_at"] is not None:
         raise CancellationRequested
     _change_live_attempt(conn, claim, "checkpoint = %s", (Jsonb(summary),))
+    # The first time each stage is seen, kept on the job so a client can show where the time went rather than
+    # only where it is now (Goals.md G1.4). Written in the same statement that moves the stage, so the two
+    # cannot disagree; a repeat of a stage that has already started does not move its timestamp.
     conn.execute(
-        "UPDATE xoclip.jobs SET stage = %s, progress = GREATEST(progress, %s) WHERE id = %s",
-        (stage, progress, claim.job_id),
+        """UPDATE xoclip.jobs
+           SET stage = %s,
+               progress = GREATEST(progress, %s),
+               stage_times = CASE
+                   WHEN stage_times -> %s::text IS NOT NULL THEN stage_times
+                   ELSE COALESCE(stage_times, '{}'::jsonb)
+                        || jsonb_build_object(%s::text, extract(epoch FROM now()))
+               END
+           WHERE id = %s""",
+        (stage, progress, stages.classify(stage).value, stages.classify(stage).value, claim.job_id),
     )
 
 
