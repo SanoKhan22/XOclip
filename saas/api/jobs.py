@@ -10,6 +10,8 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
+
+from saas.data import stages
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, Field, field_validator
 
 from saas.data import artifacts, creators, jobs, ops, remakes, transcripts, workspaces
@@ -45,6 +47,13 @@ class Job(BaseModel):
     created_at: datetime
     cancel_requested: bool
     pos_in_queue: int | None = None
+    # When each stage began (epoch seconds), first sighting wins. Null on jobs that ran before the column
+    # existed: unknown, not "no stages happened" (Goals.md G1.4).
+    stage_times: dict[str, float] | None = None
+    # Derived server-side so a client does not re-implement the arithmetic.
+    stage_spans: dict[str, float] = Field(default_factory=dict)
+    # "complete" / "partial" / "empty" / "failed" / "cancelled", only once the job is terminal.
+    outcome: str | None = None
 
 
 class RecentJob(Job):
@@ -138,6 +147,21 @@ class ClipLinks(BaseModel):
     expires_in: int
 
 
+def outcome(status: str, clips: int) -> str | None:
+    """How a finished job actually went, so a creator is not told "failed" about clips they received.
+
+    Partial success is the rule from Goals.md G1.4: at least one playable clip means the job produced
+    something. Reporting that as a failure invites a re-submit and a second charge for clips already delivered.
+    """
+    if status == "done":
+        # Done with nothing playable is a real outcome, and distinct from never having finished.
+        return "complete" if clips > 0 else "empty"
+    if status in ("failed", "cancelled"):
+        return "partial" if clips > 0 else status
+    # A job still running has no outcome yet; inventing one would make the UI show a result too early.
+    return None
+
+
 def _view(row):
     row = {**row, "cancel_requested": row["cancel_requested_at"] is not None}
     place = row.pop("queue_place", None)
@@ -145,6 +169,11 @@ def _view(row):
     # keeps every response consistent: a cancel returns the same view a later read would.
     waiting = row["status"] == "queued" and not row["cancel_requested"]
     row["pos_in_queue"] = place if waiting and place is not None else None
+    # Stage timing is derived here so every response agrees, the same reason the queue place is decided here.
+    times = row.get("stage_times")
+    row["stage_spans"] = stages.spans(times) if isinstance(times, dict) else {}
+    clips = row.get("clip_count")
+    row["outcome"] = outcome(row["status"], clips) if clips is not None else None
     return row
 
 

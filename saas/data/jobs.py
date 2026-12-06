@@ -104,7 +104,7 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_delet
 
 
 JOB_CARD_COLUMNS = """jobs.id, jobs.source_id, jobs.creator_id, jobs.clip_options, uploads.filename,
-    jobs.status, jobs.stage, jobs.progress, jobs.created_at, jobs.cancel_requested_at,
+    jobs.status, jobs.stage, jobs.progress, jobs.created_at, jobs.cancel_requested_at, jobs.stage_times,
     CASE WHEN jobs.status = 'queued' AND jobs.cancel_requested_at IS NULL THEN
       (SELECT count(*)
        FROM xoclip.job_attempts AS ahead
