@@ -39,10 +39,13 @@ def api():
     render = modal.Function.from_name(worker_app, "render_attempt")
     remake = modal.Function.from_name(worker_app, "render_remake")
     ai_check = modal.Function.from_name(worker_app, "check_recorded_ai")
+    # Acquisition is its own function so a long download cannot hold a render slot (Goals.md G1.3 step 2).
+    acquire_source = modal.Function.from_name(worker_app, "acquire_source")
 
     def dispatch(job_id, attempt_id):
         dispatch_recorded(settings.database_url, lambda job, attempt: render.spawn(str(job), str(attempt)),
                           job_id, attempt_id)
 
     return create_app(settings, job_dispatch=dispatch, remake_dispatch=lambda rid: remake.spawn(str(rid)),
-                      recorded_ai=ai_check.remote)
+                      recorded_ai=ai_check.remote,
+                      acquire_dispatch=lambda source_id: acquire_source.spawn(str(source_id)))

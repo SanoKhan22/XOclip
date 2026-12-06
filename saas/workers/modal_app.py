@@ -98,6 +98,35 @@ def check_recorded_ai(test: bool, discover: bool = False, candidate: str | None 
 
 @app.function(image=render_image, secrets=[database_secret, storage_secret],
               cpu=2, memory=4096, timeout=1800, max_containers=2)
+def acquire_source(source_id: str) -> dict:
+    """Fetch a Twitch recording and settle its source row (Goals.md G1.3 step 2).
+
+    Its own function rather than a branch of `render_attempt`: a download can take minutes and is billed for CPU
+    only, so sharing the render pool would let one long fetch hold a render slot. The image is shared because
+    `yt-dlp` and `ffmpeg` already live there.
+    """
+    from saas.data import workspaces
+    from saas.storage.r2 import R2Store
+    from saas.workers import acquire
+
+    store = R2Store.from_env()
+    if store is None:
+        raise RuntimeError("The worker R2 secret is incomplete.")
+    try:
+        with workspaces.open_database(os.environ[DATABASE_KEY]) as conn:
+            outcome = acquire.acquire(conn, store, UUID(source_id))
+            conn.commit()
+        return {"source_id": source_id, "outcome": outcome}
+    finally:
+        store.close()
+
+
+def spawn_acquire(source_id: str):
+    acquire_source.spawn(str(source_id))
+
+
+@app.function(image=render_image, secrets=[database_secret, storage_secret],
+              cpu=2, memory=4096, timeout=1800, max_containers=2)
 def render_remake(remake_id: str) -> str:
     from saas.storage.r2 import R2Store
     from saas.workers.remake_runner import run_remake
