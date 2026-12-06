@@ -17,8 +17,13 @@ function sourceTime(seconds: number) {
   return hours ? `${hours}:${formatTime(seconds % 3600)}` : formatTime(seconds);
 }
 
-export function TwitchSourceRange({ path, token, url, duration }: {
+export type SelectedRange = { start_seconds: number; end_seconds: number } | null;
+
+export function TwitchSourceRange({ path, token, url, duration, onSelected }: {
   path: string; token: string; url: string; duration: number;
+  /** Report the checked range upward, so the confirm action submits the part the creator chose. A `null` means
+   *  no range is in force and the whole recording will be fetched. */
+  onSelected?: (range: SelectedRange) => void;
 }) {
   const [start, setStart] = useState("0:00");
   const [end, setEnd] = useState(sourceTime(Math.min(duration, 1200)));
@@ -27,12 +32,15 @@ export function TwitchSourceRange({ path, token, url, duration }: {
   const [pending, setPending] = useState(false);
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
+  useEffect(() => { onSelected?.(null); }, [url, onSelected]);
 
   function edit(update: (value: string) => void, value: string) {
     current.current?.abort();
     setPending(false);
     setError("");
     setChecked(undefined);
+    // Editing invalidates the check: keeping the old range would submit times the creator no longer sees.
+    onSelected?.(null);
     update(value);
   }
 
@@ -63,11 +71,19 @@ export function TwitchSourceRange({ path, token, url, duration }: {
         body: JSON.stringify({ url, source_range: { start_seconds: startSeconds, end_seconds: endSeconds } }),
       });
       if (!controller.signal.aborted) {
-        if (!result.source_range) setError("Range checking is unavailable. Try again later.");
-        else setChecked(result.source_range.source_seconds);
+        if (!result.source_range) {
+          setError("Range checking is unavailable. Try again later.");
+          onSelected?.(null);
+        } else {
+          setChecked(result.source_range.source_seconds);
+          onSelected?.({ start_seconds: startSeconds, end_seconds: endSeconds });
+        }
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t check the range.");
+      if (!controller.signal.aborted) {
+        setError(failure instanceof Error ? failure.message : "Couldn’t check the range.");
+        onSelected?.(null);
+      }
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }

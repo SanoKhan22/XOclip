@@ -7,7 +7,7 @@ import { isVisible, pollInterval } from "@/features/staging/poll-policy.mjs";
 import { Button } from "@/components/ui/button";
 import { request } from "@/features/staging/staging-client";
 import { formatTime } from "./local-project";
-import { TwitchSourceRange } from "./twitch-source-range";
+import { TwitchSourceRange, type SelectedRange } from "./twitch-source-range";
 import { VideoSourceDetails } from "./video-source-details";
 
 type Preview = {
@@ -52,6 +52,9 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
   const [acquisition, setAcquisition] = useState<Acquisition>();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
+  // The range the creator checked, lifted out of the child so the confirm action submits it. `null` means the
+  // whole recording, which is what an unchecked or edited range means.
+  const [range, setRange] = useState<SelectedRange>(null);
   const [listError, setListError] = useState("");
   const creatorPath = `${endpoint}/creators/${encodeURIComponent(creatorId)}`;
   const browseRequest = useRef<AbortController | null>(null);
@@ -125,9 +128,8 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
         method: "POST",
         body: JSON.stringify({
           url: draft.url.trim(), video_id: preview.video_id, duration_seconds: preview.duration_seconds,
-          // A selected range lives in `TwitchSourceRange`, which has not been lifted into this component yet, so
-          // the whole recording is fetched. Recorded as open in PROGRESS.md rather than guessed at here.
           title: preview.title,
+          ...(range ? { source_range: range } : {}),
         }),
       });
       setAcquisition(next);
@@ -190,7 +192,7 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
           onClick={() => { changeDraft({ url: "" }); input.current?.focus(); }}><X size={16} aria-hidden="true" /></Button>
       </div>
       <TwitchSourceRange key={`${preview.video_id}:${Boolean(draft.recording)}`} path={`${creatorPath}/twitch-vod/preview`}
-        token={token} url={draft.url.trim()} duration={preview.duration_seconds} />
+        token={token} url={draft.url.trim()} duration={preview.duration_seconds} onSelected={setRange} />
       <AcquisitionCard acquisition={acquisition} starting={starting} error={startError}
         previewing={finding}
         onStart={() => void startAcquisition()} />
