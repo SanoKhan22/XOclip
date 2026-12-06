@@ -39,8 +39,13 @@ Trust `PROGRESS.md` over both.
 
 ## The finding that explains the missing speed-up
 
-`GET /v1/me/bootstrap` returns **404 on the default upstream**. The client then takes its documented
-older-deployment fallback (`readBootstrap` in `hosted-library.ts`), so a cold Home load issues
+**CORRECTED 2026-12-06: this finding is stale.** Measured against 8769, `GET /v1/me/bootstrap` returns
+**401** while a route that genuinely does not exist (`/v1/me/definitely-not-a-route`) returns **404**. A
+missing route gives 404; 401 means the route is present and auth rejected the anonymous probe. So bootstrap
+is reachable on the deployed upstream and the fallback is no longer forced. The original claim, kept below
+for history because it shaped earlier decisions, was: `GET /v1/me/bootstrap` returns **404 on the default
+upstream**, the client taking its documented older-deployment fallback (`readBootstrap` in
+`hosted-library.ts`), so a cold Home load issues
 `POST /workspaces/personal` → `GET /jobs` → `/library` → `/usage` → `/creators`. That fallback is correct
 defensive code, but it is the permanent state, so the one-request path never runs.
 
