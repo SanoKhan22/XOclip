@@ -10,7 +10,18 @@ import type { LocalJob } from "@/features/projects/local-project";
 type Workspace = { id: string; job_quota_exempt?: boolean };
 type Detail = { job: Job; clips: Clip[] };
 type Page = { jobs: RecentJob[]; next_cursor: string | null };
-type Bootstrap = Page & { workspace: Workspace | null; favourites: string[]; detail: Detail | null; needsJobs?: boolean };
+/** The limits the server actually enforces, so the shell never gates on a stale copy of them. */
+type ServedLimits = {
+  min_source_seconds: number;
+  max_active_jobs: number;
+  upload_part_mb: number;
+  max_daily_jobs?: number | null;
+  max_daily_source_seconds?: number | null;
+};
+type Bootstrap = Page & {
+  workspace: Workspace | null; favourites: string[]; detail: Detail | null;
+  needsJobs?: boolean; limits?: ServedLimits | null;
+};
 type Cursor = { workspace: Workspace; before: string };
 const pageSize = 10;
 const detailKey = (endpoint: string, id: string | null) => ["hosted-detail", endpoint, id] as const;
@@ -203,7 +214,9 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
     });
   }
 
-  return { library, endpoint, prefetchDetail, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
+  // Served with the bootstrap snapshot so the shell gates on the rules the server actually enforces.
+  const limits = first?.limits ?? null;
+  return { library, limits, endpoint, prefetchDetail, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
     loadMore: () => list.fetchNextPage({ cancelRefetch: false }), add, remove,
     error: bootstrap.error?.message ?? list.error?.message ?? progress.error?.message,
     retry: () => {

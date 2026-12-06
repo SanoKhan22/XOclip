@@ -11,7 +11,10 @@ import { dashboardJob, useHostedLibrary } from "./hosted-library";
 import { processingTime, useHostedSession, useProcessingUsage, type HostedSession } from "./hosted-session";
 import { uploadHostedFile } from "./staging-client";
 
-const limits = {
+// What the composer shows when the server has not answered yet. These are the client's own presentation
+// presets plus conservative defaults; the moment the bootstrap snapshot arrives its served limits replace the
+// numeric fields, so a raised server minimum cannot leave the dashboard accepting sources the server rejects.
+const fallbackLimits = {
   max_upload_mb: 512, upload_part_mb: 16, max_batch: 1, min_source_seconds: 45,
   styles: { bounce: "Bounce", hype: "Hype", clean: "Clean" },
   layouts: { blur: "Blurred fill", zoom: "Zoom", crop: "Centre crop", gameplay: "Gameplay + facecam" },
@@ -21,7 +24,7 @@ export function useHostedDashboard(enabled: boolean, returnPath: string, loadRec
   const account = useHostedSession(enabled, returnPath);
   const library = useHostedLibrary(account.token, account.user, loadRecent, creatorId, initialJob);
   const balance = useProcessingUsage(loadRecent ? account.token : "", account.user);
-  return { ...account, ...library, libraryError: library.error, error: account.error, balance };
+  return { ...account, ...library, limits: library.limits, libraryError: library.error, error: account.error, balance };
 }
 
 export function HostedSignIn({ account }: { account: HostedSession }) {
@@ -55,6 +58,14 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
     <div role="alert">{data.libraryError} <Button onClick={data.retry}>Try again</Button></div>
   ) : <p role="status">Loading clip composer…</p>;
 
+  const served = data.limits;
+  const limits = {
+    ...fallbackLimits,
+    ...(served ? {
+      upload_part_mb: served.upload_part_mb,
+      min_source_seconds: served.min_source_seconds,
+    } : {}),
+  };
   const usage = data.balance.usage;
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
