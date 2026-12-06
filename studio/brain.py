@@ -40,6 +40,13 @@ Rules:
 - Do not pick intros, sponsor reads, "like and subscribe", or dead air.
 - Skip weak moments. Fewer strong clips beat many weak ones. Return [] if nothing is worth clipping.
 - score: 0-100, how likely a stranger keeps watching. Be honest; most clips are 50-80.
+- Judge the clip on four things, each 0-10, and write one short sentence for each. Zero is a real verdict; leave a
+  field out only if you truly cannot tell.
+  hook_score / hook_comment: how hard the first line pulls a stranger in.
+  coherence_score / coherence_comment: whether the clip makes sense on its own, setup through payoff.
+  connection_score / connection_comment: whether it leaves the viewer with something worth having watched.
+  trend_score / trend_comment: whether it fits what people are watching right now (an evergreen clip scores middling,
+  not zero).
 - hook: at most 5 words, ALL CAPS, shown as big text on the video. Curiosity, but true to what happens.
 - title: at most 70 characters, for the post.
 - description: one or two sentences.
@@ -118,6 +125,72 @@ def _fmt(lines, *, include_end=False):
     return "\n".join(formatted)
 
 
+# The four things a creator can act on. Each is 0-10 from the model with its own one-sentence critique; the 0-100
+# total is derived from them so the number and the reasons cannot drift apart.
+DIMENSIONS = ("hook", "coherence", "connection", "trend")
+DIMENSION_LABELS = {
+    "hook": "how hard the first line pulls a stranger in",
+    "coherence": "whether the clip makes sense on its own",
+    "connection": "whether it leaves the viewer with something",
+    "trend": "whether it fits what is being watched right now",
+}
+MAX_CLIP_SCORE = 100
+
+
+def _dimension_score(value):
+    """One sub-score, clamped to 0-10. A missing or unreadable sub-score is dropped, never counted as zero.
+
+    Zero is a real judgement ("this clip has no hook at all") and must not be confused with "the model did not
+    answer this dimension", or a partial answer would be scored as if the model had condemned it.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return max(0, min(10, int(round(number))))
+
+
+def _dimensions(c):
+    """The four sub-scores with their critiques, or None when the model answered with only a total."""
+    judged = {}
+    for name in DIMENSIONS:
+        score = _dimension_score(c.get(f"{name}_score"))
+        if score is None:
+            continue
+        judged[name] = {"score": score, "comment": _comment(c.get(f"{name}_comment"))}
+    if not judged:
+        return None
+    # A partially answered judgement still says something; report what arrived rather than inventing the rest.
+    return judged
+
+
+def _comment(value):
+    """A critique is model text like any other field: bounded, and never a link or a handle."""
+    text = _text(value, 240)
+    text = re.sub(r"https?://\S+|www\.\S+", "", text)
+    text = re.sub(r"(?<!\w)@\w+", "", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _derive_total(c, judged):
+    """The 0-100 total, taken from the sub-scores when they exist and from the model otherwise.
+
+    A model that answers with both gets the derived total: the number then always matches the reasons beside it.
+    Only when no sub-score arrived does the model's own score stand.
+    """
+    raw = c.get("score")
+    if judged:
+        return max(0, min(MAX_CLIP_SCORE, int(round(sum(d["score"] for d in judged.values())
+                                               / (10 * len(judged)) * MAX_CLIP_SCORE))))
+    if raw is None:
+        return 0
+    return max(0, min(MAX_CLIP_SCORE, int(_num(raw))))
+
+
 def _tidy(c, s, e, game=None):
     """Whatever the AI answered, only this shape ever leaves here: clamped numbers, short link-free text."""
     cat = str(c.get("category", "other")).lower()
@@ -129,8 +202,9 @@ def _tidy(c, s, e, game=None):
         if t and t.lower() not in {x.lower() for x in tags}:
             tags.append(t)
     words = c.get("highlight_words") if isinstance(c.get("highlight_words"), list) else []
+    judged = _dimensions(c)
     return {
-        "start": s, "end": e, "score": max(0, min(100, int(_num(c.get("score"))))),
+        "start": s, "end": e, "score": _derive_total(c, judged), "dimensions": judged,
         "category": cat if cat in CATEGORIES else "other",
         "hook": roman.to_roman(_text(c.get("hook"), 60)).upper(), "title": roman.to_roman(_text(c.get("title"), 100)),
         "description": roman.to_roman(_text(c.get("description"), 300)),

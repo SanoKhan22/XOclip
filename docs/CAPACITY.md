@@ -15,6 +15,18 @@ These are scenario outputs. The two-worker and ten-worker hourly examples use th
 
 `--input-mb` estimates upload volume and worker source reads from an assumed file size. R2 part requests, retries, output writes, playback and retained storage need separate measurements. Status request totals assume one open browser polls continuously per admitted job until completion. They estimate load for a test scenario. Actual API traffic and Postgres connections depend on dashboard polling, tab visibility, API behavior and the database connection path. The model omits mixed runtimes, mid-run worker scaling, upload time, and external API limits. Keep simulations within one UTC allowance day.
 
+## Running the suites in this worktree
+
+The host has no `ffmpeg` and `python3 -m venv` fails (no `ensurepip`), so `python tests/run.py` cannot run natively:
+every video-dependent section returns `503 "XOclip needs ffmpeg"`. Dependencies are installed into `.audit/pylibs`
+(system `pip install --target`) and the suites run in a container with ffmpeg available:
+
+    .audit/run_tests.sh
+
+Expected baseline in this worktree: **28 of 29 sections pass**. The exception is `the new-version notice`:
+`XOclip/.git` is a worktree pointer file rather than a directory, so `updates.current()` returns `""`. Treat any
+other failure as a real regression.
+
 ## Local API and database load check
 
 Run `python -m scripts.check_hosted_capacity --backlog 10000 --submissions 200 --concurrency 10` in the hosted test environment. Set `XOCLIP_CAPACITY_DATABASE_URL` to a fresh local `xoclip_capacity_*` database with the migrations and test grants from the hosted CI job. The script refuses populated databases and expects a local connection. The role needs the same table and column privileges as the hosted test role.
@@ -35,6 +47,12 @@ held 180 s after a 20 s warm-up, so the drain deadline was never the whole story
 | 100 req/s | 180 s | **63.0** | **no** — 3,676 queued at drain | 149 ms | **3,104 ms** | 0 |
 | 150 req/s, 10 s burst | 10 s | **157.0** | yes | 155 ms | 3,106 ms | 0 |
 | 75 req/s **direct to API** | 90 s | **74.6** | **yes** | 140 ms | 2,329 ms | 0 |
+
+**Superseded 2026-12-06.** The 50 req/s figure below was measured with `keepalive 4` on the upstream, which held only
+four idle sockets and made nginx open a fresh TLS connection to Modal per request. Raising the pool to `keepalive 32`
+removed the `502`s entirely and moved the measured ceiling to **300 req/s with zero failures** (400 offered → 383
+achieved). The queue growth described below was connection churn, not request handling. Re-measure before quoting this
+section; the method is sound but the numbers describe the old pool. See the 2026-12-06 entry in [PROGRESS](PROGRESS.md#decision-log).
 
 **Highest passing sustained profile: 50 req/s.** The ceiling is between 50 and 75 offered; at 75 it served 66.8 req/s and
 the queue grew without bound.

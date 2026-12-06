@@ -14,14 +14,16 @@ def publish(conn, attempt_id, clips):
         cursor.executemany(
             """INSERT INTO xoclip.clip_artifacts
             (attempt_id, clip_id, object_key, object_etag, size_bytes, title, start_seconds, end_seconds,
-             thumbnail_key, score, reason, description, hashtags, style, layout, hook, captions,
+             thumbnail_key, score, reason, description, hashtags, style, layout, hook, captions, dimensions,
              selection_model, selection_prompt, recommendation_rank)
             VALUES (%(attempt)s, %(id)s, %(key)s, %(etag)s, %(size)s, %(title)s, %(start)s, %(end)s,
                     %(thumbnail_key)s, %(score)s, %(reason)s, %(description)s, %(hashtags)s, %(style)s,
                     %(layout)s, %(hook)s, %(captions)s,
+                    %(dimensions)s,
                     %(selection_model)s, %(selection_prompt)s, %(recommendation_rank)s)""",
             [dict.fromkeys(("thumbnail_key", "score", "reason", "description", "hashtags", "style",
                             "layout", "hook", "captions", "selection_model", "selection_prompt")) | c |
+             {"dimensions": Jsonb(c["dimensions"]) if c.get("dimensions") else None} |
              {"attempt": attempt_id, "recommendation_rank": ranks.get(c["id"])} for c in clips],
         )
 
@@ -36,7 +38,7 @@ _VISIBLE = """FROM xoclip.clip_artifacts AS clips
 
 CLIP_CARD_COLUMNS = """clips.clip_id AS id, clips.title, clips.start_seconds AS start,
         clips.end_seconds AS end, clips.size_bytes AS size, clips.thumbnail_key, clips.score, clips.reason, clips.description,
-        clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions,
+        clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions, clips.dimensions,
         clips.recommendation_rank, md5(clips.object_key) AS media_revision, clips.object_key"""
 
 

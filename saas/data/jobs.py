@@ -81,7 +81,18 @@ def create(conn, workspace_id, source_id, user_id, idempotency_key, source_secon
 
 
 def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_deleted=False):
-    query = """SELECT jobs.*, uploads.filename FROM xoclip.jobs
+    query = """SELECT jobs.*, uploads.filename,
+            CASE WHEN jobs.status = 'queued' AND jobs.cancel_requested_at IS NULL THEN
+              (SELECT count(*)
+               FROM xoclip.job_attempts AS ahead
+               JOIN xoclip.jobs AS ahead_jobs ON ahead_jobs.id = ahead.job_id
+               JOIN xoclip.job_attempts AS mine ON mine.job_id = jobs.id
+               WHERE ahead.status = 'queued' AND ahead_jobs.status = 'queued'
+                 AND ahead_jobs.cancel_requested_at IS NULL
+                 AND mine.status = 'queued'
+                 AND (ahead.created_at, ahead.id) < (mine.created_at, mine.id))
+            END AS queue_place
+        FROM xoclip.jobs
         JOIN xoclip.upload_sessions AS uploads ON uploads.id = jobs.source_id AND uploads.workspace_id = jobs.workspace_id
         JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
         WHERE jobs.workspace_id = %s AND jobs.id = %s AND members.user_id = %s"""
@@ -93,7 +104,17 @@ def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_delet
 
 
 JOB_CARD_COLUMNS = """jobs.id, jobs.source_id, jobs.creator_id, jobs.clip_options, uploads.filename,
-    jobs.status, jobs.stage, jobs.progress, jobs.created_at, jobs.cancel_requested_at"""
+    jobs.status, jobs.stage, jobs.progress, jobs.created_at, jobs.cancel_requested_at,
+    CASE WHEN jobs.status = 'queued' AND jobs.cancel_requested_at IS NULL THEN
+      (SELECT count(*)
+       FROM xoclip.job_attempts AS ahead
+       JOIN xoclip.jobs AS ahead_jobs ON ahead_jobs.id = ahead.job_id
+       JOIN xoclip.job_attempts AS mine ON mine.job_id = jobs.id
+       WHERE ahead.status = 'queued' AND ahead_jobs.status = 'queued'
+         AND ahead_jobs.cancel_requested_at IS NULL
+         AND mine.status = 'queued'
+         AND (ahead.created_at, ahead.id) < (mine.created_at, mine.id))
+    END AS queue_place"""
 
 RECENT_JOB_ROWS = f"""SELECT {JOB_CARD_COLUMNS}, uploads.source_seconds, published.clip_count, published.thumbnail_key,
                (SELECT count(*) FROM xoclip.job_attempts AS attempts WHERE attempts.job_id = jobs.id) AS attempt_count
@@ -147,6 +168,36 @@ def request_cancel(conn, job_id, *, queued):
         "UPDATE xoclip.jobs SET cancel_requested_at = now() WHERE id = %s RETURNING *",
         (job_id,),
     ).fetchone()
+
+
+def queue_position(conn, job_id):
+    """How many jobs are ahead of this one, or None when it is not waiting.
+
+    A waiting job has a place; a running, finished or cancelled one does not. The ordering is the dispatcher's
+    (attempts.created_at, attempts.id), so this number and the dispatch order cannot disagree. Rides the existing
+    partial index job_attempts_queued.
+    """
+    row = conn.execute(
+        """WITH mine AS (
+               SELECT attempts.created_at, attempts.id
+               FROM xoclip.job_attempts AS attempts
+               JOIN xoclip.jobs ON jobs.id = attempts.job_id
+               WHERE attempts.job_id = %s
+                 AND attempts.status = 'queued'
+                 AND jobs.status = 'queued'
+                 AND jobs.cancel_requested_at IS NULL
+           )
+           SELECT (SELECT count(*)
+                   FROM xoclip.job_attempts AS ahead
+                   JOIN xoclip.jobs ON jobs.id = ahead.job_id
+                   WHERE ahead.status = 'queued'
+                     AND jobs.status = 'queued'
+                     AND jobs.cancel_requested_at IS NULL
+                     AND (ahead.created_at, ahead.id) < (mine.created_at, mine.id)) AS place
+           FROM mine""",
+        (job_id,),
+    ).fetchone()
+    return None if row is None else row["place"]
 
 
 def pending_attempts(conn, *, limit):
