@@ -94,7 +94,7 @@ jobs:
           ai_defaults=saas/data/migrations/0018_recorded_ai_defaults.sql
           clip_choices=saas/data/migrations/0019_clip_choices.sql
           transcripts=saas/data/migrations/0020_recorded_transcripts.sql
-          dimensions=saas/data/migrations/0021_clip_dimensions.sql
+          dimensions=saas/data/migrations/0022_clip_dimensions.sql
           for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices" "$transcripts" "$dimensions"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
