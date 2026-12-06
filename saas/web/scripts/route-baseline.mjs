@@ -21,6 +21,7 @@
  */
 import { chromium } from "playwright";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { buildFromHeaders, compareBuilds } from "./build-identity.mjs";
 import { dirname } from "node:path";
 
 const args = process.argv.slice(2);
@@ -131,6 +132,15 @@ await seedSession(context);
 const page = await context.newPage();
 const artifact = { generatedUtc: new Date().toISOString(), base: BASE, profile: PROFILE ?? "(anonymous)", runs: RUNS, routes: [], loops: [], skipped: [] };
 
+// Which build answered. Without this a report describes timings from a deployment nobody can name, which is
+// how earlier results in this project went unattributed (Goals.md G0.1, G0.4).
+let apiIdentity = null;
+page.on("response", (response) => {
+  if (apiIdentity || !response.url().includes("/v1/")) return;
+  const headers = response.headers();
+  if (headers["x-xoclip-build"]) apiIdentity = buildFromHeaders(headers);
+});
+
 try {
   // Hard loads. Home twice so the second is a repeat inside the 30 s freshness window.
   artifact.routes.push(await measureRoute(page, "/", "home-cold"));
@@ -225,6 +235,12 @@ try {
 }
 
 mkdirSync(dirname(OUT), { recursive: true });
+// The export half is baked in at build time, so compare it with whatever answered.
+const frontendBuild = process.env.NEXT_PUBLIC_XOCLIP_BUILD ?? "unknown";
+artifact.build = {
+  ...compareBuilds({ frontend: frontendBuild, api: apiIdentity?.api ?? "unknown" }),
+  region: apiIdentity?.region,
+};
 writeFileSync(OUT, JSON.stringify(artifact, null, 2));
 const summary = artifact.routes.map((r) => `${r.label}: shell ${r.shellMs}ms, ${r.timeline?.api.length ?? 0} api`);
 console.log(`wrote ${OUT}`);
