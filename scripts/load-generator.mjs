@@ -33,6 +33,7 @@
 import { request as httpRequest } from "node:http";
 import { performance } from "node:perf_hooks";
 import { writeFileSync, mkdirSync } from "node:fs";
+import { verdict, describe } from "./load-verdict.mjs";
 import { dirname } from "node:path";
 
 const args = process.argv.slice(2);
@@ -432,11 +433,16 @@ function finish() {
       }]),
     ),
   };
+  // A run yields a decision, not only numbers. Without this a reader can take a high achieved rate with a dead
+  // token, or a truncated drain, as a passing result - which is how an observation became a claimed result.
+  report.verdict = verdict(report);
   if (OUT) {
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(report, null, 2));
     console.log(`wrote ${OUT}`);
   }
   console.log(JSON.stringify(report, null, 2));
-  process.exit(0);
+  // Printed last so it is what a person sees when the output is long.
+  console.error(describe(report.verdict));
+  process.exit(report.verdict.pass ? 0 : 1);
 }

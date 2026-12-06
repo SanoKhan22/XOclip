@@ -27,6 +27,41 @@ Expected baseline in this worktree: **28 of 29 sections pass**. The exception is
 `XOclip/.git` is a worktree pointer file rather than a directory, so `updates.current()` returns `""`. Treat any
 other failure as a real regression.
 
+## A run reports a verdict, not only numbers
+
+`scripts/load-generator.mjs` now ends with a pass/fail decision and a non-zero exit code when it fails, so a
+result cannot be read as passing because it had few errors. The rule lives in `scripts/load-verdict.mjs` and is
+pinned by `node --test scripts/load-verdict.test.mjs`.
+
+A run passes only when all of these hold:
+
+- it identifies a target and a profile, so it is evidence at all;
+- it exercised the **authenticated** path — an authenticated run that expected no `2xx`/`3xx` never measured
+  anything, and an anonymous run covers the unauthenticated path only;
+- it completed, with the reason printed when it did not;
+- it sustained at least 95% of the offered rate. The 5% absorbs timer drift; 1% was measured failing a healthy
+  run at 98.85 of 100. The earlier reading of 300 offered against 199 achieved is still caught;
+- no request failed.
+
+Measured 2026-12-06, one variable changed per run, `--profile prefetch-off`, anonymous:
+
+| Offered | Concurrency | Achieved | Failed | Scheduler lag | p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 32 | 101.28 | 0 | 8 ms | — |
+| 200 | 32 | 198.89 | 0 | 8 ms | — |
+| 300 | 32 | 183.33 | 0 | 8 ms | 305 ms |
+| 300 | 64 | 263.11 | 0 | 8 ms | 502 ms |
+| 300 | **128** | **300.61** | **0** | 7 ms | **902 ms** |
+
+**The limiter is the generator's own concurrency, not the server.** At a fixed 300 offered, throughput rises with
+`--concurrency` while server-side latency stays flat and nothing fails. That is why the earlier "300 req/s"
+figure is an observation and not a result: it was produced at concurrency 128, which was raised during the
+session rather than held fixed, and it is the only setting under which 300 is sustainable here.
+
+**Not measured: the authenticated path.** No `XOCLIP_LOAD_TOKEN` exists in this worktree, so every run above is
+anonymous and its verdict reads `the run was anonymous`. A passing authenticated profile still requires a real
+token against a staging origin.
+
 ## Local API and database load check
 
 Run `python -m scripts.check_hosted_capacity --backlog 10000 --submissions 200 --concurrency 10` in the hosted test environment. Set `XOCLIP_CAPACITY_DATABASE_URL` to a fresh local `xoclip_capacity_*` database with the migrations and test grants from the hosted CI job. The script refuses populated databases and expects a local connection. The role needs the same table and column privileges as the hosted test role.
