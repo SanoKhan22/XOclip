@@ -180,10 +180,20 @@ page.on("response", (response) => {
 });
 
 let servedBuild = "unknown";
+let seeded = null;
+let signedInGuess = null;
 try {
   // Hard loads. Home twice so the second is a repeat inside the 30 s freshness window.
   artifact.routes.push(await measureRoute(page, "/", "home-cold"));
   // Captured here because by the time the artifact is written the page has moved on to another route.
+  // Read from sessionStorage rather than the seed argument: this is whether the value actually landed.
+  seeded = await page.evaluate((raw) => {
+    try {
+      const parsed = JSON.parse(raw);
+      const wanted = Object.keys(parsed.storage ?? parsed);
+      return wanted.length && wanted.every((k) => sessionStorage.getItem(k) !== null);
+    } catch { return null; }
+  }, SESSION ?? "null").catch(() => null);
   servedBuild = await page.evaluate(() => document.documentElement.dataset.build
     ?? document.querySelector('meta[name="xoclip-build"]')?.content ?? "").catch(() => "") || "unknown";
   await page.waitForTimeout(500);
@@ -281,7 +291,23 @@ mkdirSync(dirname(OUT), { recursive: true });
 // deployed, while the page says what actually answered. A stale image or a bad copy makes those disagree, and
 // the disagreement is the thing worth catching.
 const frontendBuild = servedBuild;
-artifact.api = apiSummary(artifact.routes);
+// Whether the session actually took effect. A seed that silently fails and a genuinely anonymous run produce
+// the same skips, so the report has to say which it was - otherwise nine missing routes look like a product
+// problem when they are a credential problem.
+const api = apiSummary(artifact.routes);
+artifact.auth = {
+  seedProvided: Boolean(SESSION),
+  seedParsed: seeded !== null,
+  // Decided from observed behaviour, not from the DOM: a signed-in dashboard calls /v1/me/bootstrap, and an
+  // anonymous one issues no /v1/ request at all. This build renders an empty `main` before hydration, so every
+  // text and button probe returned nothing and both earlier guesses were wrong.
+  signedIn: api.requests > 0,
+  note: !SESSION ? "no session was provided, so authenticated routes were skipped by design"
+    : seeded === null ? "the session value was not valid JSON, so nothing was seeded"
+    : api.requests > 0 ? "a session was seeded and the dashboard made authenticated API calls"
+    : "a session was seeded but no authenticated API call was made: the token was rejected or expired",
+};
+artifact.api = api;
 artifact.firstFrame = artifact.routes.map((r) => ({
   label: r.label, ...(r.timeline?.firstFrame ?? { firstPaint: null, firstContentfulPaint: null }),
 }));
