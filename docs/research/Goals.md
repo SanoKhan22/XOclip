@@ -334,6 +334,8 @@ Use W below for /v1/workspaces/{workspace_id} and C for W/jobs/{job_id}/clips/{c
 
 The descriptions and per-goal gates above are the acceptance contract. Mark a slice complete when its relevant offline tests pass and its specific live journey is recorded. Keep a slice open when its live proof is queued, blocked by the budget or missing. Move each started step into Execution with an owner and exact reproduction commands.
 
+**Reading the two lists.** The `[x]` records earlier in this file mark *offline work finished and evidenced* — each names its tests and its PROGRESS entry. The checklist below marks *the live journey recorded*, and every box there stays open because **nothing in this branch is deployed**: the running API predates G0.1, so no slice has a live proof. The two are not in conflict; they answer different questions.
+
 #### G0 slices
 
 - [ ] **G0.1** Release identity
