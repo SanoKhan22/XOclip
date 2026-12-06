@@ -93,6 +93,14 @@ class R2Store:
         return {"size": data["ContentLength"], "upload_id": data.get("Metadata", {}).get("upload-id"),
                 "etag": data["ETag"]}
 
+    def abort_multipart(self, key, multipart_id):
+        """Abandon a multipart upload, releasing any parts already sent.
+
+        Without this an abandoned upload keeps every sent part billed as storage, and it is invisible in the
+        dashboard, so it is a quiet cost rather than a visible bug.
+        """
+        self._client.abort_multipart_upload(Bucket=self._bucket, Key=key, UploadId=multipart_id)
+
     def complete(self, key, multipart_id, parts):
         completed = [{"PartNumber": part["PartNumber"], "ETag": part["ETag"]} for part in parts]
         self._call("complete_multipart_upload", key, UploadId=multipart_id, IfNoneMatch="*",

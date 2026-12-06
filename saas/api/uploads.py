@@ -105,6 +105,32 @@ def _require_pending(row):
     return remaining
 
 
+def release(store, row):
+    """Abandon an upload and release whatever it stored.
+
+    One path for both cases: a creator who gives up, and a sweep for one nobody came back to. Two paths would
+    drift, and the second would be the one that leaks.
+
+    A finished upload is left alone — deleting a `ready` source would destroy a video the creator still wants.
+    """
+    if row["status"] != "pending":
+        return False
+    # Abort first: parts already sent are billed storage until the multipart upload is abandoned.
+    store.abort_multipart(row["object_key"], row["multipart_id"])
+    # A completed-but-unverified object can also exist, so remove it if present.
+    if store.head(row["object_key"]) is not None:
+        store.delete(row["object_key"])
+    return True
+
+
+def sweepable(row) -> bool:
+    """Whether an upload is past its window and safe to release.
+
+    Only `pending` rows: a live upload is still receiving bytes, and a finished one is a source in use.
+    """
+    return row["status"] == "pending" and _remaining(row) <= 0
+
+
 def _part_length(row, number):
     return max(0, min(PART_SIZE, row["size_bytes"] - (number - 1) * PART_SIZE))
 
@@ -144,6 +170,22 @@ def part_url(workspace_id: UUID, upload_id: UUID, number: int, response: Respons
     response.headers["Cache-Control"] = "no-store"
     url = store.sign_part(row["object_key"], row["multipart_id"], number, length, expires)
     return {"url": url, "length": length, "expires_in": expires}
+
+
+@router.delete("/{upload_id}", response_model=UploadSession)
+def abandon(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadDatabase, store: Storage):
+    """Give up on an upload and release what it stored.
+
+    Without this an abandoned upload keeps every sent part billed as storage, with nothing in the dashboard to
+    show it (Goals.md G1.2). A finished upload is refused rather than deleted, because that would destroy a
+    source the creator is still using.
+    """
+    row = _session(conn, workspace_id, upload_id, user_id, lock=True)
+    if row["status"] == "ready":
+        raise HTTPException(409, "This upload finished and cannot be abandoned. Delete the video instead.")
+    if not release(store, row):
+        return _view(row)
+    return _view(uploads.finish(conn, upload_id, "expired"))
 
 
 @router.post("/{upload_id}/finalize", response_model=UploadSession)
