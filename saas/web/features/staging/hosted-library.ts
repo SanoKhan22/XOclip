@@ -1,5 +1,6 @@
 "use client";
 
+import { isVisible, pollInterval } from "./poll-policy.mjs";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useState } from "react";
 import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
@@ -135,7 +136,14 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
       }
       return null;
     },
-    refetchInterval: 3000,
+    // One rule for every poller (Goals.md G1.5): stops when nothing is active, backs off on a hidden tab,
+    // and back off again on a failure. This used to be a bare 3000 with no visibility check, so an open
+    // background tab polled all night.
+    refetchInterval: ({ state }) => pollInterval({
+      active: active?.length ?? 0,
+      visible: isVisible(),
+      failing: Boolean(state.error),
+    }),
     staleTime: 3000,
     refetchOnMount: false,
   });
@@ -214,7 +222,13 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
     queryKey: key,
     enabled: Boolean(path && token),
     queryFn: ({ signal }) => request<Detail>(`${path}/detail`, token, { signal }),
-    refetchInterval: ({ state }) => !state.error && state.data && isActive(state.data.job) ? 2500 : false,
+    // The same rule as the list, replacing a bare 2500 that disagreed with it for no recorded reason.
+    refetchInterval: ({ state }) => pollInterval({
+      active: state.data && isActive(state.data.job) ? 1 : 0,
+      visible: isVisible(),
+      failing: Boolean(state.error),
+    }),
+    staleTime: 3000,
   });
   const [clipRevision, setClipRevision] = useState(0);
 
