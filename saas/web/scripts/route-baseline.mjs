@@ -58,7 +58,8 @@ const collect = () => ({
     return n ? { domContentLoaded: Math.round(n.domContentLoadedEventEnd), load: Math.round(n.loadEventEnd) } : null;
   })(),
   api: performance.getEntriesByType("resource")
-    .filter((r) => r.name.includes("/v1/") || r.name.includes("/api/"))
+    // Exclude the auth provider: `/auth/v1/user` matches a naive `/v1/` test and is not dashboard traffic.
+    .filter((r) => (r.name.includes("/v1/") || r.name.includes("/api/")) && !/\/auth\/v1\//.test(r.name))
     .map((r) => ({
       path: r.name.replace(location.origin, "").replace(/\/v1\/workspaces\/[0-9a-f-]+\//, "/v1/w/").replace(/\?.*/, ""),
       start: Math.round(r.startTime),
@@ -81,6 +82,8 @@ function apiSummary(routes) {
     p95TtfbMs: p95(ttfb),
     // A percentile over a handful of calls says very little, so the count travels with it.
     sample: durations.length,
+    // A 2xx from the app's own namespace is the only proof the session was accepted; a 401 is a signed-out run.
+    ok: entries.some((e) => e.status >= 200 && e.status < 300),
     // A null percentile because nothing was requested is not the same as one that could not be measured.
     note: durations.length ? undefined : "no API responses were observed; an anonymous run makes none",
   };
@@ -132,8 +135,10 @@ async function measureLoop(page, steps, label) {
       const t0 = Date.now();
       if (step.click) {
         await page.locator(step.click).first().click({ timeout: 10000 }).catch(() => {});
+      } else if (step.back) {
+        await page.goBack({ timeout: 10000 }).catch(() => {});
       } else if (step.path) {
-        await page.evaluate((p) => { history.pushState(null, "", p); window.dispatchEvent(new PopStateEvent("popstate")); }, step.path).catch(() => {});
+        await page.goto(`${BASE}${step.path}`, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {});
       }
       const contentMs = await until(page, step.expect);
       const after = await page.evaluate(() => performance.getEntriesByType("navigation").length).catch(() => -1);
@@ -238,7 +243,7 @@ try {
     await page.waitForTimeout(5000);
     artifact.loops.push(await measureLoop(page, [
       { name: "home-to-video", click: "a.saved-video-card, button.saved-video-card", expect: "clips of this video" },
-      { name: "video-to-home", path: "/", expect: "what do you want to clip" },
+      { name: "video-to-home", back: true, expect: "what do you want to clip" },
     ], "home-video-home"));
   } else {
     artifact.skipped.push({ label: "project-direct", reason: "no completed project card found for this profile" });
@@ -304,11 +309,11 @@ artifact.auth = {
   // Decided from observed behaviour, not from the DOM: a signed-in dashboard calls /v1/me/bootstrap, and an
   // anonymous one issues no /v1/ request at all. This build renders an empty `main` before hydration, so every
   // text and button probe returned nothing and both earlier guesses were wrong.
-  signedIn: api.requests > 0,
+  signedIn: api.ok,
   note: !SESSION ? "no session was provided, so authenticated routes were skipped by design"
     : seeded === null ? "the session value was not valid JSON, so nothing was seeded"
-    : api.requests > 0 ? "a session was seeded and the dashboard made authenticated API calls"
-    : "a session was seeded but no authenticated API call was made: the token was rejected or expired",
+    : api.ok ? "a session was seeded and the dashboard made authenticated API calls"
+    : "a session was seeded but every API call was rejected: the token was invalid, expired, or refused",
 };
 artifact.api = api;
 artifact.firstFrame = artifact.routes.map((r) => ({

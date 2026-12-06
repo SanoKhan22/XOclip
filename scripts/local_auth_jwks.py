@@ -15,7 +15,7 @@ import ssl
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -50,16 +50,37 @@ def mint(private, issuer, subject, *, email="load@example.test", seconds=3600):
 
 
 class JwksHandler(BaseHTTPRequestHandler):
+    # One connection per request would close before a browser's follow-up arrives.
+    protocol_version = "HTTP/1.1"
+
     document = {}
     # The API verifies the token against the keys and then asks the issuer who the user is. The second call is
     # what makes a session "live", so an authenticating test has to answer it too.
     user = {}
+
+    def _cors(self):
+        """Allow the dashboard origin, echoing whatever headers the preflight asked for.
+
+        The issuer is a different origin from the app, so a browser preflights every request and refuses it
+        unless each header is named. A fixed list went stale the moment supabase-js added
+        `x-supabase-api-version`, which broke a request that curl served without complaint.
+        """
+        self.send_header("access-control-allow-origin", "*")
+        self.send_header("access-control-allow-headers",
+                         self.headers.get("access-control-request-headers", "authorization, apikey, content-type"))
+        self.send_header("access-control-allow-methods", "GET, POST, PUT, OPTIONS")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
 
     def _reply(self, payload):
         body = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(body)))
+        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -75,6 +96,7 @@ class JwksHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(body)))
+        self._cors()
         self.end_headers()
         self.wfile.write(body)
 
@@ -91,7 +113,7 @@ def serve_jwks(jwk, cert=None, key=None, user=None):
     """
     JwksHandler.document = {"keys": [jwk]}
     JwksHandler.user = user or {}
-    server = HTTPServer(("127.0.0.1", 0), JwksHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), JwksHandler)
     if cert and key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
