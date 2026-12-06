@@ -62,6 +62,33 @@ session rather than held fixed, and it is the only setting under which 300 is su
 anonymous and its verdict reads `the run was anonymous`. A passing authenticated profile still requires a real
 token against a staging origin.
 
+## The authenticated profile, measured locally
+
+The generator's authenticated mode had never been exercised because no session token exists in this worktree.
+`scripts/serve_authenticated.py` starts the **real** app — same `create_app`, same `CreatorSessions.verify`,
+same membership checks — against a local JWKS over TLS, and mints a genuine ES256 token, so the measured path is
+the one a signed-in creator takes rather than a bypass.
+
+Measured 2026-12-06, `--profile prefetch-off`, concurrency 32, against the locally served API:
+
+| Offered | Achieved | Failed | p95 | Verdict |
+| ---: | ---: | ---: | ---: | --- |
+| 100 | 100.87 | 0 | — | **PASS** |
+| 200 | 199.17 | 0 | — | pass |
+| 200 | 199.83 | 0 | — | pass |
+| 200 | 202.27 | 1 (`503`) | 1101 ms | fail — one request |
+| 300 | 226.8 | 0 | 1090 ms | fail — did not sustain 300 |
+
+**The single `503` did not reproduce.** Two clean repeats at 200 offered returned `{'200': 2390}` and
+`{'200': 2398}` with zero failures, so it is a one-off rather than a capacity limit and should not be read as a
+saturation finding — the same lesson this project has had to learn repeatedly. The 300 reading is a genuine
+shortfall on this local server and is reported as such rather than rounded into a pass.
+
+**What this does not establish.** It is not the live gate: the API ran on this machine, not the Modal
+deployment, and latency is dominated by a local Postgres rather than a regional round trip. The gate still needs
+a real invited account through 8769. It does establish that the authenticated path is measurable end to end and
+that the verdict logic accepts a good run and rejects a bad one.
+
 ## Local API and database load check
 
 Run `python -m scripts.check_hosted_capacity --backlog 10000 --submissions 200 --concurrency 10` in the hosted test environment. Set `XOCLIP_CAPACITY_DATABASE_URL` to a fresh local `xoclip_capacity_*` database with the migrations and test grants from the hosted CI job. The script refuses populated databases and expects a local connection. The role needs the same table and column privileges as the hosted test role.
