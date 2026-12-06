@@ -55,6 +55,21 @@ class AcquiringSource(BaseModel):
     reason: str | None = None
 
 
+class AcquisitionStatus(BaseModel):
+    """What the dashboard needs to render the source card honestly.
+
+    `empty` is a real state, not an error: nobody has started this recording, which is when the confirm button
+    should submit. `retryable` exists so a client does not have to infer it from `state` and get the inference
+    wrong -- retrying while a download runs would start a second one.
+    """
+
+    state: Literal["empty", "pending", "ready", "failed"]
+    source_id: UUID | None = None
+    source_seconds: int | None = None
+    reason: str | None = None
+    retryable: bool = False
+
+
 class VodJobInput(BaseModel):
     """What the dashboard already knows from the preview, resent so admission needs no second lookup."""
 
@@ -174,7 +189,7 @@ def submit_vod(workspace_id: UUID, creator_id: UUID, body: VodJobInput, request:
         # Rejected rather than clamped: a clamp would deliver a partial recording nobody asked for.
         raise SourceError(SourceReason.too_long, "This recording is too long to import.")
 
-    existing = uploads_data.acquiring_for(conn, workspace_id, body.video_id)
+    existing = uploads_data.acquiring_active_for(conn, workspace_id, body.video_id)
     if existing is not None:
         return _acquiring_view(existing)
 
@@ -238,6 +253,24 @@ def video_thumbnail(value):
     if parts.scheme != "https" or parts.netloc != "static-cdn.jtvnw.net" or not parts.path:
         return None
     return cover
+
+
+@router.get("/twitch-vod/status", response_model=AcquisitionStatus)
+def acquisition_status(workspace_id: UUID, creator_id: UUID, response: Response, user_id: UserId, conn: Database,
+                       video_id: str = Query(min_length=1, max_length=24)):
+    """Whether a recording has been fetched, is being fetched, or was never started."""
+    authorize(conn, workspace_id, user_id, response)
+    row = uploads_data.acquiring_for(conn, workspace_id, video_id)
+    if row is None:
+        # Nothing started. A 200 with `empty` rather than a 404, because this is a normal state a client asks
+        # about on every paste rather than an error.
+        return AcquisitionStatus(state="empty")
+    if row["status"] == "ready":
+        return AcquisitionStatus(state="ready", source_id=row["id"], source_seconds=row["source_seconds"])
+    if row["status"] == "pending":
+        return AcquisitionStatus(state="pending", source_id=row["id"])
+    return AcquisitionStatus(state="failed", source_id=row["id"], reason=row["acquisition_reason"],
+                             retryable=True)
 
 
 @router.get("/twitch-vods", response_model=RecordingsPage)

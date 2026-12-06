@@ -26,7 +26,25 @@ def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_re
 
 
 def acquiring_for(conn, workspace_id, source_ref):
-    """The source already being acquired for this recording, if any, so a double click fetches once."""
+    """The most recent source for this recording, whatever became of it.
+
+    A `rejected` row is included deliberately: the status surface has to report a failure rather than "empty", or
+    the dashboard offers a first submit where it should offer a retry. The submission endpoint uses
+    `acquiring_active_for` instead, which does exclude rejected rows so a retry can proceed.
+    """
+    return conn.execute(
+        """SELECT * FROM xoclip.upload_sessions
+        WHERE workspace_id = %s AND source_ref = %s
+        ORDER BY created_at DESC LIMIT 1""",
+        (workspace_id, source_ref),
+    ).fetchone()
+
+
+def acquiring_active_for(conn, workspace_id, source_ref):
+    """A source that is still coming or already here, so a double click fetches once.
+
+    Excludes `rejected` so the creator can retry a failed acquisition.
+    """
     return conn.execute(
         """SELECT * FROM xoclip.upload_sessions
         WHERE workspace_id = %s AND source_ref = %s AND status IN ('pending', 'ready')""",
