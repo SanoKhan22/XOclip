@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from starlette.datastructures import Headers, MutableHeaders
 
-from . import build
+from . import build, trace
 
 _request_metrics: ContextVar[dict[str, float] | None] = ContextVar("api_request_metrics", default=None)
 
@@ -39,6 +39,7 @@ class RequestTiming:
         supplied = Headers(scope=scope).get("x-request-id")
         request_id = build.request_id(supplied)
         token = _request_metrics.set(phases)
+        id_token = trace.bind(request_id)
 
         async def send_with_timing(message):
             if message["type"] == "http.response.start":
@@ -57,4 +58,5 @@ class RequestTiming:
         try:
             await self.app(scope, receive, send_with_timing)
         finally:
+            trace.release(id_token)
             _request_metrics.reset(token)

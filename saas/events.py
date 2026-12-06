@@ -20,4 +20,10 @@ def configure():
 def emit(event, *, job_id, attempt_id, component, level=logging.INFO, **fields):
     entry = {"event": event, "job_id": str(job_id), "attempt_id": str(attempt_id), "component": component,
              "revision": os.getenv("XOCLIP_REVISION", "unknown"), **fields}
+    # The visit that caused this work, when there was one. A worker event has no visit and must not
+    # invent one, so the key is omitted rather than filled with a placeholder.
+    from .api import trace
+    visit = trace.request_id()
+    if visit:
+        entry["request_id"] = visit
     log.log(level, json.dumps(entry, separators=(",", ":")))
