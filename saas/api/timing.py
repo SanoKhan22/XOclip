@@ -5,7 +5,9 @@ from contextvars import ContextVar
 from time import perf_counter
 from uuid import uuid4
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+
+from . import build
 
 _request_metrics: ContextVar[dict[str, float] | None] = ContextVar("api_request_metrics", default=None)
 
@@ -33,7 +35,9 @@ class RequestTiming:
             return
         started = perf_counter()
         phases: dict[str, float] = {}
-        request_id = uuid4().hex
+        # A caller may name the request so its own report can quote the same id; an unsafe one is replaced.
+        supplied = Headers(scope=scope).get("x-request-id")
+        request_id = build.request_id(supplied)
         token = _request_metrics.set(phases)
 
         async def send_with_timing(message):
@@ -42,6 +46,12 @@ class RequestTiming:
                 headers = MutableHeaders(scope=message)
                 headers.append("Server-Timing", ", ".join(f"{key};dur={value:.2f}" for key, value in phases.items()))
                 headers["X-Request-ID"] = request_id
+                # Which build answered. Without this a result cannot be attributed to a deployment, which
+                # is the confusion Goals.md G0.1 exists to remove.
+                identity = build.identity()
+                headers["X-XOclip-Build"] = identity["revision"]
+                if "region" in identity:
+                    headers["X-XOclip-Region"] = identity["region"]
             await send(message)
 
         try:

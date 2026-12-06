@@ -14,7 +14,13 @@ eu_image = api_image.env({
     "XOCLIP_HOSTED_LOCAL_JWT": "1",
     "XOCLIP_HOSTED_POOL_SIZE": "2",
     "XOCLIP_HOSTED_TRANSACTION_POOLER": os.environ.get("XOCLIP_HOSTED_TRANSACTION_POOLER", "0"),
+    # Which build this is. Without it every response reports `unknown` and a measured result cannot be
+    # attributed to a deployment, which is the gap Goals.md G0.1 closes. The processing workers already
+    # set this; the API did not.
+    "XOCLIP_REGION": "eu-west",
 })
+if os.environ.get("XOCLIP_REVISION"):
+    eu_image = eu_image.env({"XOCLIP_REVISION": os.environ["XOCLIP_REVISION"]})
 
 
 @app.function(image=eu_image, secrets=[api_secret, storage_secret, operator_secret, quota_owner_secret, *twitch_secrets],

@@ -17,9 +17,13 @@ quota_owner_secret = modal.Secret.from_name("xoclip-staging-quota-owner",
 api_image = (
     database_image.apt_install("ffmpeg", "ca-certificates")
     .env({"XOCLIP_HOSTED_MAX_DAILY_JOBS": os.environ.get("XOCLIP_STAGING_DAILY_JOBS", "3"),
-          "XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS": "1200"})
+          "XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS": "1200",
+          # Which build answered, so a measured result can be attributed to a deployment.
+          "XOCLIP_REGION": os.environ.get("XOCLIP_REGION", "us-east")})
 
 )
+if os.environ.get("XOCLIP_REVISION"):
+    api_image = api_image.env({"XOCLIP_REVISION": os.environ["XOCLIP_REVISION"]})
 
 
 twitch_secrets = [modal.Secret.from_name("xoclip-twitch-api", required_keys=[
