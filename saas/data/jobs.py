@@ -82,6 +82,11 @@ def create(conn, workspace_id, source_id, user_id, idempotency_key, source_secon
 
 def for_member(conn, workspace_id, job_id, user_id, *, lock=False, include_deleted=False):
     query = """SELECT jobs.*, uploads.filename,
+            -- Needed here too, or `outcome` is always None on the detail endpoint; `jobs.*` does not carry it.
+            (SELECT count(*)
+             FROM xoclip.clip_artifacts AS c
+             JOIN xoclip.job_attempts AS a ON a.id = c.attempt_id
+             WHERE a.job_id = jobs.id AND a.status = 'done' AND c.deleted_at IS NULL) AS clip_count,
             CASE WHEN jobs.status = 'queued' AND jobs.cancel_requested_at IS NULL THEN
               (SELECT count(*)
                FROM xoclip.job_attempts AS ahead
@@ -127,7 +132,9 @@ RECENT_JOB_ROWS = f"""SELECT {JOB_CARD_COLUMNS}, uploads.source_seconds, publish
                  (array_agg(c.thumbnail_key ORDER BY c.start_seconds, c.clip_id)
                     FILTER (WHERE c.thumbnail_key IS NOT NULL))[1] AS thumbnail_key
           FROM xoclip.clip_artifacts c JOIN xoclip.job_attempts a ON a.id = c.attempt_id
-          WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done' AND jobs.status = 'done'
+          -- No `jobs.status = 'done'` guard: a job that failed or was cancelled can still have delivered a
+          -- playable clip, and hiding it would report that delivery as a failure (Goals.md G1.4).
+          WHERE c.deleted_at IS NULL AND a.job_id = jobs.id AND a.status = 'done'
         ) published ON true"""
 
 

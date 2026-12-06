@@ -112,5 +112,36 @@ class PartialSuccessTests(unittest.TestCase):
         self.assertEqual(outcome("cancelled", 0), "cancelled")
 
 
+
+class DetailEndpointTests(unittest.TestCase):
+    """The detail query must supply clip_count, or `outcome` is silently always None.
+
+    This was a real defect: `for_member` selects `jobs.*`, which has no clip count, so the rule above would
+    never have fired on the endpoint a caller actually reads.
+    """
+
+    def test_the_detail_query_counts_delivered_clips(self):
+        import re
+        from pathlib import Path
+        source = Path(__file__).resolve().parents[1] / "saas" / "data" / "jobs.py"
+        text = source.read_text()
+        detail = text[text.index("def for_member"):text.index("_JOB_SELECT")] if "_JOB_SELECT" in text else text
+        self.assertIn("AS clip_count", detail)
+
+    def test_a_finished_job_is_not_hidden_behind_a_done_status_guard(self):
+        # Counting clips only when the job is `done` makes a delivered clip invisible on a failed job, which
+        # is exactly the case partial success exists for.
+        from pathlib import Path
+        text = (Path(__file__).resolve().parents[1] / "saas" / "data" / "jobs.py").read_text()
+        self.assertNotIn("AND jobs.status = 'done'", text)
+
+    def test_the_shared_column_list_does_not_select_clip_count(self):
+        # RECENT_JOB_ROWS already adds clip_count; a second copy in JOB_CARD_COLUMNS would be a duplicate column.
+        from pathlib import Path
+        text = (Path(__file__).resolve().parents[1] / "saas" / "data" / "jobs.py").read_text()
+        cards = text[text.index("JOB_CARD_COLUMNS ="):text.index("RECENT_JOB_ROWS")]
+        self.assertNotIn("AS clip_count", cards)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
