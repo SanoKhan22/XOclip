@@ -22,11 +22,22 @@ class ClipDefaults(BaseModel):
     min_len: int = Field(default=15, ge=5, le=120)
     max_len: int = Field(default=60, ge=10, le=180)
     max_clips: int = Field(default=6, ge=1, le=20)
+    # A time window inside the source. `studio/recorded.py` already honours these, but `extra="forbid"` meant a
+    # client could not send them, so the dashboard's range could not reach the worker (Goals.md G1.3 step 7).
+    range_start: int | None = Field(default=None, ge=0)
+    range_end: int | None = Field(default=None, ge=1)
+    # The renderer produces one vertical output today. Accepting another ratio would promise a shape it cannot
+    # make, so the option is a constant rather than free text.
+    aspect: Literal["9:16"] = "9:16"
+    # "new" cuts for the first time; "reclip" asks for another selection pass over the same source.
+    version_mode: Literal["new", "reclip"] = "new"
 
     @model_validator(mode="after")
     def check_range(self):
         if self.min_len >= self.max_len:
             raise ValueError("Minimum clip length must be shorter than maximum clip length.")
+        if self.range_start is not None and self.range_end is not None and self.range_start >= self.range_end:
+            raise ValueError("The end of the range must come after its start.")
         return self
 
 
