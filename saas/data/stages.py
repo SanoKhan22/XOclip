@@ -59,23 +59,6 @@ def classify(label: str | None) -> Stage:
     return Stage.unknown
 
 
-def record(stage: Stage, label: str) -> dict[str, str]:
-    """One timeline entry: the machine name and the sentence a person reads."""
-    return {"stage": stage.value, "label": label}
-
-
-def add(timeline: dict[str, float], stage: Stage, *, at: float) -> dict[str, float]:
-    """Record when a stage began, keeping the first time it was seen.
-
-    First-seen wins because a repeated checkpoint is not new information: letting a later report move the
-    clock would make every duration depend on how often the worker happened to call back.
-    """
-    key = stage.value
-    if key not in timeline:
-        timeline[key] = at
-    return timeline
-
-
 def spans(timeline: dict[str, float]) -> dict[str, float]:
     """Durations between consecutive recorded stages that actually both happened.
 
