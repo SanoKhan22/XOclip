@@ -5,14 +5,17 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 import re
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from .source_codes import SourceError, SourceReason
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
+from typing import Literal
 
 from saas.data import creators, jobs
+from saas.data import uploads as uploads_data
+from saas.workers.acquire import MAX_SOURCE_SECONDS
 from .auth import has_job_quota_exemption
 from .creators import Creator, authorize, find
 from .dependencies import Database, UserId
@@ -34,6 +37,32 @@ class SourceRange(BaseModel):
 
 class CheckedRange(SourceRange):
     source_seconds: int
+
+
+class AcquiringSource(BaseModel):
+    """A source being fetched from Twitch.
+
+    Deliberately not `UploadSession`: there are no parts to receive and no upload expiry, and reusing that model
+    would make a client render an upload progress bar for something it never sends.
+    """
+
+    id: UUID
+    status: Literal["pending", "ready", "rejected", "expired"]
+    source_kind: str
+    source_ref: str | None = None
+    source_seconds: int | None = None
+    # Present only when the acquisition refused, so the dashboard can say why instead of showing a spinner.
+    reason: str | None = None
+
+
+class VodJobInput(BaseModel):
+    """What the dashboard already knows from the preview, resent so admission needs no second lookup."""
+
+    url: str = Field(max_length=500)
+    video_id: str = Field(max_length=24)
+    duration_seconds: int = Field(strict=True, ge=0)
+    title: str = Field(default="Twitch recording", max_length=200)
+    source_range: SourceRange | None = None
 
 
 class LinkInput(BaseModel):
@@ -115,6 +144,54 @@ def metadata(request):
     if client is None:
         raise HTTPException(503, "Twitch preview is not configured for this deployment.")
     return client
+
+
+@router.post("/twitch-vod/jobs", response_model=AcquiringSource, status_code=202)
+def submit_vod(workspace_id: UUID, creator_id: UUID, body: VodJobInput, request: Request, response: Response,
+               user_id: UserId, conn: Database):
+    """Prepare a Twitch recording as a source without creating a job.
+
+    The contract stays single on purpose (Goals.md G1.3, D7): this creates the same `pending` source row an
+    upload creates and starts the acquisition. Once the worker marks it `ready`, the ordinary `POST /jobs`
+    admits it -- one admission path, one idempotency rule, one allowance check.
+    """
+    authorize(conn, workspace_id, user_id, response)
+    channel = find(conn, workspace_id, creator_id)["twitch_channel"]
+    if channel is None:
+        raise SourceError(SourceReason.channel_not_connected, "Connect a Twitch channel in Creator Setup first.")
+    url = VOD.fullmatch(body.url.strip())
+    if not url:
+        raise SourceError(SourceReason.malformed_url, "Paste a Twitch recorded video URL.")
+    if body.duration_seconds < 1:
+        raise SourceError(SourceReason.no_duration, "This video does not have a recorded duration yet.")
+    seconds = body.duration_seconds
+    if body.source_range is not None:
+        if not body.source_range.start_seconds < body.source_range.end_seconds <= seconds:
+            raise SourceError(SourceReason.invalid_range,
+                              "Choose an end time after the start and within the recording.")
+        seconds = body.source_range.end_seconds - body.source_range.start_seconds
+    if seconds > MAX_SOURCE_SECONDS:
+        # Rejected rather than clamped: a clamp would deliver a partial recording nobody asked for.
+        raise SourceError(SourceReason.too_long, "This recording is too long to import.")
+
+    existing = uploads_data.acquiring_for(conn, workspace_id, body.video_id)
+    if existing is not None:
+        return _acquiring_view(existing)
+
+    source_id = uuid4()
+    row = uploads_data.create_acquiring(conn, source_id, workspace_id, user_id, body.title,
+                                        body.video_id, seconds)
+    dispatch = getattr(request.app.state, "acquire_dispatch", None)
+    if dispatch is not None:
+        dispatch(str(source_id))
+    return _acquiring_view(row)
+
+
+def _acquiring_view(row):
+    """The dashboard needs the source id to follow acquisition, and whether it is still being fetched."""
+    return {"id": row["id"], "status": row["status"], "source_kind": row["source_kind"],
+            "source_ref": row["source_ref"], "source_seconds": row["source_seconds"],
+            "reason": row.get("acquisition_reason")}
 
 
 @router.put("/twitch-channel", response_model=Creator)

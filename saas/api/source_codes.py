@@ -28,6 +28,8 @@ class SourceReason(str, Enum):
     invalid_range = "invalid_range"
     range_exceeds_allowance = "range_exceeds_allowance"
     provider_unavailable = "provider_unavailable"
+    # The recording is longer than the import limit. Distinct from `invalid_range`, which is a bad selection.
+    too_long = "too_long"
 
 
 # Status codes chosen so the client's generic handling does the right thing without a special case:
@@ -43,6 +45,7 @@ _STATUS = {
     SourceReason.invalid_range: 422,
     SourceReason.range_exceeds_allowance: 429,
     SourceReason.provider_unavailable: 503,
+    SourceReason.too_long: 422,
 }
 
 

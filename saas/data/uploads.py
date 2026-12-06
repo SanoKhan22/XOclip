@@ -10,6 +10,30 @@ def create(conn, upload_id, workspace_id, user_id, filename, size, key, multipar
     ).fetchone()
 
 
+def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_ref, source_seconds):
+    """A source that a worker will fetch, rather than one a browser sends.
+
+    Same table and the same `ready` shape as an upload once it lands, so admission keeps a single path
+    (Goals.md G1.3). No multipart id and no size yet: neither is known until the download finishes.
+    """
+    return conn.execute(
+        """INSERT INTO xoclip.upload_sessions
+        (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status,
+         source_kind, source_ref, source_seconds)
+        VALUES (%s, %s, %s, %s, 0, %s, NULL, 'pending', 'twitch_vod', %s, %s) RETURNING *""",
+        (source_id, workspace_id, user_id, filename, str(source_id), source_ref, source_seconds),
+    ).fetchone()
+
+
+def acquiring_for(conn, workspace_id, source_ref):
+    """The source already being acquired for this recording, if any, so a double click fetches once."""
+    return conn.execute(
+        """SELECT * FROM xoclip.upload_sessions
+        WHERE workspace_id = %s AND source_ref = %s AND status IN ('pending', 'ready')""",
+        (workspace_id, source_ref),
+    ).fetchone()
+
+
 def for_member(conn, workspace_id, upload_id, user_id, *, lock=False):
     query = """SELECT uploads.*
         FROM xoclip.upload_sessions AS uploads
