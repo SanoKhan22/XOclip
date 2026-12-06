@@ -98,7 +98,8 @@ jobs:
           twitch_source=saas/data/migrations/0021_twitch_source.sql
           stage_times=saas/data/migrations/0023_job_stage_times.sql
           upload_abandoned=saas/data/migrations/0024_upload_abandoned_status.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices" "$transcripts" "$twitch_source" "$dimensions" "$stage_times" "$upload_abandoned"; do
+          acquired=saas/data/migrations/0025_acquired_source_no_multipart.sql
+          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices" "$transcripts" "$twitch_source" "$dimensions" "$stage_times" "$upload_abandoned" "$acquired"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -169,6 +170,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$dimensions"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$stage_times"
           docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$upload_abandoned"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$acquired"
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

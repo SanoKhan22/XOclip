@@ -145,6 +145,36 @@ A VOD can be hours long and byte-heavy. Before building, decide and record:
 Without those numbers this feature can spend more in R2 than the pilot earns. That is a pricing question, not an
 engineering one, and it should be answered before the acquisition worker is written.
 
+### Answered 2026-12-06
+
+Rates from the [Cloudflare R2 pricing page](https://developers.cloudflare.com/r2/pricing/) (fetched 2026-12-06,
+"Last updated Oct 30, 2026"): **Standard storage $0.015 per GB-month**, **egress free**, and
+**`AbortMultipartUpload` is a free operation**. Free tier is 10 GB-month of storage per month.
+
+Bitrate is an **assumption**, not a measurement: no local sample VOD exists in this tree, so the arithmetic uses
+Twitch's own source-quality ladder and shows the working so a reader can substitute their own figure.
+
+| VOD | At 3 Mbps (720p) | At 6 Mbps (1080p60) | At 8 Mbps (1080p60 high) |
+| --- | ---: | ---: | ---: |
+| 1 h, held 30 days | 1.35 GB → **$0.020** | 2.70 GB → **$0.041** | 3.60 GB → **$0.054** |
+| 6 h, held 30 days | 8.10 GB → **$0.122** | 16.20 GB → **$0.243** | 21.60 GB → **$0.324** |
+| 6 h, deleted same day | 8.10 GB → **$0.004** | 16.20 GB → **$0.008** | 21.60 GB → **$0.011** |
+
+**Decisions.**
+
+1. **Maximum length: 6 hours, reject above it** rather than clamp. A clamp would silently deliver a partial
+   recording the creator did not ask for, and the whole 6 h worst case costs $0.32 even held a full month — far
+   below the cost of the render itself, so there is no reason to be clever. Rejecting is also a typed refusal the
+   UI can explain.
+2. **Cost against the A3 budget: negligible.** The worst case is $0.324, about 1% of the $30 monthly allowance,
+   and that is with the VOD held 30 days at the highest assumed bitrate. There is no pricing obstacle to the pilot.
+3. **Delete the R2 source once the job is terminal.** Deleting is free and reduces the 6 h case from $0.243 to
+   $0.008 — a 30× reduction. The clips are what the creator keeps; the source is an input. This also matches how
+   a failed acquisition already cleans up after itself (see `uploads.release`).
+
+The free tier (10 GB-month) covers roughly a dozen 6 h VODs held a month, so the pilot's storage cost is
+effectively zero until it reaches that volume.
+
 ## Order of work
 
 1. **Schema**: `source_kind`, `source_ref`, partial unique index, migration `0021`.
