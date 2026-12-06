@@ -453,6 +453,34 @@ Check a subtask when its expected result is observed and linked in [Progress](PR
 - [x] **R2c. Promote and verify the default.** Validate nginx with `docker exec xoclip-creator-local nginx -t` before reload. Repeat R1 through ordinary 8769 traffic without header injection. Confirm the new default serves bootstrap for the regular creator, anonymous private reads return 401, and off-origin writes return 403. Under the agreed live test ceiling, submit one short synthetic MP4 through normal 8769. Correlate admission, worker claim and publication. Verify queued → running → done, one usage reservation and playback of the published clip.
 - [x] **R2d. Verify recovery from a bad rollout.** Rehearse restoring the previous proxy target and export on the candidate environment. Keep a known-good export copy with `npm run export:snapshot` and roll back proxy and export together — see [Rolling back the dashboard export](HOSTED-STAGING.md#rolling-back-the-dashboard-export). Verify saved projects still open and keep jobs, database records and media in place. If default promotion fails its checks or introduces an auth or write regression, restore the reviewed pair, record the failed check and reopen its task. Leave the rollback origin available after a successful promotion.
 
+### R2e. What this branch has that the deployment does not
+
+Nothing in the G0/G1 work is live. The running app is a fixtures export against an API that predates G0.1. The
+release below is ordered so a failure at any step leaves the previous state working.
+
+- [ ] **Migrations first, and only these.** `0021_twitch_source`, `0022_clip_dimensions`, `0023_job_stage_times`,
+  `0024_upload_abandoned_status`, `0025_acquired_source_no_multipart`. All five are additive except `0024` and
+  `0025`, which **widen** existing constraints (`upload_sessions_status_check` gains `expired`;
+  `multipart_id`/`size_bytes` relax for `twitch_vod`). Widening a `CHECK` is safe against code that does not use
+  the new values; narrowing it would not be. Apply in numeric order and verify with
+  `select pg_get_constraintdef(oid) from pg_constraint where conname like 'upload_sessions%';`
+- [ ] **Worker, then API.** `modal deploy -m saas.workers.modal_app` registers `acquire_source` before either API
+  can dispatch to it — deploying the API first would make `acquire_dispatch` raise `Function.from_name` at
+  request time. Then `modal deploy saas/workers/modal_api.py` and `modal_api_eu.py`.
+- [ ] **Verify the API now reports a build.** `curl -sI <api>/v1/me/profile | grep -i x-xoclip-build` must return
+  the revision, not `unknown`. This is the check A2 could not pass before deployment.
+- [ ] **Web export, stamped.** `XOCLIP_REVISION=$(git rev-parse --short HEAD) npm run export` — the variable must
+  be set **during** the build; exporting it afterwards silently produces `data-build="unknown"`, which happened
+  once in this session.
+- [ ] **Re-run the G0 gate signed in.** With `XOCLIP_BASELINE_SESSION` set,
+  `node saas/web/scripts/route-baseline.mjs --profile … --out docs/baselines/route-baseline.json`. The four
+  skipped routes (settings-profile, project-direct, creator-tabs, touch) must stop being skipped, and
+  `build.agree` must become `true` rather than `null`.
+- [ ] **Rollback.** Restore the previous export with `npm run export:snapshot` and redeploy the prior Modal
+  revisions. The migrations are additive, so rollback does not require reverting them — leave them in place.
+
+Estimated cost of the whole release plus one gate run: **about $0.25** against the measured $28.69 headroom.
+
 ### R3. Measure dashboard capacity separately from video processing
 
 - [x] **R3a. Define the staging workload in requests per second.** Defined in
