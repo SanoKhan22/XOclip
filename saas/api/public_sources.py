@@ -57,6 +57,12 @@ class PublicVodCard(BaseModel):
     broadcaster_name: str
     thumbnail_url: str | None = None
     recorded_at: str | None = None
+    # G1.1 asks the preflight to return "language when known" and the bounds a client needs to refuse early.
+    # Twitch does not state a language, so this is None there and filled in by providers that do.
+    language: str | None = None
+    # The import limit, reported so the composer can disable Clip before a person presses it instead of after
+    # the request fails with `too_long`.
+    max_import_seconds: int = MAX_SOURCE_SECONDS
 
 
 def _video_id(value: str) -> str:
