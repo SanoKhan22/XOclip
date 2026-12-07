@@ -9,17 +9,26 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-**Active: roadmap 03a — paste a public Twitch recording on Home.** Built 2026-12-05 and verified against a live public
-recording; **one step remains: deploy the EU API** so the new session-free route exists on 8769.
+**G1 is complete.** G1.1–G1.4 are verified live; G1.5 polling shipped and auto-import is deferred by the owner, who
+chose that deliberately (*"we can skip this now but it is important feature"*) and is recorded in
+[Goals](research/Goals.md#g1-slices).
 
-State: `POST /v1/public/twitch-vod` answers **200 with a real card** when run locally (id `2947296751`, "GTAVI Countdown",
-4,255 s, real thumbnail), and the signed-out Home surface renders that card with a working range and MP4 fallback. Through
-8769 it currently returns **404**, because the deployed EU Modal app predates the route. Checks and files are in
-[Execution](EXECUTION.md#roadmap-03a--public-twitch-recording-on-home).
+Three import providers answer from the Home and Videos bars, with no "Preview" button: Twitch recordings, public
+Google Drive files, and YouTube videos. Twitch and Drive are proven end to end. **YouTube resolves and merges on the
+worker but is refused through the live worker by the datacenter-IP bot check** — measured, not assumed, and the one
+honest gap. Fixing it needs cookies from a signed-in account, or an upload path for YouTube sources.
 
-Next concrete action: deploy `saas.workers.modal_api_eu` so the route exists, then run the browser check signed out
-through 8769 and add the mobile pass. After 03a, 03b gives signed-out jobs a bounded guest session so a visitor can
-actually submit, then 03c applies channel matching in Creator Clips.
+Next concrete action, in order:
+
+1. Decide YouTube: cookies, or record the limitation and offer "download and upload" instead.
+2. Finish the >100 MB Drive confirm-token flow, which is implemented from Drive's documented behaviour but has never
+   been exercised — no file above the scan threshold was available.
+3. Prove the deliberate upload interruption and the reload-during-processing case, the two live-gate items left open.
+
+G2 and G3 (the edit document, local compositor and revision-pinned export) are not started and were explicitly
+excluded from this goal. They are what makes a style change cost nothing; until they exist every visual edit
+re-renders on Modal.
+
 
 Capacity work is parked. R3b is open with no proven ceiling, and the 300 ms end-to-end latency gate is unresolved; both
 wait until before a wider pilot unless they expose a defect in this release.
@@ -1783,6 +1792,7 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 | 2026-11-30 | Start the foundation branch from the initial release in a separate worktree. | The initial release can be run and tested as each responsibility is separated. Keep the existing SaaS work available for comparison. |
 | 2026-11-30 | Keep the engine, hosted API, worker, and web app in separate components in one repository. | Each hosted component can be built, verified, and rolled back independently. |
 | 2026-11-30 | Keep Modal, Supabase, R2, and a single Next.js frontend as the hosted pilot stack. | The application can start with a small, measurable deployment and add capacity as creator demand grows. |
+| 2026-12-07 | Finish G1: three providers, proven resumable upload, and the defects that only running it could find. | G1.1-G1.4 are complete and verified live; G1.5 polling shipped and auto-import is deferred by the owner. What this round actually changed, and each item was found by running the thing rather than reading it: (1) Google Drive imports work end to end - source `375c6441` came back ready at 33,223,736 bytes, and a ranged import of 10-40 s produced a 31 s window. (2) The Drive duration is read from a 256 KiB range request rather than a 33 MB download, because `moov` sits at byte 36; both real files report correctly. (3) YouTube resolves metadata and merges audio on the worker (68 s, 5,815,446 bytes, ffprobe confirming both streams) but is refused through the live worker by the datacenter-IP bot check, measured across five player clients - `android` downloads while the default web client refuses, and after roughly a dozen probes from one IP every client refuses, so the client choice buys headroom and not immunity. (4) Four defects surfaced only by running: `create_acquiring` hardcoded `twitch_vod`; `acquiring_active_for` matched on reference without the kind; every failure sentence named Twitch regardless of provider; and the API image installed ffmpeg but not yt-dlp, so a YouTube lookup raised ModuleNotFoundError that the handler reported as "that video could not be read" - blaming the link for our own missing dependency. (5) `ClipDefaults.version_mode` was accepted and never read by `studio/recorded.py`; `mode`/`recipe_version`/`caption_language` are now real, `edit_only` skips curation, and `visual` is recorded as accepted-but-not-implemented rather than left to look finished. Resumable upload is proven against the real bucket: part 1 sent, parts listed, resumed without retransmitting, sha256 matched. G1 live gate passed on job `ce7895d4` - 5 clips all inside the requested 10-30 s bounds, playback `readyState 4` at 1080x1920, and `stage_times` carrying all five stages, which is also the G1.4 vocabulary fix observed on a real job. Not proven: a complete YouTube download through the worker, the deliberate upload interruption, and the >100 MB Drive confirm-token flow. |
 | 2026-12-07 | Defer auto-import by owner decision, correct its stale blocker, and record the intake work against the G-slices it belongs to. | The owner asked for G1 to be completed and this slice was skipped on a reason that had already expired: the note said the Twitch path was blocked on R2 pricing, but that question was answered 2026-12-06 and Twitch import has run end to end since. Owner has now chosen to defer it deliberately — *"we can skip this now but it is important feature"* — so it stays open and wanted rather than silently ticked. Deferring is also the safer call while a $30 trial credit is the budget: a linked channel could queue multi-hour VODs unattended. Separately, this session's intake redesign (creator-free `POST /v1/public/twitch-vod/jobs`, the in-bar Clip, the Options range timeline, the >20:00 default rule) was tracked in `INTAKE_REDESIGN_AUDIT.md` but never written back to Goals/PROGRESS. It belongs to G1.1 (preflight composer) and G1.3 (authorized sources), so it is recorded there rather than in a parallel document. Commits `25117ca` through `1069ff4`. |
 | 2026-11-30 | Use `clip/saas-foundation` as the integration branch and pass checkpoint and delivery callbacks into the recorded engine. | The local app and future hosted workers can share clip processing with different job storage and delivery rules. |
 | 2026-11-30 | Key stored words by a hash of the audio block and the speech model, not by the source file, and keep them per owner. | A block that is heard once is reused even when the source arrived another way or only part of it is being clipped, and the same sound in two people's work can never share an entry. |
