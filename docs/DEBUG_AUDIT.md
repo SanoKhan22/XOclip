@@ -175,6 +175,25 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 - **Live Verification Evidence**: `/icon.svg → 200`; a fresh navigation reports **0 console messages, 0 errors**
   where it previously reported 1.
 
+### [BUG-14] Jobs created without a creator stored no clip options at all
+- **Status**: `VERIFIED_LIVE`
+- **Layer**: API
+- **File**: `saas/api/jobs.py:244`
+- **Root Cause**: `effective = ClipDefaults(...).model_dump() **if defaults or body.options** else {}`. With no
+  creator selected and the dashboard's Options panel never opened — the ordinary "pick a file, press Make clips"
+  path — both sides are empty, so the job stored **`clip_options = {}`**. The worker then ran on its own internal
+  fallbacks and any recipe or caption choice the creator believed they had made was silently discarded. Caught by
+  comparing a UI-created job (`ee9064b3`, `{}`) against an API-created one (`bfacc07e`, full defaults).
+- **Fix Applied**: Always resolve through `ClipDefaults`, so a job can never be stored without a complete option
+  set. `tests/test_job_response_shape.py` gained `EmptyOptionsTests` (**5/5** total), which asserts the defaults
+  are non-empty and that the short-circuit expression is not present in executable code (comments excluded, so
+  the explanatory comment quoting the old line does not trip it). **Mutation-checked**: restoring the
+  short-circuit produced 1 failure; green after reverting the mutation.
+- **Live Verification Evidence**: The exact body the dashboard sends with Options closed
+  (`{"source_id": …}` and nothing else) now returns **202** with
+  `{"style":"bounce","layout":"blur","min_len":15,"max_len":60,"max_clips":6,"captions":true,…}` where it
+  previously returned `{}`. Job `2ea81151` was then created and executed by the worker.
+
 ---
 
 ## Verification Log
@@ -199,6 +218,7 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | 2026-12-07 | Twitch journey | ranged source `ready` → job `22296042` **done**, 1 AI clip, replayable |
 | 2026-12-07 | Remake journey | hook changed to `CUBE POOP PROOF`, remake `f86258c5` **done**, new media 2,675,185 B, **played** (`readyState 4`, 17.7 s, 1080×1920) |
 | 2026-12-07 | Console errors | **0** on the audited pages |
+| 2026-12-07 | Options-closed submit | **202** with full defaults (`max_clips 6`, `captions true`), previously `{}` |
 | 2026-12-07 | API 5xx | **none** in the deployed API log |
 
 ---
@@ -222,4 +242,10 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
   historical records, not symptoms.
 - **Clip quality is separate from clip generation.** Clips are produced, scored by the model and playable; whether
   a given pick is *good* depends on the chosen window, which the audit above does not attempt to judge.
+- **AI curation is non-deterministic, and "0 clips" can be a correct answer.** The same 13 MB video produced
+  **3 clips (92/90/85)** on job `be68cd9b` and then **0 clips** on job `2ea81151`, whose diagnostics read
+  `windows_succeeded: 1, windows_failed: 0, windows_empty: 1, ai_proposed: 0` — the model returned an empty
+  selection, not an error. Job `bfacc07e` likewise returned one proposal that was rejected for
+  `payoff_outside_clip`. Neither is a pipeline failure, and neither is counted as a bug here. It does mean a
+  single run is not proof of quality: the flow is proven by runs that *did* produce playable, scored clips.
 

@@ -241,7 +241,11 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
             raise HTTPException(404, "Creator not found.")
         defaults = creator["defaults"]
     try:
-        effective = ClipDefaults.model_validate(defaults | body.options).model_dump() if defaults or body.options else {}
+        # Always resolve to a full set of defaults. The previous `if defaults or body.options else {}` produced an
+        # EMPTY dict whenever a creator had no stored defaults and the client sent none - which is what the
+        # dashboard sends when its Options panel was never opened. The job then carried no caption, size or count
+        # settings at all, so the worker ran on its own fallbacks and the creator's choices were silently lost.
+        effective = ClipDefaults.model_validate(defaults | body.options).model_dump()
     except ValidationError:
         raise HTTPException(422, "Invalid clip options.") from None
     job = jobs.create(conn, workspace_id, body.source_id, user_id, idempotency_key, source_seconds,
