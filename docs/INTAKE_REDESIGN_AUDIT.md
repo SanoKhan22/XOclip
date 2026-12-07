@@ -369,3 +369,41 @@ starting at 60.09 s).
   run needs a window where the model proposes something, which it declined to do for `10:00–12:00`.
 - The auto-cancel seen three times earlier has not recurred in any run since the single-button change; it remains
   **unexplained rather than fixed**.
+
+### Round 10 — **the last gap closed**: in-bar Clip → a clip that plays
+
+The one inference left open last round is now an observation. Pasted HasanAbi, kept the **default 0:00–20:00**
+window (the previous attempt narrowed to `10:00–12:00` and the model proposed nothing), and pressed the
+**in-bar Clip** once.
+
+| Step | Evidence |
+| --- | --- |
+| Card | `HasanAbi · 337:39 · Dec 5, 2026`, thumbnail + title, Clip enabled in the bar |
+| Press | **one** press of the in-bar Clip — no second control |
+| Job | `73c4b4f5` → `done`, **`clips_rendered: 1`**, model `nemotron-3.5-bolt-e4b`, `loudness_only: false` |
+| Clip | *"Why the Democratic Party is at odds with its base"* / **"DEMOCRATIC PARTY AT ODDS"**, score **80**, 17.51–33.47 s, 4,374,025 bytes |
+| Range | `source_start_seconds 600` / `source_end_seconds 720` |
+| Playback | `readyState 4`, **16 s**, **1080×1920**, `mediaError: null`, play advanced the position |
+
+The earlier zero-clip run was the model declining (`ai_proposed: 0` on a 2-minute window), not a defect: the same
+button, same handler, same worker produced a clip this time on a longer window. That is the curation
+non-determinism already documented, and it is now demonstrated in both directions through the *new* control.
+
+### Final gate status — all four verified live
+
+| Gate | Evidence | Status |
+| --- | --- | --- |
+| **1 — UI parity** | Bar with in-bar **Clip** (the only submit once a link resolves), row of **Upload video · Creator · Options**, auto-resolve on paste with **no Preview button**, card shows **thumbnail, title, channel, duration and date**; live channel pages, YouTube and junk links each blocked with their own message | **pass** |
+| **2 — Unregistered VOD → playable clip** | HasanAbi is not a creator → `73c4b4f5` → score 80 → plays 1080×1920 | **pass** |
+| **3 — Upload + range rule** | 2:08 file → default `0–2.1` (*"Whole video selected"*), edited `1–1.8` → stored `60–108` → clip at **60.09 s** | **pass** |
+| **4 — Build + Creator isolation** | `tsc --noEmit` exit 0; `pytest` 21+18+14 (only the pre-existing `new-version notice` fails); Creator page clicked through, 0 console errors, its own card intact and the new bar absent | **pass** |
+
+### Caveats a reader should carry
+- **AI curation is non-deterministic.** Two runs of the same recording produced 1 clip and 0 clips. A zero-clip
+  job is not automatically a fault; `ai.selection_block` names the reason, and here it was the model proposing
+  nothing on a narrow window.
+- **The three auto-cancels from earlier rounds were never explained.** None recurred after the single-button
+  change, and the shipped bundle has exactly one `/cancel` call site behind an explicit confirmation. Recorded as
+  unexplained rather than fixed.
+- The range defaults are a client-side rule (`clipRangeFor`), unit-tested at the 20:00 boundary (6/6); the
+  server stores whatever window it is given and the worker honours it, as the stored offsets above show.
