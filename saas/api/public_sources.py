@@ -21,6 +21,8 @@ from saas.workers.acquire import MAX_SOURCE_SECONDS
 
 from .creators import authorize
 from .dependencies import Database, UserId
+from saas.data.sources import SourceKind, identify
+
 from .public_vod import MetadataLimiter, TwitchGraphQL, VodLookupFailed, VodUnavailable
 
 router = APIRouter(prefix="/v1/public", tags=["Public sources"])
@@ -121,7 +123,12 @@ def submit_public_twitch_vod(body: VodSubmit, request: Request, response: Respon
     address = request.client.host if request.client else "unknown"
     if not LIMITER.take(address, monotonic()):
         raise HTTPException(429, "Too many links at once. Wait a moment.")
-    video_id = _video_id(body.url)
+    # One recognised recording, whichever service it came from. `identify` rebuilds the fetch URL from the
+    # reference, so the downloader never receives a URL the browser supplied (G1.3).
+    source = identify(body.url)
+    if source is None:
+        raise HTTPException(422, "Paste a link to a Twitch recording, a YouTube video or a public Drive file.")
+    video_id = source.ref if source.kind is not SourceKind.twitch_vod else _video_id(body.url)
     seconds = body.duration_seconds
     start, end = body.start_seconds, body.end_seconds
     if (start is None) != (end is None):
@@ -133,14 +140,15 @@ def submit_public_twitch_vod(body: VodSubmit, request: Request, response: Respon
     if seconds > MAX_SOURCE_SECONDS:
         raise HTTPException(422, "This recording is too long to import.")
 
-    existing = uploads_data.acquiring_active_for(conn, workspace_id, video_id)
+    existing = uploads_data.acquiring_active_for(conn, workspace_id, video_id, source.kind.value)
     if existing is not None:
         return _public_view(existing)
 
     source_id = uuid4()
     row = uploads_data.create_acquiring(
         conn, source_id, workspace_id, user_id, body.title, video_id, seconds,
-        start_seconds=start, end_seconds=end, recording_seconds=body.duration_seconds)
+        start_seconds=start, end_seconds=end, recording_seconds=body.duration_seconds,
+        source_kind=source.kind.value)
     dispatch = getattr(request.app.state, "acquire_dispatch", None)
     if dispatch is not None:
         dispatch(str(source_id))

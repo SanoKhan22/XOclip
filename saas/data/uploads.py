@@ -11,7 +11,8 @@ def create(conn, upload_id, workspace_id, user_id, filename, size, key, multipar
 
 
 def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_ref, source_seconds,
-                     *, start_seconds=None, end_seconds=None, recording_seconds=None):
+                     *, start_seconds=None, end_seconds=None, recording_seconds=None,
+                     source_kind="twitch_vod"):
     """A source that a worker will fetch, rather than one a browser sends.
 
     Same table and the same `ready` shape as an upload once it lands, so admission keeps a single path
@@ -22,8 +23,8 @@ def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_re
         (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status,
          source_kind, source_ref, source_seconds, source_start_seconds, source_end_seconds,
          source_recording_seconds)
-        VALUES (%s, %s, %s, %s, 0, %s, NULL, 'pending', 'twitch_vod', %s, %s, %s, %s, %s) RETURNING *""",
-        (source_id, workspace_id, user_id, filename, str(source_id), source_ref, source_seconds,
+        VALUES (%s, %s, %s, %s, 0, %s, NULL, 'pending', %s, %s, %s, %s, %s, %s) RETURNING *""",
+        (source_id, workspace_id, user_id, filename, str(source_id), source_kind, source_ref, source_seconds,
          start_seconds, end_seconds, recording_seconds),
     ).fetchone()
 
@@ -43,15 +44,18 @@ def acquiring_for(conn, workspace_id, source_ref):
     ).fetchone()
 
 
-def acquiring_active_for(conn, workspace_id, source_ref):
+def acquiring_active_for(conn, workspace_id, source_ref, source_kind="twitch_vod"):
     """A source that is still coming or already here, so a double click fetches once.
 
+    Scoped to the kind as well as the reference. References are not globally unique across services, so
+    matching on the reference alone could return a Twitch source for a Drive id and run the wrong downloader.
     Excludes `rejected` so the creator can retry a failed acquisition.
     """
     return conn.execute(
         """SELECT * FROM xoclip.upload_sessions
-        WHERE workspace_id = %s AND source_ref = %s AND status IN ('pending', 'ready')""",
-        (workspace_id, source_ref),
+        WHERE workspace_id = %s AND source_ref = %s AND source_kind = %s
+          AND status IN ('pending', 'ready')""",
+        (workspace_id, source_ref, source_kind),
     ).fetchone()
 
 

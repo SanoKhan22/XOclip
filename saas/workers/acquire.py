@@ -25,6 +25,21 @@ MAX_SOURCE_SECONDS = 6 * 60 * 60
 # Shown to the creator when the acquisition fails. Deliberately generic: an exception message can carry a URL, a
 # filesystem path or a token, and this string is rendered in the dashboard.
 FAILED_REASON = "This recording could not be fetched from Twitch. Try again, or upload an MP4 instead."
+_FAILED_BY_KIND = {
+    "youtube": "YouTube would not send this video. Try again later, or upload an MP4 instead.",
+    "google_drive": "That Drive file could not be read. Check it is shared with anyone who has the link.",
+}
+
+
+def _failed_reason(kind, exc):
+    """The sentence a creator sees, chosen from the provider and the failure.
+
+    A blocked provider is a temporary condition, not a bad link, and saying so is the difference between the
+    person retrying and the person believing their video is broken.
+    """
+    if kind == "youtube" and "verify it is not a bot" in str(exc):
+        return "YouTube asked this server to confirm it is not a bot. Try again in a few hours, or upload an MP4."
+    return _FAILED_BY_KIND.get(kind, FAILED_REASON)
 
 
 def _status(conn, source_id):
@@ -103,7 +118,7 @@ def acquire(conn, store, source_id, *, prepare=None, max_seconds=MAX_SOURCE_SECO
             )
             etag, size = store.put_artifact(str(source_id), path)
     except Exception as exc:  # noqa: BLE001 - any failure must settle the row rather than leave it pending
-        return fail(FAILED_REASON, log_detail=f"{type(exc).__name__}: {exc}")
+        return fail(_failed_reason(row["source_kind"], exc), log_detail=f"{type(exc).__name__}: {exc}")
 
     changed = conn.execute(
         """UPDATE xoclip.upload_sessions
