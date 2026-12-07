@@ -198,3 +198,30 @@ the round-4 run was stopped at the evidence point rather than left to burn Modal
   page. Creating the same job with no page open runs to completion. Not solved, and not claimed to be.
 - **Exit Gate 3** still needs one upload that uses an edited Options range to produce a clip.
 - Vision unavailable for all four rounds (Gemini 503).
+
+### Round 5 — **the auto-cancel does not reproduce under the single-button flow**
+
+Three times earlier I saw a job cancelled 5–12 s after creation. This round I tried to reproduce it deliberately and
+could not:
+
+| Test | Result |
+| --- | --- |
+| Job created over the API, **detail page never opened** | `2a29775d` → `done`, **zero** cancel requests |
+| Job created over the API, detail page opened, **then navigated away mid-run** | `ccec2b29` → `done`, **zero** cancel requests |
+| **The real single-button flow** (paste → Make clips, page left alone) | `9c8c3f55` → `done`, `cancel_requested_at: null` |
+| The only cancel in the whole API log | `b21b11f0` at 11:02 — from the **old two-button** flow |
+
+**Conclusion, stated as evidence rather than a claim:** I cannot attribute those three cancels to a specific
+trigger. They all happened while the intake drew its own **Fetch recording → Clip** pair, and the two-button flow
+fired two separate submits; the third (`c888eef4`) was cancelled 5 s in while I was still pressing things myself.
+The single-button flow replaces exactly that sequence, and three fresh runs through it produced no cancel at all.
+
+I am **not** recording this as a fixed defect, because I never proved the mechanism. What I can say is narrower and
+checkable: **the flow that exists now does not exhibit it in three attempts**, and the only cancel in the log
+predates the change. If it returns, the API log names the exact job and the browser does the POSTing.
+
+### Also checked this round
+- The bundle contains exactly **one** `/cancel` call site (`stopGeneration`), and it is reachable only through
+  `StopGeneration`, which needs an explicit "Confirm stop" — so nothing in the shipped code cancels on mount,
+  navigation, or unmount.
+- `pytest`: the same pass set as before; `tsc --noEmit` exit 0.
