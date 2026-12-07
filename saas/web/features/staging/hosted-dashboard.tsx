@@ -80,6 +80,7 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
         endpoint={data.endpoint} token={data.token} creatorId={lockedCreator}
         onSourceReady={setFetchedSource} onClearSource={() => setFetchedSource(null)}
         onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : undefined}
+      actionRow
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
       account: data.user,
       async submitSource(sourceId, creator, options) {

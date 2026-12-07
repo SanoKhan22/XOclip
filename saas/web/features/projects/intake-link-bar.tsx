@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "./local-project";
-import { issueForLink, previewLink, type LinkPreview } from "./local-link-preview";
+import { issueForLink, type LinkPreview } from "./local-link-preview";
+import { request } from "@/features/staging/staging-client";
 
 /**
  * One link bar that resolves a Twitch recording as it is pasted.
@@ -38,6 +39,22 @@ export function classifyLink(raw: string): { kind: "vod"; videoId: string } | { 
     return { kind: "unsupported", reason: "YouTube, Kick and Dailymotion links are not supported yet. Paste a Twitch recording for now." };
   }
   return { kind: "unsupported", reason: issueForLink(url) ?? "Paste a link to a Twitch recording." };
+}
+
+/** Ask the public lookup for a recording's card fields. No session: Home works for anyone. */
+async function resolveRecording(videoId: string): Promise<LinkPreview & { video_id?: string; recorded_at?: string }> {
+  const card = await request<{
+    video_id: string; title: string; duration_seconds: number; broadcaster_login: string;
+    broadcaster_name: string; thumbnail_url?: string | null; recorded_at?: string | null;
+  }>("/v1/public/twitch-vod", "", { method: "POST", body: JSON.stringify({ url: `https://www.twitch.tv/videos/${videoId}` }) });
+  return {
+    video_id: card.video_id,
+    title: card.title,
+    uploader: card.broadcaster_name || card.broadcaster_login,
+    thumb: card.thumbnail_url ?? undefined,
+    duration: card.duration_seconds,
+    recorded_at: card.recorded_at ?? undefined,
+  };
 }
 
 export function IntakeLinkBar({ onResolved, autoFocus = false }: {
@@ -81,7 +98,7 @@ export function IntakeLinkBar({ onResolved, autoFocus = false }: {
     const timer = window.setTimeout(() => {
       const next = new AbortController();
       controller.current = next;
-      previewLink(text)
+      resolveRecording(shape.videoId)
         .then((found) => {
           if (next.signal.aborted) return;
           setPreview(found);
@@ -106,6 +123,14 @@ export function IntakeLinkBar({ onResolved, autoFocus = false }: {
   }, [url]);
 
   const ready = state === "ready" && preview;
+  // The date is what tells two recordings of the same stream apart, so it is shown when Twitch provides it.
+  const recorded = (() => {
+    const raw = (preview as { recorded_at?: string } | null)?.recorded_at;
+    if (!raw) return "";
+    const when = new Date(raw);
+    return Number.isNaN(when.getTime()) ? ""
+      : when.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  })();
 
   return <div className="intake-bar">
     <div className="intake-field">
@@ -133,7 +158,7 @@ export function IntakeLinkBar({ onResolved, autoFocus = false }: {
         <span className="intake-preview-meta">
           {preview.uploader && <>{preview.uploader} · </>}
           {preview.duration ? <>{formatTime(preview.duration)} · </> : null}
-          Recorded video
+          {recorded ? <>{recorded}</> : "Recorded video"}
         </span>
       </div>
     </div>}

@@ -32,6 +32,8 @@ query VideoMetadata($id: ID!) {
     title
     lengthSeconds
     broadcastType
+    publishedAt
+    createdAt
     owner { login displayName }
     previewThumbnailURL
   }
@@ -48,6 +50,7 @@ class PublicVod:
     broadcaster_login: str
     broadcaster_name: str
     thumbnail_url: str | None
+    recorded_at: str | None = None
 
     def card(self) -> dict:
         return {
@@ -57,6 +60,7 @@ class PublicVod:
             "broadcaster_login": self.broadcaster_login,
             "broadcaster_name": self.broadcaster_name,
             "thumbnail_url": self.thumbnail_url,
+            "recorded_at": self.recorded_at,
         }
 
 
@@ -126,9 +130,13 @@ class TwitchGraphQL:
             raise VodUnavailable("That recording is not a finished broadcast.")
         login = owner.get("login") if isinstance(owner.get("login"), str) else ""
         name = owner.get("displayName") if isinstance(owner.get("displayName"), str) else ""
+        # `publishedAt` is when the recording went public; `createdAt` is when the stream started. Either is a
+        # better answer than none, so fall back rather than dropping the field.
+        recorded = video.get("publishedAt") or video.get("createdAt")
         return PublicVod(video_id=video_id, title=title.strip()[:200], duration_seconds=length,
                          broadcaster_login=login[:100], broadcaster_name=name[:100],
-                         thumbnail_url=_thumbnail(video.get("previewThumbnailURL")))
+                         thumbnail_url=_thumbnail(video.get("previewThumbnailURL")),
+                         recorded_at=recorded if isinstance(recorded, str) else None)
 
 
 class MetadataLimiter:

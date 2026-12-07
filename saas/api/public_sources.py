@@ -54,6 +54,7 @@ class PublicVodCard(BaseModel):
     broadcaster_login: str
     broadcaster_name: str
     thumbnail_url: str | None = None
+    recorded_at: str | None = None
 
 
 def _video_id(value: str) -> str:

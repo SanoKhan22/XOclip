@@ -89,3 +89,48 @@ material did not. A speech-bearing recording is needed to prove clip output thro
 - The **three-button row** (`Upload` / `Options` / `Creator`) is not yet the layout: Home still renders the existing
   composer beneath the bar, and Options has no time-range fields yet.
 - The **Creator** page keeps its own intake untouched (intended).
+
+### Round 2 — the three-trigger row, the range in Options, and the date
+
+**The blocker found this round.** `local-clip-options.tsx` rendered its "Part of the video" range fields inside a
+`{!hosted && …}` block, so **the cloud dashboard had no range control at all** — a long recording could not be
+narrowed from Options, only from the Creator card. My first edit to move it out of that block silently did not
+apply (the replacement text did not match the file); I caught it by asking the rendered page for
+`[name="range_from"]` and getting `false`, then re-read the file and found the section still nested. Fixed and
+re-verified: the Options panel now lists *Clips · Caption style · Layout · **Part of the video***.
+
+| Change | File | Verified |
+| --- | --- | --- |
+| Range section outside the `!hosted` gate, with the default-window hint | `features/projects/local-clip-options.tsx:130` | *"Part of the video"* heading present in Options on the cloud dashboard |
+| `duration` prop so the rule has something to act on | `local-clip-options.tsx:57`, passed from `local-library.tsx:464` | `0` / `2.1` prefilled for a 2:08 file |
+| `fileSeconds()` probe wired in (it existed, nothing called it) | `features/projects/local-library.tsx:190` | hint read *"Whole video selected (2 min)"* |
+| Three-trigger row: Upload · Creator · Options · Make clips | `features/projects/local-library.tsx` (`actionRow`) | DOM shows exactly those four, and **one** Upload button |
+| Duplicate upload button removed from the drop zone | `local-library.tsx:390` | `uploadButtons: 1` (was 2) |
+| Recorded date on the card | `saas/api/public_vod.py` (query + dataclass), `public_sources.py:57` (model), `intake-link-bar.tsx:110` | card now reads `shroud · 393:04 · Dec 6, 2026` |
+
+**Two defects the date work exposed, both mine:**
+1. The intake called `/api/preview`, a **legacy local-mode route with no handler in the hosted build**. The card
+   appeared to resolve only because that route had been stubbed in tests. It now calls the real
+   `POST /v1/public/twitch-vod` with an empty token.
+2. The GraphQL query never asked for a date, and `PublicVodCard` would have dropped it even if it had. Added
+   `publishedAt`/`createdAt` with a fallback, and the field on the response model.
+
+**Live gate checks (Chrome, deployed API):**
+
+| Input | Result |
+| --- | --- |
+| `twitch.tv/videos/2951235053` | card: thumbnail + title + `shroud · 393:04 · Dec 6, 2026`; range defaulted `0:00–20:00`; note *"Long recording — defaulted to the first 20:00"* |
+| `twitch.tv/shroud` (live channel) | card cleared, **no action button**, message directs to the creator Live tab |
+| `youtube.com/watch?v=…` | *"YouTube, Kick and Dailymotion links are not supported yet."* |
+| `example.com/x` | *"Paste a full link to a YouTube, Twitch or Kick video."* |
+| 2:08 MP4 upload | Options prefilled `From 0` / `To 2.1`, hint *"Whole video selected (2 min). Narrow it to clip one part."* |
+
+`pytest` 21+18+14 checks pass (only the pre-existing `new-version notice` fails); `tsc --noEmit` exit 0.
+
+### Still open
+- **Videos page** still uses the composer without `actionRow` and has no intake bar (the spec asks for both Home
+  **and** Videos).
+- **No end-to-end clip output** through the new bar yet: the shroud VOD has no speech in its first two minutes
+  (`word_count: 0`), and the 2:08 upload has not been run through the new Options range.
+- **Vision unavailable for both reference screenshots** across three rounds (Gemini 503), so layout is faithful to
+  the written spec rather than the images.

@@ -54,11 +54,18 @@ function Stepper({ name, label, initial, min, max, step, unit }: {
 
 // The composer opens on the creator's saved clip settings when it is filed under one, and on the built-in
 // defaults otherwise. Changing anything here only affects this batch: the creator's saved settings stay as they are.
-export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults, hosted, recipe }: {
+export function LocalClipOptions({ visible, busy, styles, layouts, captions, setCaptions, defaults, hosted, recipe, duration }: {
   visible: boolean; busy: boolean; styles: Record<string, string>; layouts: Record<string, string>;
-  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions; hosted?: boolean; recipe?: { min_len: number; max_len: number; revision: number };
+  captions: boolean; setCaptions: (value: boolean) => void; defaults?: ClipOptions; hosted?: boolean;
+  recipe?: { min_len: number; max_len: number; revision: number };
+  /** Length of the chosen source, so the range can default to the whole file or to the first 20 minutes. */
+  duration?: number;
 }) {
   const [style, setStyle] = useState(defaults?.style ?? "bounce");
+  const minutes = (seconds: number) => {
+    const whole = Math.round(seconds / 60);
+    return `${whole} min`;
+  };
   const [layout, setLayout] = useState(defaults?.layout ?? "blur");
   const [mode, setMode] = useState(defaults?.facecam_mode ?? "overlay");
   const [quality, setQuality] = useState(defaults?.quality ?? 720);
@@ -121,13 +128,24 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
           <button type="button" aria-pressed={quality === 1080} onClick={() => setQuality(1080)}>1080p <small>Sharper, about 2x slower</small></button>
         </div>
       </div>
+      </>}
       <div>
         <h3>Part of the video</h3>
+        <p className="composer-option-hint">
+          {duration
+            ? duration > 1200
+              ? `Long video detected — defaulted to the first 20:00 of ${minutes(duration)}. Adjust to clip another part.`
+              : `Whole video selected (${minutes(duration)}). Narrow it to clip one part.`
+            : "The whole video is clipped. Set a range to clip one part."}
+        </p>
         <div className="composer-option-fields">
-          <label>From<input type="number" name="range_from" min="0" step="any" placeholder="start" aria-label="From minute" /></label>
-          <label>To<input type="number" name="range_to" min="0" step="any" placeholder="end" aria-label="Up to minute" /></label>
+          <label>From<input type="number" name="range_from" min="0" step="1"
+            defaultValue={duration ? 0 : undefined} placeholder="start" aria-label="From minute" /></label>
+          <label>To<input type="number" name="range_to" min="0" step="1"
+            defaultValue={duration ? Math.round(Math.min(duration, 1200) / 6) / 10 : undefined}
+            placeholder="end" aria-label="Up to minute" /></label>
         </div>
-      </div></>}
+      </div>
     </fieldset>
   );
 }
