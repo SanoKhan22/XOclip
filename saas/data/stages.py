@@ -32,16 +32,23 @@ class Stage(str, Enum):
 
 # The worker's own sentences, mapped to the stage they mean. Matching is by substring so a sentence that
 # gains a detail ("Rendering complete ✓") still classifies.
+# The fragments must match what the worker actually sends, not what a reader would guess. Three of these were
+# missing until a live job showed it: "Getting the audio", "Writing the transcript" and "Finishing the clips"
+# all classified as `unknown`, so stage_spans never reported acquisition, transcription or first output.
 _SENTENCES = (
     ("rendering complete", Stage.done),
     ("render failed", Stage.failed),
     ("source could not be prepared", Stage.failed),
     ("cancelled", Stage.cancelled),
+    ("writing the transcript", Stage.transcription),
     ("transcrib", Stage.transcription),
     ("curat", Stage.curation),
     ("finding the best moments", Stage.curation),
+    ("getting the audio", Stage.acquisition),
     ("acquir", Stage.acquisition),
     ("fetching from twitch", Stage.acquisition),
+    ("finishing the clips", Stage.first_output),
+    ("first output", Stage.first_output),
 )
 
 # Ordering used to decide whether a reported stage is progress or a repeat.
