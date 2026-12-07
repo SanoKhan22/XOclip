@@ -14,6 +14,7 @@ from saas.data import jobs, workspaces
 from saas.events import configure
 from saas.storage.r2 import R2Store, StorageUnavailable
 
+from . import build as build_identity
 from .source_codes import SourceError
 from .auth import CreatorSessions, has_job_quota_exemption, job_quota_exemption_hint
 from .bootstrap import router as bootstrap_router
@@ -123,8 +124,15 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
                             headers={"Cache-Control": "no-store"})
 
     @app.get("/healthz")
-    def health():
-        return {"ok": True}
+    def health(build: str | None = None):
+        # `build.matches()` was written for G0.1 and never called, so a client could read `X-XOclip-Build` and still
+        # have no way to know whether the export it runs agrees with the API answering it. Naming the build here
+        # answers that in one request; naming nothing still answers `agree: null`, which is the honest "cannot say".
+        identity = build_identity.identity()
+        return {"ok": True,
+                "build": {"revision": identity.get("revision"),
+                          "region": identity.get("region"),
+                          "agree": build_identity.matches(build, identity)}}
 
     @app.get("/v1/me", response_model=Account)
     def account(user_id: UserId, conn: Database):
