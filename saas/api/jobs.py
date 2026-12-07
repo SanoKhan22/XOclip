@@ -67,12 +67,29 @@ class RecentJob(Job):
     source_seconds: int | None = None
 
 
+class RecentJobs(BaseModel):
+    """One page of project cards, plus the cursor for the next page or null.
+
+    The envelope exists so the client never has to infer whether more rows follow. Inferring from a full page is wrong
+    in both directions: it advertises a page that does not exist, and the UI then shows a control that resolves to
+    nothing.
+    """
+
+    jobs: list[RecentJob]
+    next_cursor: str | None = None
+
+
 class Clip(BaseModel):
     id: str
     title: str
     start: float
     end: float
     size: int
+    # Derived server-side so every card agrees, and so a client never shows a negative or invented duration.
+    duration: float = 0.0
+    playback_ready: bool = False
+    # `original` until the edit document exists (G2.3). Present now so the field cannot later imply a saved edit.
+    edit_status: str = "original"
     thumbnail_url: str | None = None
     score: int | None = None
     reason: str | None = None
@@ -259,13 +276,28 @@ def submit(workspace_id: UUID, body: NewJob, request: Request, background: Backg
     return _view(job)
 
 
-@router.get("", response_model=list[RecentJob])
-def recent(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database, before: UUID | None = None, creator_id: UUID | None = None):
+def page_bounds(fetched: int, limit: int) -> tuple[int, bool]:
+    """How many rows to ask for, and whether a cursor should be reported.
+
+    The page asks for one more row than it returns. That extra row is the only honest way to know whether another page
+    exists: a full page that happens to be the last one must not advertise a cursor, and a client inferring the cursor
+    from `len(rows) == limit` cannot tell those apart. Returns the limit to query with and whether more rows follow.
+    """
+    return limit + 1, fetched > limit
+
+
+@router.get("", response_model=RecentJobs)
+def recent(workspace_id: UUID, request: Request, response: Response, user_id: UserId, conn: Database,
+           before: UUID | None = None, creator_id: UUID | None = None):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     response.headers["Cache-Control"] = "no-store"
-    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=RECENT_JOBS_LIMIT, before=before, creator_id=creator_id)
-    return recent_cards(rows, request)
+    limit, _ = page_bounds(0, RECENT_JOBS_LIMIT)
+    rows = jobs.recent_for_member(conn, workspace_id, user_id, limit=limit, before=before, creator_id=creator_id)
+    _, more = page_bounds(len(rows), RECENT_JOBS_LIMIT)
+    rows = rows[:RECENT_JOBS_LIMIT]
+    return RecentJobs(jobs=recent_cards(rows, request),
+                      next_cursor=str(rows[-1]["id"]) if more and rows else None)
 
 
 def recent_cards(rows, request):
@@ -292,6 +324,25 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
+def clip_card_extras(row) -> dict:
+    """The card fields a creator decides with, derived here so no client re-implements them.
+
+    `duration` is arithmetic the server already has both halves of. `playback_ready` says whether there are bytes to
+    play at all - a size of zero means the artifact row exists but nothing was written, which must not render a player.
+    `edit_status` is `original` for every clip because the edit document (G2.3) does not exist yet; it is reported so
+    the card has a stable field now and cannot later imply an edit that was never saved.
+    """
+    start, end = row.get("start"), row.get("end")
+    duration = 0.0
+    if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start:
+        duration = round(float(end) - float(start), 3)
+    return {
+        "duration": duration,
+        "playback_ready": bool(row.get("size")),
+        "edit_status": "original",
+    }
+
+
 def _clip_cards(rows, store, *, previews=False):
     for row in rows:
         key = row.pop("thumbnail_key")
@@ -301,6 +352,7 @@ def _clip_cards(rows, store, *, previews=False):
             if previews:
                 row["preview_expires_at"] = int(datetime.now(timezone.utc).timestamp()) + MEDIA_LINK_SECONDS
                 row["preview_url"] = store.sign_artifact(object_key, row["id"], download=False, expires=MEDIA_LINK_SECONDS)
+        row.update(clip_card_extras(row))
     return rows
 
 

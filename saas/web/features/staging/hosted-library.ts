@@ -40,8 +40,10 @@ async function listPage(endpoint: string, token: string, signal: AbortSignal, be
   const params = new URLSearchParams();
   if (creatorId) params.set("creator_id", creatorId);
   if (before) params.set("before", before);
-  const rows = await request<RecentJob[]>(endpoint + "/jobs" + (params.size ? "?" + params : ""), token, { signal });
-  return { jobs: rows, next_cursor: rows.length === pageSize ? rows.at(-1)?.id ?? null : null };
+  // The server answers with `{ jobs, next_cursor }` and decides whether more rows follow. Inferring it here from
+  // `rows.length === pageSize` would advertise a page whenever the last page happens to be full.
+  const page = await request<Page>(endpoint + "/jobs" + (params.size ? "?" + params : ""), token, { signal });
+  return { jobs: page.jobs ?? [], next_cursor: page.next_cursor ?? null };
 }
 
 async function readBootstrap(token: string, signal: AbortSignal, initialJobs: boolean, selectedJob?: string | null): Promise<Bootstrap> {
