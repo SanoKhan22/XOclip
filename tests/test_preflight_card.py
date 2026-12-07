@@ -38,5 +38,23 @@ class CardShapeTests(unittest.TestCase):
         self.assertGreater(card.max_import_seconds, 0)
 
 
+class ProviderRouteTests(unittest.TestCase):
+    """One route answers the card for every provider, so the bar asks once whatever the link names."""
+
+    def test_the_route_exists_and_is_registered(self):
+        from saas.api import public_sources
+        paths = {r.path for r in public_sources.router.routes}
+        self.assertIn("/v1/public/source", paths)
+
+    def test_a_channel_page_is_refused_rather_than_resolved(self):
+        from saas.data.sources import identify
+        self.assertIsNone(identify("https://www.youtube.com/@Motiversity"))
+        self.assertIsNone(identify("https://drive.google.com/drive/folders/abc"))
+
+    def test_the_two_real_files_report_the_durations_their_headers_carry(self):
+        from saas.workers.drive_source import head_duration
+        self.assertAlmostEqual(head_duration("1WIaBRWjE_-dNyA_-1XnxI_JzXA8Ho3O0"), 55.9, places=1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

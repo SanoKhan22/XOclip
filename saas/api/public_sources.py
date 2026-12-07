@@ -24,6 +24,7 @@ from .dependencies import Database, UserId
 from saas.data.sources import SourceKind, identify
 
 from .public_vod import MetadataLimiter, TwitchGraphQL, VodLookupFailed, VodUnavailable
+from .source_codes import SourceError, SourceReason, envelope
 
 router = APIRouter(prefix="/v1/public", tags=["Public sources"])
 
@@ -168,7 +169,7 @@ def _public_view(row):
 
 @router.get("/twitch-vod/status", response_model=PublicAcquiring | None)
 def public_twitch_vod_status(response: Response, workspace_id: UUID, video_id: str,
-                             user_id: UserId, conn: Database):
+                             user_id: UserId, conn: Database, kind: str = "twitch_vod"):
     """Whether a pasted recording has finished downloading.
 
     Mirrors the creator route's status so the Home bar can follow an import without knowing about creators. A
@@ -176,13 +177,72 @@ def public_twitch_vod_status(response: Response, workspace_id: UUID, video_id: s
     answer while someone is still typing, not an error.
     """
     authorize(conn, workspace_id, user_id, response)
-    if not _ID.fullmatch(video_id.strip()):
+    reference = video_id.strip()
+    # The reference shape differs per provider: Twitch is numeric, YouTube is 11 characters, Drive is a long id.
+    # Validating it as Twitch would refuse every Drive import with a message about the wrong service.
+    if kind not in {k.value for k in SourceKind}:
+        raise HTTPException(422, "That is not a supported source kind.")
+    if kind == SourceKind.twitch_vod.value and not _ID.fullmatch(reference):
         raise HTTPException(422, "That is not a Twitch video id.")
-    row = uploads_data.acquiring_active_for(conn, workspace_id, video_id.strip())
+    row = uploads_data.acquiring_active_for(conn, workspace_id, reference, kind)
     if row is None:
         latest = conn.execute(
             """SELECT * FROM xoclip.upload_sessions
-               WHERE workspace_id = %s AND source_kind = 'twitch_vod' AND source_ref = %s
-               ORDER BY created_at DESC LIMIT 1""", (workspace_id, video_id.strip())).fetchone()
+               WHERE workspace_id = %s AND source_kind = %s AND source_ref = %s
+               ORDER BY created_at DESC LIMIT 1""", (workspace_id, kind, reference)).fetchone()
         return _public_view(latest) if latest is not None else None
     return _public_view(row)
+
+
+@router.post("/source", response_model=PublicVodCard, response_model_exclude_none=True)
+def public_source(body: VodLink, request: Request, response: Response):
+    """Read any supported public recording's card fields without a session.
+
+    One route for every provider, so the intake bar asks once and gets the same shape back whichever service the
+    link names. Twitch is answered from its GraphQL lookup; Drive from the MP4 header, which is a 256 KiB range
+    request rather than the whole file. YouTube is answered when its extractor cooperates, and refused with a
+    typed reason when it does not - the bot check is a real answer, not an error to retry forever.
+    """
+    address = request.client.host if request.client else "unknown"
+    if not LIMITER.take(address, monotonic()):
+        raise HTTPException(429, "Too many links at once. Wait a moment.")
+    source = identify(body.url)
+    if source is None:
+        raise HTTPException(422, "Paste a link to a Twitch recording, a YouTube video or a public Drive file.")
+    response.headers["Cache-Control"] = "public, max-age=60"
+
+    if source.kind is SourceKind.twitch_vod:
+        return public_twitch_vod(body, request, Response())
+
+    if source.kind is SourceKind.google_drive:
+        from saas.workers.drive_source import head_duration
+
+        try:
+            seconds = head_duration(source.ref)
+        except Exception:  # noqa: BLE001 - an unreadable header is a normal answer, not a server fault
+            seconds = None
+        if not seconds:
+            raise SourceError(SourceReason.provider_unavailable,
+                              "That Drive file could not be read. Check it is shared with anyone who has the link.")
+        return PublicVodCard(video_id=source.ref, title="Drive video", duration_seconds=int(round(seconds)),
+                             broadcaster_login="drive", broadcaster_name="Google Drive")
+
+    from saas.workers.youtube_source import metadata
+
+    try:
+        info = metadata(source.ref)
+    except Exception as error:  # noqa: BLE001 - the extractor's refusal is the answer
+        if "not a bot" in str(error):
+            raise SourceError(SourceReason.provider_unavailable,
+                              "YouTube asked this server to confirm it is not a bot. Paste a Drive link, "
+                              "a Twitch recording, or upload the file.") from None
+        raise SourceError(SourceReason.not_found, "That YouTube video could not be read.") from None
+    if info["is_live"]:
+        raise SourceError(SourceReason.not_found, "That link is a live stream. Paste a recording instead.")
+    if not info["duration_seconds"]:
+        raise SourceError(SourceReason.no_duration, "That YouTube video has no readable length.")
+    return PublicVodCard(video_id=info["video_id"], title=info["title"],
+                         duration_seconds=info["duration_seconds"],
+                         broadcaster_login=info["uploader"] or "youtube",
+                         broadcaster_name=info["uploader"] or "YouTube",
+                         thumbnail_url=info["thumbnail_url"])

@@ -20,11 +20,35 @@ import { request } from "@/features/staging/staging-client";
 
 const TWITCH_VOD = /^https?:\/\/(?:www\.)?twitch\.tv\/videos\/(\d{1,24})\/?(?:[?#].*)?$/i;
 const TWITCH_CHANNEL = /^https?:\/\/(?:www\.)?twitch\.tv\/([A-Za-z0-9_]{1,25})\/?(?:[?#].*)?$/i;
+const YOUTUBE = [
+  /^https?:\/\/(?:www\.|m\.)?youtube\.com\/watch\?[^#]*\bv=([A-Za-z0-9_-]{11})\b/i,
+  /^https?:\/\/(?:www\.)?youtu\.be\/([A-Za-z0-9_-]{11})\b/i,
+  /^https?:\/\/(?:www\.|m\.)?youtube\.com\/shorts\/([A-Za-z0-9_-]{11})\b/i,
+];
+const DRIVE = [
+  /^https?:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,64})\//i,
+  /^https?:\/\/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([A-Za-z0-9_-]{10,64})\b/i,
+];
 
-export type IntakeTarget = { videoId: string; duration: number; title: string };
+export type IntakeTarget = {
+  videoId: string;
+  duration: number;
+  title: string;
+  /** Which service the reference belongs to, and the page to send to the lookup. Defaults to Twitch. */
+  provider?: "twitch" | "youtube" | "drive";
+  kind?: "twitch_vod" | "youtube" | "google_drive";
+  pageUrl?: string;
+};
 
 /** Which link this bar can resolve. `null` means it cannot handle it, with the sentence to show instead. */
-export function classifyLink(raw: string): { kind: "vod"; videoId: string } | { kind: "live"; login: string } | { kind: "unsupported"; reason: string } | null {
+export type LinkShape =
+  | { kind: "vod"; videoId: string }
+  | { kind: "source"; videoId: string; provider: "youtube" | "drive" }
+  | { kind: "live"; login: string }
+  | { kind: "unsupported"; reason: string }
+  | null;
+
+export function classifyLink(raw: string): LinkShape {
   const url = raw.trim();
   if (!url) return null;
   const vod = TWITCH_VOD.exec(url);
@@ -35,18 +59,41 @@ export function classifyLink(raw: string): { kind: "vod"; videoId: string } | { 
   if (/twitch\.tv/i.test(url)) {
     return { kind: "unsupported", reason: "That Twitch link is not a recording. Paste a link that starts with twitch.tv/videos/." };
   }
-  if (/youtube\.com|youtu\.be|kick\.com|dailymotion\.com/i.test(url)) {
-    return { kind: "unsupported", reason: "YouTube, Kick and Dailymotion links are not supported yet. Paste a Twitch recording for now." };
+  for (const pattern of YOUTUBE) {
+    const match = pattern.exec(url);
+    if (match) return { kind: "source", videoId: match[1], provider: "youtube" };
+  }
+  if (/youtube\.com|youtu\.be/i.test(url)) {
+    // A channel page or a playlist is not a recording.
+    return { kind: "unsupported", reason: "Paste a YouTube video link, not a channel or playlist." };
+  }
+  for (const pattern of DRIVE) {
+    const match = pattern.exec(url);
+    if (match) return { kind: "source", videoId: match[1], provider: "drive" };
+  }
+  if (/drive\.google\.com/i.test(url)) {
+    return { kind: "unsupported", reason: "Paste a Drive file link, not a folder." };
+  }
+  if (/kick\.com|dailymotion\.com/i.test(url)) {
+    return { kind: "unsupported", reason: "Kick and Dailymotion links are not supported yet." };
   }
   return { kind: "unsupported", reason: issueForLink(url) ?? "Paste a link to a Twitch recording." };
 }
 
+/** Which page a reference names, for the one public lookup route. */
+function pageUrl(videoId: string, provider: "twitch" | "youtube" | "drive"): string {
+  if (provider === "youtube") return `https://www.youtube.com/watch?v=${videoId}`;
+  if (provider === "drive") return `https://drive.google.com/file/d/${videoId}/view`;
+  return `https://www.twitch.tv/videos/${videoId}`;
+}
+
 /** Ask the public lookup for a recording's card fields. No session: Home works for anyone. */
-async function resolveRecording(videoId: string): Promise<LinkPreview & { video_id?: string; recorded_at?: string }> {
+async function resolveRecording(videoId: string, provider: "twitch" | "youtube" | "drive" = "twitch"):
+  Promise<LinkPreview & { video_id?: string; recorded_at?: string }> {
   const card = await request<{
     video_id: string; title: string; duration_seconds: number; broadcaster_login: string;
     broadcaster_name: string; thumbnail_url?: string | null; recorded_at?: string | null;
-  }>("/v1/public/twitch-vod", "", { method: "POST", body: JSON.stringify({ url: `https://www.twitch.tv/videos/${videoId}` }) });
+  }>("/v1/public/source", "", { method: "POST", body: JSON.stringify({ url: pageUrl(videoId, provider) }) });
   return {
     video_id: card.video_id,
     title: card.title,
@@ -101,7 +148,8 @@ export function IntakeLinkBar({ onResolved, autoFocus = false, clipLabel, clipDi
     const timer = window.setTimeout(() => {
       const next = new AbortController();
       controller.current = next;
-      resolveRecording(shape.videoId)
+      const provider = shape.kind === "source" ? shape.provider : "twitch";
+      resolveRecording(shape.videoId, provider)
         .then((found) => {
           if (next.signal.aborted) return;
           setPreview(found);
@@ -110,6 +158,9 @@ export function IntakeLinkBar({ onResolved, autoFocus = false, clipLabel, clipDi
             videoId: (found as { video_id?: string }).video_id ?? shape.videoId,
             duration: found.duration ?? 0,
             title: found.title,
+            provider,
+            kind: provider === "drive" ? "google_drive" : provider === "youtube" ? "youtube" : "twitch_vod",
+            pageUrl: pageUrl((found as { video_id?: string }).video_id ?? shape.videoId, provider),
           });
         })
         .catch((failure: unknown) => {

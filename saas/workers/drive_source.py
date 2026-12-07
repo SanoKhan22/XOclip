@@ -14,6 +14,7 @@ Two details were found by testing against a real file rather than by reading the
 """
 
 import re
+import struct
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,53 @@ import httpx
 UA = "XOClip/1.0 (public file import)"
 _ID = re.compile(r"[A-Za-z0-9_-]{10,64}", re.ASCII)
 _TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0)
+
+
+# A duration read from a header is checked against this before it is believed. Eight hours is far past the import
+# limit, so anything larger is a misparse rather than a very long video.
+_MAX_PLAUSIBLE_SECONDS = 8 * 3600
+
+
+def duration_from_header(head: bytes) -> float | None:
+    """Seconds from an MP4 `moov/mvhd` box, or None when the header is not in the bytes given.
+
+    None is the honest answer for a file whose `moov` sits at the end: the caller then uses the declared duration
+    instead of a guess. Both `mvhd` versions are handled, because reading the 64-bit one as 32-bit would produce a
+    wrong number rather than an error.
+    """
+    index = head.find(b"mvhd")
+    if index < 0 or index + 20 > len(head):
+        return None
+    version = head[index + 4]
+    try:
+        if version == 1:
+            if index + 36 > len(head):
+                return None
+            timescale, duration = struct.unpack(">IQ", head[index + 24:index + 36])
+        else:
+            timescale, duration = struct.unpack(">II", head[index + 16:index + 24])
+    except struct.error:
+        return None
+    if not timescale or not duration:
+        return None
+    seconds = duration / timescale
+    if not 0 < seconds <= _MAX_PLAUSIBLE_SECONDS:
+        return None
+    return round(seconds, 2)
+
+
+def head_duration(file_id: str, *, budget: int = 256 * 1024) -> float | None:
+    """Ask Drive only for the first `budget` bytes and read the duration out of them.
+
+    A full download to learn a duration would make the preflight slow and cost the file's whole transfer for every
+    settled keystroke. Measured against the owner's real file, `moov` arrived at byte 36.
+    """
+    url = direct_url(file_id)
+    with httpx.Client(follow_redirects=True, timeout=_TIMEOUT, headers={"User-Agent": UA}) as client:
+        response = client.get(url, headers={"Range": f"bytes=0-{budget - 1}"})
+        if response.status_code not in (200, 206):
+            return None
+        return duration_from_header(response.content)
 
 
 def direct_url(file_id: str) -> str:

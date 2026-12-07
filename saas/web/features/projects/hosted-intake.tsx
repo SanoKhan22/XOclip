@@ -57,12 +57,14 @@ export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState, 
     failure instanceof Error ? failure.message : "Couldn’t start that recording.";
 
   /** Wait until the worker has finished downloading, then hand back a ready source. */
-  async function settle(videoId: string, first: Source): Promise<Source | null> {
+  async function settle(target: IntakeTarget, first: Source): Promise<Source | null> {
+    const videoId = target.videoId;
     if (first.status !== "pending") return first;
+    const kind = target.kind ?? "twitch_vod";
     for (let attempt = 0; attempt < 90; attempt += 1) {
       await new Promise((resolve) => { window.setTimeout(resolve, 2000); });
       const next = await request<Source | null>(
-        `/v1/public/twitch-vod/status?workspace_id=${encodeURIComponent(workspaceId)}&video_id=${encodeURIComponent(videoId)}`,
+        `/v1/public/twitch-vod/status?workspace_id=${encodeURIComponent(workspaceId)}&video_id=${encodeURIComponent(videoId)}&kind=${encodeURIComponent(kind)}`,
         token);
       if (next && next.status !== "pending") return next;
     }
@@ -85,12 +87,12 @@ export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState, 
       const created = await request<Source>(
         `/v1/public/twitch-vod/jobs?workspace_id=${encodeURIComponent(workspaceId)}`, token,
         { method: "POST", body: JSON.stringify({
-          url: `https://www.twitch.tv/videos/${target.videoId}`,
+          url: target.pageUrl ?? `https://www.twitch.tv/videos/${target.videoId}`,
           title: target.title, duration_seconds: target.duration,
           start_seconds: startAt, end_seconds: endAt,
         }) },
       );
-      const settled = await settle(target.videoId, created);
+      const settled = await settle(target, created);
       if (!settled) { setProblem("The recording is still downloading. Try again in a moment."); return null; }
       if (settled.status !== "ready") {
         setProblem(settled.reason ?? "That recording could not be fetched.");
