@@ -144,6 +144,8 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
       visible: isVisible(),
       failing: Boolean(state.error),
     }),
+    // Required for the hidden-tab rule to run at all (see the list query above).
+    refetchIntervalInBackground: true,
     staleTime: 3000,
     refetchOnMount: false,
   });
@@ -228,6 +230,8 @@ export function useHostedJob(endpoint: string, token: string, id: string | null)
       visible: isVisible(),
       failing: Boolean(state.error),
     }),
+    // Required for the hidden-tab rule to run at all (see the list query above).
+    refetchIntervalInBackground: true,
     staleTime: 3000,
   });
   const [clipRevision, setClipRevision] = useState(0);
