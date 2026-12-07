@@ -100,8 +100,16 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
 
   // Ask about the acquisition once the recording is known, then poll only while it is being fetched. The
   // interval comes from the shared rule so a background tab backs off like every other poller (Goals.md G1.5).
+  //
+  // `starting` is a dependency because pressing Fetch changes the acquisition, not `video_id`: without it the
+  // effect never re-ran after a submit, so no poll was ever scheduled. The card then sat on "Fetching from
+  // Twitch…" forever while the source had already become `ready` — the download finished and the UI never knew.
   useEffect(() => {
-    const videoId = result?.video_id;
+    // Must match what the card is actually showing: `preview` is `draft.recording ?? result`, so a browsed
+    // recording counts even when no preview request ran. Polling `result` alone meant that after clicking a
+    // different recording the card polled the PREVIOUS video's status and adopted its acquisition - pressing
+    // Fetch on the Dec 6 recording returned an already-`ready` source belonging to another video entirely.
+    const videoId = (draft.recording ?? result)?.video_id;
     if (!videoId) { setAcquisition(undefined); return; }
     const controller = new AbortController();
     let timer: number | undefined;
@@ -121,7 +129,7 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
     };
     void read();
     return () => { controller.abort(); if (timer) window.clearTimeout(timer); };
-  }, [creatorPath, token, result?.video_id]);
+  }, [creatorPath, token, draft.recording, result, starting]);
 
   async function startAcquisition() {
     if (!preview) return;

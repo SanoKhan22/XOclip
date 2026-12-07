@@ -194,6 +194,36 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
   `{"style":"bounce","layout":"blur","min_len":15,"max_len":60,"max_clips":6,"captions":true,…}` where it
   previously returned `{}`. Job `2ea81151` was then created and executed by the worker.
 
+### [BUG-15] The status poll read a different recording than the card displayed
+- **Status**: `VERIFIED_LIVE`
+- **Layer**: UI
+- **File**: `saas/web/features/projects/twitch-vod-preview.tsx:108`
+- **Root Cause**: The card renders `preview = draft.recording ?? result`, but the status poll used
+  `result?.video_id` only. Choosing a recording from the **browse** list sets `draft.recording` and never runs a
+  preview request, so the poll kept asking about the *previous* recording and adopted its state. Reproduced live:
+  pressing Fetch on the Dec 6 recording returned `{"source_ref":"2950876975","status":"ready"}` — a different
+  video, already acquired — and the card reverted to "Fetch from Twitch" while nothing was fetched for the
+  recording actually chosen. The paste-a-link path sets `result`, which is why it always worked.
+- **Fix Applied**: The poll now keys on `(draft.recording ?? result)?.video_id`, matching what the card shows, and
+  its dependency list carries both.
+- **Live Verification Evidence**: Browsing to the same Dec 6 recording now shows *"This recording is ready.
+  Choose Make clips."* with a working button, and pressing it produced job `36ed3f1d` → `clips_rendered: 1`,
+  `status: done`, `creator_id` set, source `twitch_vod` / `2950876975`, window 0–120 s. The clip plays:
+  `readyState 4`, 15.5 s, **1080×1920**, `mediaError: null`, and play advanced the position.
+
+### [BUG-16] The status poll was never scheduled after pressing Fetch
+- **Status**: `VERIFIED_LIVE`
+- **Layer**: UI
+- **File**: `saas/web/features/projects/twitch-vod-preview.tsx:132`
+- **Root Cause**: The polling `useEffect` depended on `[creatorPath, token, result?.video_id]`. Pressing Fetch
+  changes `acquisition`, not `video_id`, so **the effect never re-ran and no poll was scheduled**. The card sat on
+  "Fetching from Twitch…" indefinitely while the source had already become `ready` — observed on source
+  `6558b745` (video `2948414043`, 23,955,795 bytes, `ready` in the database while the UI still showed a spinner).
+- **Fix Applied**: `starting` added to the dependency list, so a submit re-arms the poll.
+- **Live Verification Evidence**: `e2e/twitch-make-clips.spec.ts` gained *"a browsed recording that becomes ready
+  is noticed by the card"*, which drives the `pending → ready` transition and requires the card to move on its
+  own without a reload; **mutation-checked** by removing `starting` (the case fails).
+
 ---
 
 ## Verification Log
@@ -218,6 +248,9 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | 2026-12-07 | Twitch journey | ranged source `ready` → job `22296042` **done**, 1 AI clip, replayable |
 | 2026-12-07 | Remake journey | hook changed to `CUBE POOP PROOF`, remake `f86258c5` **done**, new media 2,675,185 B, **played** (`readyState 4`, 17.7 s, 1080×1920) |
 | 2026-12-07 | Console errors | **0** on the audited pages, including the clip inspector |
+| 2026-12-07 | Browse-path Twitch fetch | source `6558b745` (video `2948414043`) `ready`, 23,955,795 B, window 0–120 s |
+| 2026-12-07 | Browse-path job | `36ed3f1d`, `creator_id` set, source `twitch_vod`/`2950876975`, **1 clip**, done, played (15.5 s, 1080×1920) |
+| 2026-12-07 | `e2e/twitch-make-clips.spec.ts` | **12/12** desktop and mobile |
 | 2026-12-07 | Clip playback (final) | `readyState 4`, 17.7 s, **1080×1920**, `mediaError: null`, play advanced the position |
 | 2026-12-07 | Options-closed submit | **202** with full defaults (`max_clips 6`, `captions true`), previously `{}` |
 | 2026-12-07 | API 5xx | **none** in the deployed API log |
@@ -234,6 +267,11 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | Three journeys end-to-end, 0 console errors, 0 unexpected 5xx | **met** | table above |
 
 ### Notes on what is *not* claimed
+
+- **One regression test does not discriminate.** *"picking a browsed recording does not adopt another
+  recording's acquisition"* passes against the unfixed code too (verified by mutation), because `changeDraft`
+  clears `result` when a list entry is chosen, so the stale-id path is not reachable through that sequence. It
+  guards the invariant but is **not** the proof; the live browse-and-fetch run on job `36ed3f1d` is.
 
 - **A zero-clip result is not a bug.** Job `bfacc07e` (a 300–420 s window of the same VOD) finished `done` with
   `No clips found`. The diagnostics show the AI proposed exactly one clip and it was rejected for
