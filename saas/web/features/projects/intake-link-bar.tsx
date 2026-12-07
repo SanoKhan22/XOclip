@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Link2, X } from "lucide-react";
+import { Link2, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "./local-project";
 import { issueForLink, type LinkPreview } from "./local-link-preview";
@@ -57,10 +57,13 @@ async function resolveRecording(videoId: string): Promise<LinkPreview & { video_
   };
 }
 
-export function IntakeLinkBar({ onResolved, autoFocus = false }: {
+export function IntakeLinkBar({ onResolved, autoFocus = false, clipLabel, clipDisabled = false }: {
   /** Called whenever the resolved recording changes; `null` clears any selection the composer was holding. */
   onResolved?: (target: IntakeTarget | null) => void;
   autoFocus?: boolean;
+  /** When set, a primary submit sits inside the bar - the one action, where the reference puts it. */
+  clipLabel?: string;
+  clipDisabled?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [preview, setPreview] = useState<LinkPreview & { video_id?: string } | null>(null);
@@ -142,6 +145,9 @@ export function IntakeLinkBar({ onResolved, autoFocus = false }: {
         onChange={(event) => setUrl(event.target.value)} />
       {url && <button type="button" className="intake-clear" aria-label="Clear the link"
         onClick={() => { setUrl(""); input.current?.focus(); }}><X size={15} aria-hidden="true" /></button>}
+      {clipLabel && <button type="submit" className="intake-clip" disabled={!ready || clipDisabled}>
+        <Scissors size={15} aria-hidden="true" />{clipLabel}
+      </button>}
     </div>
 
     {state === "checking" && <p className="intake-status" role="status">

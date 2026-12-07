@@ -1,7 +1,8 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { RangeTimeline } from "./range-timeline";
 import { Button } from "@/components/ui/button";
 
 export type ClipOptions = {
@@ -62,6 +63,9 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
   duration?: number;
 }) {
   const [style, setStyle] = useState(defaults?.style ?? "bounce");
+  const fromRef = useRef<HTMLInputElement | null>(null);
+  const toRef = useRef<HTMLInputElement | null>(null);
+  const [ranged, setRanged] = useState(false);
   const minutes = (seconds: number) => {
     const whole = Math.round(seconds / 60);
     return `${whole} min`;
@@ -138,12 +142,15 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
               : `Whole video selected (${minutes(duration)}). Narrow it to clip one part.`
             : "The whole video is clipped. Set a range to clip one part."}
         </p>
+        {duration ? <RangeTimeline duration={duration} fromRef={fromRef} toRef={toRef}
+          onCommit={() => setRanged(true)} /> : null}
         <div className="composer-option-fields">
-          <label>From<input type="number" name="range_from" min="0" step="any"
-            defaultValue={duration ? 0 : undefined} placeholder="start" aria-label="From minute" /></label>
-          <label>To<input type="number" name="range_to" min="0" step="any"
+          <label>From<input ref={fromRef} type="number" name="range_from" min="0" step="any"
+            defaultValue={duration ? 0 : undefined} placeholder="start" aria-label="From minute"
+            onChange={() => setRanged(true)} /></label>
+          <label>To<input ref={toRef} type="number" name="range_to" min="0" step="any"
             defaultValue={duration ? Math.round(Math.min(duration, 1200) / 6) / 10 : undefined}
-            placeholder="end" aria-label="Up to minute" /></label>
+            placeholder="end" aria-label="Up to minute" onChange={() => setRanged(true)} /></label>
         </div>
       </div>
     </fieldset>

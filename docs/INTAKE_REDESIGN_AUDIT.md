@@ -262,3 +262,38 @@ database and AI all responded; the evidence was captured at the point it became 
 2. Unregistered VOD → playable clip — **pass** (HasanAbi, score 80)
 3. Upload + range rule → playable clip — **pass** (above)
 4. Clean build / Creator isolation — `tsc` exit 0, pytest passing, Creator page untouched
+
+### Round 7 — the references came back, and two gaps showed
+
+The vision provider recovered after six rounds. Reading the screenshots showed two things the written spec had not
+made concrete:
+
+1. **The primary action sits *inside* the link bar**, not in a row beneath it. The reference reads
+   *"Drop a YouTube link … [Get clips in 1 click]"* — the button is part of the field.
+2. **The range is a draggable timeline**, with two handles, the selected span highlighted, and times at either end
+   (*"Adjust range … 0:00:00 … 0:01:28 … 0:01:28"*), not two number boxes.
+
+**What changed**
+
+| Change | File | Verified |
+| --- | --- | --- |
+| Clip moved into the link bar; the row no longer draws a second submit | `intake-link-bar.tsx`, `local-library.tsx` | `submits: ["Clip"]` — exactly one on the page |
+| The bar is rendered as the composer form's first child, so its Clip is a real submit | `hosted-dashboard.tsx` | `clipInForm: true` |
+| Draggable range timeline with handles, highlighted span and times | `range-timeline.tsx` (new) | wired into Options beside the number fields |
+| Number fields kept for precision; both write the same hidden inputs | `local-clip-options.tsx` | one source of truth for the window |
+
+**Live proof:** pasted HasanAbi, card resolved, **Clip enabled inside the bar**, pressed it → job `c2729a3b`
+created (`queued`). The row below now shows only **Upload video · Creator · Options**.
+
+**One thing this round got wrong first.** I hid the row's submit whenever an intake existed, which removed the
+upload path's button too. Corrected: the row's submit returns unless a link is actually resolved, and the bar's
+Clip owns the resolved-link case.
+
+### Gate status after this round
+1. UI parity — **pass**, now matching the reference's button placement
+2. Unregistered VOD → playable clip — **pass**
+3. Upload + range rule → playable clip — **pass**
+4. Clean build / Creator isolation — `tsc` exit 0, pytest passing
+
+**Not re-verified this round:** the Creator page live click-through after the form-structure change, and a fresh
+playable-clip run through the *new* in-bar Clip. Both are next.

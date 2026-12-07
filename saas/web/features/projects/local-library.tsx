@@ -461,9 +461,9 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           </Button>
           {!homeStudio && <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>}
         </>}
-        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length && !hostedIntake?.ready)}>
+        {(actionRow && hostedIntake?.ready ? null : <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length && !hostedIntake?.ready)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
-        </Button>
+        </Button>)}
       </div>
       {optionsOpened && <div className="studio-option-group"
         onChange={(event) => { if ((event.target as HTMLInputElement).matches('[name="min_len"], [name="max_len"]')) setEditedOptions(true); }}

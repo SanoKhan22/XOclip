@@ -75,14 +75,13 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
   const [intake, setIntake] = useState<{ ready: boolean; start: () => Promise<string | null> } | null>(null);
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
-    <>
-    {!linked && <HostedIntake endpoint={data.endpoint} token={data.token}
-      workspaceId={data.workspaceId ?? ""} onState={setIntake} />}
     <LinkComposer scope={scope} lockedCreator={lockedCreator} onFileDrop={onFileDrop}
       hostedIntake={intake}
       hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
         endpoint={data.endpoint} token={data.token} creatorId={lockedCreator}
-        onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : undefined}
+        onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : (!linked ? <HostedIntake
+        endpoint={data.endpoint} token={data.token} workspaceId={data.workspaceId ?? ""}
+        onState={setIntake} clipLabel="Clip" clipDisabled={blocked} /> : undefined)}
       actionRow
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
       account: data.user,
@@ -108,7 +107,6 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
         }
       },
     }} />
-    </>
   );
   return (
     <>

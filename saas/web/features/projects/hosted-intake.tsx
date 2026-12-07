@@ -27,12 +27,14 @@ export type IntakeHandle = {
   duration?: number;
 };
 
-export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState }: {
+export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState, clipLabel, clipDisabled }: {
   endpoint: string; token: string; workspaceId: string;
   /** Called when a recording resolves (or clears), so Options can default its range from the length. */
   onTarget?: (target: IntakeTarget | null) => void;
   /** Called with a starter the composer's Make clips invokes. */
   onState?: (handle: IntakeHandle) => void;
+  clipLabel?: string;
+  clipDisabled?: boolean;
 }) {
   const [target, setTarget] = useState<IntakeTarget | null>(null);
   const [problem, setProblem] = useState("");
@@ -113,7 +115,7 @@ export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState }
   }, [target, range]);
 
   return <div className="intake">
-    <IntakeLinkBar onResolved={setTarget} autoFocus />
+    <IntakeLinkBar onResolved={setTarget} autoFocus clipLabel={clipLabel} clipDisabled={clipDisabled} />
     {problem && <p role="alert" className="intake-problem">{problem}</p>}
     {range && target && <p className="intake-hint">
       {target.duration > 1200
