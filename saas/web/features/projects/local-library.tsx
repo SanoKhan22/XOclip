@@ -55,7 +55,7 @@ const clipRecipes = [
   { label: "Longer moments", min_len: 45, max_len: 90 },
 ];
 
-export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, onFileDrop, blocked = false, hostedSource, onSourceQueued, actionRow = false }: {
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, onFileDrop, blocked = false, hostedIntake, actionRow = false }: {
   scope: ComposerScope;
   limits: UploadLimits;
   // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
@@ -71,7 +71,8 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   };
   hostedLinkPreview?: ReactNode;
   /** A Twitch recording the preview card has already fetched, ready to become a job. */
-  hostedSource?: { id: string; title: string } | null;
+  /** A resolved Twitch recording whose import and job the composer's Make clips performs. */
+  hostedIntake?: { ready: boolean; start: (w?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null> } | null;
   /** Render the hosted three-trigger row (Upload / Options / Creator) instead of the legacy action cluster. */
   actionRow?: boolean;
   onSourceQueued?: () => void;
@@ -268,19 +269,21 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
     event.preventDefault();
     if (draft.busy || blocked) return;
 
-    // A fetched Twitch recording is already a `ready` source; pressing Make clips starts it through the same
-    // POST /jobs contract an uploaded file uses (Goals.md G1.3). This is the composer's button doing the work,
-    // so the card no longer needs a second one.
-    if (hostedSource && hostedUpload && !usableFiles.length && !url.trim()) {
-      const options = clipOptions(event.currentTarget);
-      if (!captions || captionOverride !== undefined) options.captions = captions;
+    // A resolved Twitch recording: the composer's single Make clips imports the chosen window and admits the
+    // job, so the person presses one button from paste to clips rather than fetch-then-clip.
+    if (hostedIntake && !usableFiles.length && !url.trim()) {
+      if (!hostedIntake.ready) {
+        setFeedback({ text: "Paste a Twitch recording link first.", error: true });
+        return;
+      }
       setSending(true);
-      setFeedback(undefined);
+      setFeedback({ text: "Importing the recording…", error: false });
       try {
-        const job = await hostedUpload.submitSource(hostedSource.id, creator, options);
-        if (mounted.current) onQueued?.(job);
-        onSourceQueued?.();
-        setFeedback({ text: `Started clips for ${hostedSource.title}.`, error: false });
+        const chosen = clipOptions(event.currentTarget);
+        const jobId = await hostedIntake.start({
+          start_seconds: chosen.range_start, end_seconds: chosen.range_end,
+        });
+        if (!jobId) setFeedback({ text: "Couldn’t start the clips.", error: true });
       } catch (failure) {
         setFeedback({ text: failure instanceof Error ? failure.message : "Couldn’t start the clips.", error: true });
       } finally {
@@ -458,7 +461,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           </Button>
           {!homeStudio && <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>}
         </>}
-        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length && !hostedSource)}>
+        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length && !hostedIntake?.ready)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>

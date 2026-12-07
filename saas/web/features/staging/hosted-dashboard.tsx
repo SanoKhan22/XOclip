@@ -7,6 +7,7 @@ import { LocalCreatorsProvider, useLocalCreators } from "@/features/creators/loc
 import { TwitchVODPreview } from "@/features/projects/twitch-vod-preview";
 import { HomeVodPreview } from "@/features/projects/home-vod-preview";
 import { LinkComposer } from "@/features/projects/local-library";
+import { HostedIntake } from "@/features/projects/hosted-intake";
 import type { ComposerScope } from "@/features/projects/local-composer-draft";
 import type { LocalJob } from "@/features/projects/local-project";
 import { dashboardJob, useHostedLibrary } from "./hosted-library";
@@ -69,16 +70,18 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
     } : {}),
   };
   const usage = data.balance.usage;
-  // A Twitch recording the card has fetched. Kept here so the composer's single Make clips can start it.
-  const [fetchedSource, setFetchedSource] = useState<{ id: string; title: string } | null>(null);
+  // The intake resolves a link; the composer's single Make clips starts it. The handle is lifted so the one
+  // button can drive both, instead of the intake drawing a second button of its own.
+  const [intake, setIntake] = useState<{ ready: boolean; start: () => Promise<string | null> } | null>(null);
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
+    <>
+    {!linked && <HostedIntake endpoint={data.endpoint} token={data.token}
+      workspaceId={data.workspaceId ?? ""} onState={setIntake} />}
     <LinkComposer scope={scope} lockedCreator={lockedCreator} onFileDrop={onFileDrop}
-      hostedSource={fetchedSource}
-      onSourceQueued={() => setFetchedSource(null)}
+      hostedIntake={intake}
       hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
         endpoint={data.endpoint} token={data.token} creatorId={lockedCreator}
-        onSourceReady={setFetchedSource} onClearSource={() => setFetchedSource(null)}
         onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : undefined}
       actionRow
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
@@ -99,6 +102,7 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
         }
       },
     }} />
+    </>
   );
   return (
     <>

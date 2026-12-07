@@ -1,150 +1,124 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Scissors } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { request } from "@/features/staging/staging-client";
-import { formatTime } from "./local-project";
 import { IntakeLinkBar, type IntakeTarget } from "./intake-link-bar";
 import { clipRangeFor } from "./intake-range";
+import { formatTime } from "./local-project";
+import { request } from "@/features/staging/staging-client";
 
 /**
- * Home's Twitch intake: paste a recording, watch it resolve, press Clip.
+ * Home's Twitch intake: paste a recording, adjust the window in Options if you want, press Make clips.
  *
- * The channel does not need to be a registered creator. The recording is imported as a source for this
- * workspace, the bar follows the download, and the same single Clip button starts the job once it is ready.
+ * There is no second action. The bar resolves the link as it is typed, the composer's single Make clips starts
+ * both the import and the job, and this component waits for the download to finish before admitting it. The
+ * person never presses "fetch" and then "clip".
  *
- * A long recording cannot be clipped whole, so the range defaults to the first 20 minutes and says so. The
- * choice is editable before the import starts; it is not silently applied afterwards.
+ * The channel does not need to be a registered creator: the recording is imported into this workspace.
  */
 
 type Source = { id: string; status: string; source_seconds: number; reason: string | null };
 
-export function HostedIntake({ endpoint, token, workspaceId, onQueued }: {
+/** What the composer needs to start a run, and a handle for it to call when Make clips is pressed. */
+export type IntakeHandle = {
+  ready: boolean;
+  /** Import the window the composer chose (Options owns it) and admit the job. Resolves with the job id. */
+  start: (window?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null>;
+  /** The recording's length, so Options can default its range. */
+  duration?: number;
+};
+
+export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState }: {
   endpoint: string; token: string; workspaceId: string;
-  onQueued: (jobId: string) => void;
+  /** Called when a recording resolves (or clears), so Options can default its range from the length. */
+  onTarget?: (target: IntakeTarget | null) => void;
+  /** Called with a starter the composer's Make clips invokes. */
+  onState?: (handle: IntakeHandle) => void;
 }) {
   const [target, setTarget] = useState<IntakeTarget | null>(null);
-  const [source, setSource] = useState<Source | null>(null);
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
-  const [start, setStart] = useState("0:00");
-  const [end, setEnd] = useState("0:00");
-  const [edited, setEdited] = useState(false);
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null);
   const poll = useRef<number | undefined>(undefined);
 
-  // When a recording resolves, apply the default window: the first 20 minutes if it is longer than that,
-  // otherwise the whole thing. This mirrors what Options shows, so the number a person sees is the number sent.
+  // The default window follows the recording's length: the first 20 minutes when it is longer than that,
+  // otherwise the whole file. `clipRangeFor` is the one place that rule lives.
   useEffect(() => {
-    setSource(null); setProblem(""); setEdited(false);
-    if (!target?.duration) return;
-    const range = clipRangeFor(target.duration);
-    setStart(formatTime(range.start_seconds));
-    setEnd(formatTime(range.end_seconds));
+    setProblem("");
+    if (!target?.duration) { setRange(null); onTarget?.(null); return; }
+    const window = clipRangeFor(target.duration);
+    setRange({ start: window.start_seconds, end: window.end_seconds });
+    onTarget?.(target);
   }, [target?.videoId, target?.duration]);
 
   useEffect(() => () => { if (poll.current) window.clearInterval(poll.current); }, []);
 
-  const seconds = (value: string) => {
-    const clean = value.trim();
-    if (!/^\d{1,9}(?::[0-5]?\d){0,2}$/.test(clean)) return null;
-    return clean.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-  };
-  const startSeconds = seconds(start);
-  const endSeconds = seconds(end);
-  const rangeValid = startSeconds !== null && endSeconds !== null
-    && startSeconds >= 0 && endSeconds > startSeconds
-    && (!target?.duration || endSeconds <= target.duration);
+  const message = (failure: unknown) =>
+    failure instanceof Error ? failure.message : "Couldn’t start that recording.";
 
-  async function fetchRecording() {
-    if (!target || busy || !rangeValid) return;
-    setBusy(true);
+  /** Wait until the worker has finished downloading, then hand back a ready source. */
+  async function settle(videoId: string, first: Source): Promise<Source | null> {
+    if (first.status !== "pending") return first;
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await new Promise((resolve) => { window.setTimeout(resolve, 2000); });
+      const next = await request<Source | null>(
+        `/v1/public/twitch-vod/status?workspace_id=${encodeURIComponent(workspaceId)}&video_id=${encodeURIComponent(videoId)}`,
+        token);
+      if (next && next.status !== "pending") return next;
+    }
+    return null;
+  }
+
+  async function start(chosen?: { start_seconds?: number; end_seconds?: number }): Promise<string | null> {
+    if (!target || !range) return null;
+    // A window edited in Options wins; the computed default is only a fallback.
+    const startAt = chosen?.start_seconds ?? range.start;
+    const endAt = chosen?.end_seconds ?? range.end;
+    if (!(startAt >= 0) || !(endAt > startAt) || (target.duration && endAt > target.duration)) {
+      setProblem("Choose an end time after the start and within the recording.");
+      return null;
+    }
     setProblem("");
     try {
+      // Reuse a recording this workspace already imported: re-submitting the same window is idempotent and
+      // answers with the existing source instead of downloading it again.
       const created = await request<Source>(
         `/v1/public/twitch-vod/jobs?workspace_id=${encodeURIComponent(workspaceId)}`, token,
         { method: "POST", body: JSON.stringify({
           url: `https://www.twitch.tv/videos/${target.videoId}`,
           title: target.title, duration_seconds: target.duration,
-          start_seconds: startSeconds, end_seconds: endSeconds,
+          start_seconds: startAt, end_seconds: endAt,
         }) },
       );
-      setSource(created);
-      if (created.status === "pending") {
-        // Follow the import so the button can enable itself; a fixed 2 s beat is enough for a download that
-        // reports its own progress.
-        if (poll.current) window.clearInterval(poll.current);
-        poll.current = window.setInterval(() => {
-          void request<Source | null>(
-            `/v1/public/twitch-vod/status?workspace_id=${encodeURIComponent(workspaceId)}&video_id=${encodeURIComponent(target.videoId)}`,
-            token)
-            .then((next) => {
-              if (!next) return;
-              setSource(next);
-              if (next.status !== "pending" && poll.current) {
-                window.clearInterval(poll.current);
-                poll.current = undefined;
-              }
-            })
-            .catch(() => undefined);
-        }, 2000);
+      const settled = await settle(target.videoId, created);
+      if (!settled) { setProblem("The recording is still downloading. Try again in a moment."); return null; }
+      if (settled.status !== "ready") {
+        setProblem(settled.reason ?? "That recording could not be fetched.");
+        return null;
       }
-    } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : "Couldn’t start that recording.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function makeClips() {
-    if (!source || busy) return;
-    setBusy(true);
-    setProblem("");
-    try {
       const job = await request<{ id: string }>(`${endpoint}/jobs`, token, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ source_id: source.id }),
+        body: JSON.stringify({ source_id: settled.id }),
       });
-      onQueued(job.id);
+      return job.id;
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : "Couldn’t start the clips.");
-    } finally {
-      setBusy(false);
+      setProblem(message(failure));
+      return null;
     }
   }
 
-  const ready = source?.status === "ready";
-  const failed = source?.status === "rejected" || source?.status === "expired";
-  const defaulted = Boolean(target?.duration && target.duration > 1200 && !edited);
+  useEffect(() => {
+    onState?.({ ready: Boolean(target && range), start, duration: target?.duration });
+    // `start` closes over the current target and range, so the handle is rebuilt whenever either changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, range]);
 
   return <div className="intake">
     <IntakeLinkBar onResolved={setTarget} autoFocus />
-
-    {target && rangeValid && <div className="intake-range">
-      <div className="intake-range-fields">
-        <label>Start<input value={start} onChange={(event) => { setEdited(true); setStart(event.target.value); }} /></label>
-        <label>End<input value={end} onChange={(event) => { setEdited(true); setEnd(event.target.value); }} /></label>
-        <span className="intake-range-length">
-          {endSeconds! - startSeconds! > 0 ? formatTime(endSeconds! - startSeconds!) : "—"}
-        </span>
-      </div>
-      {defaulted && <p className="intake-range-note">
-        Long recording — defaulted to the first 20:00. Change the times above to clip another part.
-      </p>}
-    </div>}
-
     {problem && <p role="alert" className="intake-problem">{problem}</p>}
-    {failed && <p role="alert" className="intake-problem">{source?.reason ?? "That recording could not be fetched."}</p>}
-    {source?.status === "pending" && <p role="status" className="intake-status">Fetching the recording…</p>}
-
-    <div className="intake-actions">
-      {!target && <p className="intake-hint">Paste a Twitch recording link to begin.</p>}
-      {target && !ready && !failed && <Button type="button" variant="secondary" disabled={busy || !rangeValid}
-        onClick={() => void fetchRecording()}>{busy ? "Starting…" : source?.status === "pending" ? "Fetching…" : "Fetch recording"}</Button>}
-      {ready && <Button type="button" disabled={busy} onClick={() => void makeClips()}>
-        <Scissors size={16} aria-hidden="true" /> {busy ? "Starting…" : "Clip"}
-      </Button>}
-    </div>
+    {range && target && <p className="intake-hint">
+      {target.duration > 1200
+        ? `Long video detected — defaulted to the first 20:00 of ${formatTime(target.duration)}. Open Options to clip another part.`
+        : `Whole video selected (${formatTime(target.duration)}). Open Options to clip one part.`}
+    </p>}
   </div>;
 }

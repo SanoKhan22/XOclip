@@ -8,7 +8,6 @@ import { useEffect, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { creatorHref, useLocalCreators } from "@/features/creators/local-creators";
 import { LinkComposer } from "@/features/projects/local-library";
-import { HostedIntake } from "@/features/projects/hosted-intake";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
 import { dashboardJob } from "@/features/staging/hosted-library";
 import { PrefetchCompleted, VideoCard } from "@/features/projects/local-videos";
@@ -107,9 +106,6 @@ export function DashboardHome({ hosted = false }: { hosted?: boolean }) {
       <section className="home-composer">
         <h1>What do you want to clip today?</h1>
         <p>{hosted ? "Turn a recording into captioned shorts." : "Paste a link or drop in videos. You get captioned shorts back."}</p>
-        {hosted && cloud.user && <HostedIntake endpoint={cloud.endpoint} token={cloud.token}
-          workspaceId={cloud.workspaceId ?? ""}
-          onQueued={(jobId) => router.push(`/videos/?job=${encodeURIComponent(jobId)}`)} />}
         {hosted ? <HostedComposer data={cloud} scope="home" onQueued={(job) => {
           router.push(`/videos/?job=${encodeURIComponent(job.id)}`);
         }} /> : composer ? <LinkComposer scope="home" limits={composer} onBatchQueued={(creator) => {

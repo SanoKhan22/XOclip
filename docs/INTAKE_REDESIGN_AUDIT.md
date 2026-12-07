@@ -164,3 +164,37 @@ that basis. It is the next thing to chase.
 - Exit Gate 1's live-stream block, no-Preview-button and card fields all pass; the 3-trigger row passes. What
   remains is the auto-cancel defect, which affects the journey even though it is not a gate item.
 - **Vision unavailable for all three rounds** (Gemini 503), so the layout follows the written spec, not the images.
+
+### Round 4 — **one button**, as the owner asked
+
+The owner's correction: *"we donot want multiple buttons to add steps like fetch recording then clip … all the options like selecting the range are not shown they are in option section."* The intake had been drawing
+**Fetch recording** and then **Clip**. That is now gone.
+
+**What one press does.** `HostedIntake` resolves the link and reports a starter handle upward; the composer's
+single **Make clips** calls it, which imports the chosen window, waits for the download, and admits the job.
+
+| Before | Now |
+| --- | --- |
+| Paste → Fetch recording → Clip (2 presses) | Paste → **Make clips** (1 press) |
+| Range shown inline under the bar | Range lives in **Options**; the bar only states which default applies |
+
+**Options owns the window.** `clipOptions(form)` reads `range_from`/`range_to` (minutes) and those are passed into
+`hostedIntake.start({start_seconds, end_seconds})`, so an edited range wins over the computed default. A window
+outside the recording is refused before anything downloads.
+
+**Live proof of the single-button flow** (HasanAbi `2950262189`, an unregistered channel):
+- Pasted the link; **only** Make clips existed as an action (the one other `button` in the bar is the clear ×).
+- Pressed **Make clips** once → feedback *"Importing the recording…"* → job `fc088c4e` created by that same press.
+- Result: `done`, **1 clip**, *"Why the Democratic Party is at odds with its base"*, score **80**.
+- Range honoured: `source_start_seconds 600`, `source_end_seconds 720`.
+
+**Also in this round:** the intake is mounted by `HostedComposer`, so Home and Videos get it from one place and the
+Creator page keeps its own card (it is skipped when a creator channel is linked). The owner's other instruction —
+*"if you see options are applying and database/ai/modal are responding, don't finish the clipping"* — is applied:
+the round-4 run was stopped at the evidence point rather than left to burn Modal time.
+
+### Open
+- **The auto-cancel is still unfixed.** A job created while its detail page is open gets `POST /cancel` from the
+  page. Creating the same job with no page open runs to completion. Not solved, and not claimed to be.
+- **Exit Gate 3** still needs one upload that uses an edited Options range to produce a clip.
+- Vision unavailable for all four rounds (Gemini 503).
