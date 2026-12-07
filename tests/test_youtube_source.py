@@ -16,10 +16,12 @@ from saas.workers import youtube_source
 
 
 class FormatTests(unittest.TestCase):
-    def test_the_format_asks_for_both_tracks(self):
-        # `bv*+ba` is what forces the merge. A single-stream selector would silently produce a silent video.
+    def test_the_format_prefers_a_stream_that_already_has_sound(self):
+        # Measured on Modal: the android client serves progressive formats and has no separate DASH tracks, so a
+        # merge-first selector matched nothing. A progressive stream is tried first; the merge is the fallback.
         chosen = youtube_source.video_format(720)
-        self.assertIn("+ba", chosen)
+        self.assertTrue(chosen.startswith("b[height<=720]"), chosen)
+        self.assertIn("+ba", chosen, "the merge must remain as a fallback for clients that do offer separate tracks")
 
     def test_a_height_cap_is_applied(self):
         self.assertIn("height<=720", youtube_source.video_format(720))

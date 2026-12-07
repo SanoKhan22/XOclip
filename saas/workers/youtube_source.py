@@ -29,16 +29,32 @@ def watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
-def video_format(height: int) -> str:
-    """A format string that fetches video *and* audio so yt-dlp merges them.
+# Measured on Modal, 2026-12-07, against a real video:
+#
+#   default web client  -> metadata OK (47 formats), download refused: "Sign in to confirm you're not a bot"
+#   android             -> 4 progressive formats, download OK (4,222,507 bytes)
+#   ios / mweb / tv_embedded / web_embedded -> "Requested format is not available"
+#
+# After roughly a dozen probes from the same egress IP, *every* client began answering the bot check, metadata
+# included. So the client choice buys headroom, not immunity: a datacenter IP accumulates suspicion and the only
+# durable answer is cookies from a signed-in account (or an upload).
+#
+# `android` is therefore the first attempt and the others are fallbacks, not alternatives.
+PLAYER_CLIENT = "android"
 
-    Bounded by height on purpose: without a cap yt-dlp can pick a 4K stream, which is slow to download and
-    irrelevant for a vertical short.
+
+def video_format(height: int) -> str:
+    """A selector that always ends in something with both picture and sound.
+
+    The android client serves *progressive* formats (video and audio already muxed), so the DASH-style
+    `bv*+ba` merge is the fallback rather than the default: asking for it first matched nothing and failed with
+    "Requested format is not available". Bounded by height because an uncapped selector can pick 4K.
     """
     cap = max(144, min(int(height), 1080))
-    return (f"bv*[height<={cap}][vcodec^=avc1]+ba[ext=m4a]"
-            f"/bv*[height<={cap}]+ba"
-            f"/b[height<={cap}]")
+    return (f"b[height<={cap}][ext=mp4]"
+            f"/b[height<={cap}]"
+            f"/bv*[height<={cap}][vcodec^=avc1]+ba[ext=m4a]"
+            f"/bv*[height<={cap}]+ba")
 
 
 def _ydl(options: dict):
@@ -52,16 +68,31 @@ def _ydl(options: dict):
 
     return yt_dlp.YoutubeDL({
         "noplaylist": True, "quiet": True, "no_warnings": True, "logger": _Quiet(),
-        "socket_timeout": 20, "extract_flat": "in_playlist", "playlistend": 1, **options,
+        "socket_timeout": 20, "extract_flat": "in_playlist", "playlistend": 1,
+        "extractor_args": {"youtube": {"player_client": [PLAYER_CLIENT]}}, **options,
     })
 
 
 def metadata(video_id: str, *, ydl=None) -> dict:
-    """Title, duration, channel and poster without downloading anything."""
+    """Title, duration, channel and poster without downloading anything.
+
+    Tries each player client in turn. A single attempt is not reliable from a datacenter IP: which client answers
+    changes with the IP's reputation, and one refusal says nothing about the video.
+    """
     url = watch_url(video_id)
-    opener = ydl or _ydl
-    with opener({}) as client:
-        info = client.extract_info(url, download=False)
+    info = None
+    last: Exception | None = None
+    for client in (PLAYER_CLIENT, "web", "android"):
+        options = {"extractor_args": {"youtube": {"player_client": [client]}}}
+        try:
+            opener = ydl or (lambda opts, _o=options: _ydl({**_o, **opts}))
+            with opener({}) as y:
+                info = y.extract_info(url, download=False)
+            break
+        except Exception as error:  # noqa: BLE001 - one client's refusal is not the video's fault
+            last = error
+    if info is None:
+        raise ValueError(f"YouTube would not describe this video. {last}") from last
     duration = info.get("duration")
     return {
         "video_id": info.get("id") or video_id,
