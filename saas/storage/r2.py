@@ -99,7 +99,10 @@ class R2Store:
         Without this an abandoned upload keeps every sent part billed as storage, and it is invisible in the
         dashboard, so it is a quiet cost rather than a visible bug.
         """
-        self._client.abort_multipart_upload(Bucket=self._bucket, Key=key, UploadId=multipart_id)
+        # Through `_call` like every other operation: this used `self._client`/`self._bucket`, which do not
+        # exist (the store keeps `self.client`/`self.bucket`), so every abandonment raised AttributeError and
+        # no part was ever released. Caught by sweeping real abandoned uploads in production.
+        self._call("abort_multipart_upload", key, UploadId=multipart_id)
 
     def complete(self, key, multipart_id, parts):
         completed = [{"PartNumber": part["PartNumber"], "ETag": part["ETag"]} for part in parts]
