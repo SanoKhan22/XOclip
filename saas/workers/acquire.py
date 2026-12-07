@@ -45,6 +45,10 @@ def _preparer_for(kind):
         from .drive_source import prepare_drive_source
 
         return prepare_drive_source
+    if kind == "youtube":
+        from .youtube_source import prepare_youtube_source
+
+        return prepare_youtube_source
     return prepare_twitch_source
 
 
