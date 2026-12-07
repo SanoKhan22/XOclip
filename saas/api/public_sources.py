@@ -231,6 +231,9 @@ def public_source(body: VodLink, request: Request, response: Response):
 
     try:
         info = metadata(source.ref)
+    except ImportError:
+        raise SourceError(SourceReason.provider_unavailable,
+                          "This server cannot read YouTube links right now. Paste a Drive link or upload the file.") from None
     except Exception as error:  # noqa: BLE001 - the extractor's refusal is the answer
         if "not a bot" in str(error):
             raise SourceError(SourceReason.provider_unavailable,

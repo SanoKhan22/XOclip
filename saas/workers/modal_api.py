@@ -17,6 +17,8 @@ quota_owner_secret = modal.Secret.from_name("xoclip-staging-quota-owner",
                                            required_keys=["XOCLIP_HOSTED_JOB_QUOTA_EXEMPT_EMAIL"])
 api_image = (
     database_image.apt_install("ffmpeg", "ca-certificates")
+    # Same pin as the root requirements, because the worker and the API must agree on what the extractor supports.
+    .pip_install("yt-dlp==2026.10.21")
     .env({"XOCLIP_HOSTED_MAX_DAILY_JOBS": os.environ.get("XOCLIP_STAGING_DAILY_JOBS", "3"),
           "XOCLIP_HOSTED_MAX_DAILY_SOURCE_SECONDS": "1200",
           # Which build answered, so a measured result can be attributed to a deployment.
