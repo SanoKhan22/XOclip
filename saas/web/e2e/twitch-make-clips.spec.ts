@@ -1,0 +1,88 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * The whole Twitch path in a real browser: preview → fetch → make clips.
+ *
+ * Written because the owner could not make clips and the production API log showed **no `POST /twitch-vod/jobs`
+ * and no `POST /jobs` at all** — the request never left the page. A mocked API lets every state be forced, so
+ * the card is tested where it actually failed rather than only in unit tests of its decision rules.
+ */
+
+const PROJECT = "https://xoclip-twitch-fixture.supabase.co";
+const REF = "xoclip-twitch-fixture";
+const W = "space-1", C = "creator-1";
+const VOD = "https://www.twitch.tv/videos/123456789";
+
+async function signIn(page: import("@playwright/test").Page) {
+  await page.addInitScript((ref: string) => {
+    sessionStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({
+      access_token: "fixture-token", refresh_token: "r",
+      expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: "fixture-owner", email: "f@example.test" },
+    }));
+  }, REF);
+}
+
+/** Records every write the page attempts, so "nothing was sent" is observable rather than inferred. */
+async function mockApi(page: import("@playwright/test").Page, sent: string[], status: () => object) {
+  await page.route("**/staging/config", (r) => r.fulfill({ json: { url: PROJECT, publishable_key: "sb_publishable_fixture" } }));
+  await page.route(PROJECT + "/auth/v1/**", (r) => r.fulfill({
+    json: { id: "fixture-owner", email: "f@example.test" }, headers: { "access-control-allow-origin": "*" },
+  }));
+  await page.route((u) => u.pathname.startsWith("/v1/"), async (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname, method = route.request().method();
+    if (method !== "GET") sent.push(`${method} ${p}`);
+    if (p === "/v1/workspaces/personal") return route.fulfill({ json: { id: W } });
+    if (p === "/v1/me/processing-usage") return route.fulfill({ json: {
+      remaining_seconds: 1200, used_seconds: 300, resets_at: "2026-12-08T00:00:00Z" } });
+    if (p === "/v1/me/bootstrap") return route.fulfill({ json: { workspace: { id: W, job_quota_exempt: false },
+      jobs: [], next_cursor: null, favourites: [], detail: null } });
+    if (p.endsWith(`/creators`)) return route.fulfill({ json: [
+      { id: C, name: "Creator", twitch_channel: { id: "1", login: "creator" } }] });
+    if (p.endsWith(`/creators/${C}`)) return route.fulfill({ json: {
+      id: C, name: "Creator", twitch_channel: { id: "1", login: "creator" } } });
+    if (p.endsWith("/twitch-vod/preview")) return route.fulfill({ json: {
+      video_id: "123456789", title: "Sunday stream", broadcaster_login: "creator",
+      duration_seconds: 3600, thumbnail_url: "/xoclip-mark.svg" } });
+    if (p.endsWith("/twitch-vod/status")) return route.fulfill({ json: status() });
+    if (p.endsWith("/twitch-vod/jobs")) return route.fulfill({ status: 202, json: { id: "s1", status: "pending", state: "pending" } });
+    if (p.endsWith("/jobs") && method === "POST") return route.fulfill({ status: 201, json: { id: "job-1", status: "queued" } });
+    return route.fulfill({ json: {} });
+  });
+}
+
+test("a ready recording offers Make clips and it submits a job", async ({ page }) => {
+  const sent: string[] = [];
+  await signIn(page);
+  await mockApi(page, sent, () => ({ state: "ready", source_id: "src-1" }));
+  await page.goto(`/creators/?id=${C}`);
+  await page.getByLabel("Twitch recorded video link").fill(VOD);
+
+  const card = page.getByRole("region", { name: "Twitch recording preview" });
+  const make = card.getByRole("button", { name: "Make clips" });
+  await expect(make).toBeVisible();
+  await make.click();
+  await expect.poll(() => sent.filter((s) => s.endsWith("/jobs") && !s.includes("twitch-vod"))).toHaveLength(1);
+});
+
+test("a pending fetch shows progress and offers no Make clips", async ({ page }) => {
+  const sent: string[] = [];
+  await signIn(page);
+  await mockApi(page, sent, () => ({ state: "pending", source_id: "src-1" }));
+  await page.goto(`/creators/?id=${C}`);
+  await page.getByLabel("Twitch recorded video link").fill(VOD);
+  await expect(page.getByText(/Fetching from Twitch/i).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Twitch recording preview" })
+    .getByRole("button", { name: "Make clips" })).toHaveCount(0);
+});
+
+test("an empty state submits the fetch and sends the recording", async ({ page }) => {
+  const sent: string[] = [];
+  await signIn(page);
+  await mockApi(page, sent, () => ({ state: "empty" }));
+  await page.goto(`/creators/?id=${C}`);
+  await page.getByLabel("Twitch recorded video link").fill(VOD);
+
+  await page.getByRole("button", { name: "Fetch from Twitch" }).click();
+  await expect.poll(() => sent.filter((s) => s.endsWith("/twitch-vod/jobs"))).toHaveLength(1);
+});
