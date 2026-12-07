@@ -10,7 +10,8 @@ def create(conn, upload_id, workspace_id, user_id, filename, size, key, multipar
     ).fetchone()
 
 
-def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_ref, source_seconds):
+def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_ref, source_seconds,
+                     *, start_seconds=None, end_seconds=None, recording_seconds=None):
     """A source that a worker will fetch, rather than one a browser sends.
 
     Same table and the same `ready` shape as an upload once it lands, so admission keeps a single path
@@ -19,9 +20,11 @@ def create_acquiring(conn, source_id, workspace_id, user_id, filename, source_re
     return conn.execute(
         """INSERT INTO xoclip.upload_sessions
         (id, workspace_id, created_by, filename, size_bytes, object_key, multipart_id, status,
-         source_kind, source_ref, source_seconds)
-        VALUES (%s, %s, %s, %s, 0, %s, NULL, 'pending', 'twitch_vod', %s, %s) RETURNING *""",
-        (source_id, workspace_id, user_id, filename, str(source_id), source_ref, source_seconds),
+         source_kind, source_ref, source_seconds, source_start_seconds, source_end_seconds,
+         source_recording_seconds)
+        VALUES (%s, %s, %s, %s, 0, %s, NULL, 'pending', 'twitch_vod', %s, %s, %s, %s, %s) RETURNING *""",
+        (source_id, workspace_id, user_id, filename, str(source_id), source_ref, source_seconds,
+         start_seconds, end_seconds, recording_seconds),
     ).fetchone()
 
 

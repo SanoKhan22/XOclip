@@ -63,11 +63,15 @@ def acquire(conn, store, source_id, *, prepare=prepare_twitch_source, max_second
 
     # The duration was verified at preview time and is not known here, so it is passed as the expected value the
     # helper checks the download against. A row without it cannot be acquired safely.
-    expected = conn.execute(
-        "SELECT source_seconds FROM xoclip.upload_sessions WHERE id = %s", (source_id,)
-    ).fetchone()["source_seconds"]
+    window = conn.execute(
+        """SELECT source_seconds, source_start_seconds, source_end_seconds, source_recording_seconds
+           FROM xoclip.upload_sessions WHERE id = %s""", (source_id,)).fetchone()
+    expected = window["source_seconds"]
     if not expected:
         return fail(FAILED_REASON, log_detail="no verified duration recorded")
+    # `expected` is the length of the requested window; the range check inside `prepare_twitch_source` needs the
+    # recording's own length, which is what the creator's preview measured.
+    recording_seconds = window["source_recording_seconds"] or expected
 
     if not 0 < expected <= max_seconds:
         # Refused before any bytes move, which is the point of rejecting rather than clamping.
@@ -76,8 +80,9 @@ def acquire(conn, store, source_id, *, prepare=prepare_twitch_source, max_second
     try:
         with TemporaryDirectory(prefix="xoclip-acquire-") as directory:
             path, seconds = prepare(
-                row["source_ref"], Path(directory), expected_seconds=expected, max_seconds=max_seconds,
-                timeout=timeout,
+                row["source_ref"], Path(directory), expected_seconds=recording_seconds,
+                max_seconds=max_seconds, timeout=timeout,
+                start_seconds=window["source_start_seconds"], end_seconds=window["source_end_seconds"],
             )
             etag, size = store.put_artifact(str(source_id), path)
     except Exception as exc:  # noqa: BLE001 - any failure must settle the row rather than leave it pending

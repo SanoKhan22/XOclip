@@ -194,8 +194,14 @@ def submit_vod(workspace_id: UUID, creator_id: UUID, body: VodJobInput, request:
         return _acquiring_view(existing)
 
     source_id = uuid4()
-    row = uploads_data.create_acquiring(conn, source_id, workspace_id, user_id, body.title,
-                                        body.video_id, seconds)
+    # The offsets are stored, not just used to compute `seconds`: acquisition has to download the same window the
+    # creator chose. Keeping only the length made every ranged import fail the duration check, because the worker
+    # downloaded from 0:00 and compared that against a shorter expectation.
+    row = uploads_data.create_acquiring(
+        conn, source_id, workspace_id, user_id, body.title, body.video_id, seconds,
+        start_seconds=body.source_range.start_seconds if body.source_range else None,
+        end_seconds=body.source_range.end_seconds if body.source_range else None,
+        recording_seconds=body.duration_seconds)
     dispatch = getattr(request.app.state, "acquire_dispatch", None)
     if dispatch is not None:
         dispatch(str(source_id))
