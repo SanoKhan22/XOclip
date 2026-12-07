@@ -6,10 +6,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from saas.data import artifacts, jobs, library, workspaces
 
+from . import bulk
 from .dependencies import Database, UserId
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}", tags=["Library"])
@@ -97,6 +98,42 @@ def rename(workspace_id: UUID, collection_id: UUID, body: CollectionName, user_i
     except UniqueViolation:
         raise HTTPException(409, "A collection with that name already exists.") from None
     return library.snapshot(conn, workspace_id, user_id)
+
+
+class BulkIds(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str]
+
+
+@router.post("/library/bulk/favourite", response_model=dict)
+def bulk_favourite(workspace_id: UUID, body: BulkIds, user_id: UserId, conn: Database, response: Response):
+    """Favourite exactly the ids given.
+
+    The ids are an explicit bounded list, never a filter: G2.1 requires bulk actions to be scoped to exact ids so a
+    selection can never widen into "everything the current filter matches".
+    """
+    _authorize(conn, workspace_id, user_id, response, write=True)
+    response.headers["Cache-Control"] = "no-store"
+    return bulk.run(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, True))
+
+
+@router.post("/library/bulk/unfavourite", response_model=dict)
+def bulk_unfavourite(workspace_id: UUID, body: BulkIds, user_id: UserId, conn: Database, response: Response):
+    _authorize(conn, workspace_id, user_id, response, write=True)
+    response.headers["Cache-Control"] = "no-store"
+    return bulk.run(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, False))
+
+
+def _favourite_one(conn, workspace_id, user_id, response, reference: str, on: bool):
+    """One id, through the same helper the single-item route uses.
+
+    Going through `_change_item` rather than writing directly keeps authorization and the reference parsing in one
+    place, so a bulk favourite cannot grant something the single route would refuse.
+    """
+    kind, _, item_id = reference.partition(":")
+    if kind not in ("job", "clip") or not item_id:
+        raise ValueError("Name an item as job:<id> or clip:<id>.")
+    _change_item(workspace_id, kind, item_id, user_id, conn, response, "PUT" if on else "DELETE")
 
 
 @router.delete("/collections/{collection_id}", response_model=Library)

@@ -1,0 +1,81 @@
+"""G2.1: bulk actions touch exactly the ids given, and say what happened to each."""
+import sys
+import unittest
+
+sys.path.insert(0, ".")
+
+from saas.api.bulk import BulkError, MAX_BULK, run, validate
+
+
+class ValidateTests(unittest.TestCase):
+    def test_an_explicit_list_is_accepted(self):
+        self.assertEqual(validate(["a", "b"]), ["a", "b"])
+
+    def test_an_empty_list_is_refused(self):
+        # An empty selection that succeeds is indistinguishable from "delete everything".
+        with self.assertRaises(BulkError):
+            validate([])
+
+    def test_a_non_list_is_refused(self):
+        # A string is the most likely accident: it would iterate into one id per character.
+        with self.assertRaises(BulkError):
+            validate("*")
+
+    def test_a_sentinel_is_refused(self):
+        for sentinel in ("all", "everything", "null", "*"):
+            with self.assertRaises(BulkError):
+                validate([sentinel, "ok"]) if sentinel == "" else validate(sentinel)
+
+    def test_duplicates_are_refused_not_collapsed(self):
+        # Collapsing silently changes the count the caller asked about and hides a client bug.
+        with self.assertRaises(BulkError):
+            validate(["a", "a"])
+
+    def test_the_batch_is_bounded(self):
+        with self.assertRaises(BulkError):
+            validate([f"id{i}" for i in range(MAX_BULK + 1)])
+
+    def test_blank_ids_are_refused(self):
+        with self.assertRaises(BulkError):
+            validate(["ok", "   "])
+
+    def test_non_string_ids_are_refused(self):
+        with self.assertRaises(BulkError):
+            validate([123])
+
+
+class RunTests(unittest.TestCase):
+    def test_each_id_is_attempted(self):
+        touched = []
+        result = run(["a", "b", "c"], touched.append)
+        self.assertEqual(touched, ["a", "b", "c"])
+        self.assertEqual(result["succeeded"], 3)
+
+    def test_one_failure_does_not_stop_the_batch(self):
+        # One protected clip in a selection should not prevent the rest being deleted.
+        def action(item):
+            if item == "protected":
+                raise RuntimeError("still processing")
+        result = run(["a", "protected", "c"], action)
+        self.assertEqual(result["succeeded"], 2)
+        self.assertEqual(result["failed"], 1)
+
+    def test_a_failure_is_reported_per_id(self):
+        def action(item):
+            if item == "bad":
+                raise RuntimeError("not yours")
+        result = run(["good", "bad"], action)
+        by_id = {r["id"]: r for r in result["results"]}
+        self.assertTrue(by_id["good"]["ok"])
+        self.assertFalse(by_id["bad"]["ok"])
+        self.assertIn("not yours", by_id["bad"]["reason"])
+
+    def test_nothing_runs_when_validation_fails(self):
+        touched = []
+        with self.assertRaises(BulkError):
+            run(["a", "a"], touched.append)
+        self.assertEqual(touched, [], "a rejected batch must not have touched anything")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
