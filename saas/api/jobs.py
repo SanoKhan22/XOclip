@@ -66,6 +66,10 @@ class RecentJob(Job):
     clip_count: int
     thumbnail_url: str | None = None
     source_seconds: int | None = None
+    # One word the card shows: in_progress / ready / empty / partial / failed / cancelled.
+    project_state: str | None = None
+    # Deliberately null: no retention sweep exists, so any date here would be invented (G2.1).
+    retention: str | None = None
 
 
 class RecentJobs(BaseModel):
@@ -321,6 +325,9 @@ def recent_cards(rows, request):
         if key:
             with measure("signing"):
                 row["thumbnail_url"] = upload_store(request).sign_thumbnail(key, MEDIA_LINK_SECONDS)
+        # Derived here so every card agrees and no client reimplements the rules (G2.1).
+        row["project_state"] = project_state(row.get("status"), row.get("outcome"), row.get("clip_count") or 0)
+        row["retention"] = retention_hint()
     return [_view(row) for row in rows]
 
 
@@ -337,6 +344,34 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     if job["cancel_requested_at"] is None and job["status"] != "cancelled":
         job = {**job, **jobs.request_cancel(conn, job_id, queued=job["status"] == "queued")}
     return _view(job)
+
+
+def project_state(status: str, outcome: str | None, clips: int) -> str:
+    """One word a creator can act on, derived from the two facts the job already carries.
+
+    `outcome` separates "finished with nothing playable" from "never finished" (G1.4). This collapses it further into
+    what a card shows, keeping `empty` distinct from `failed` for the same reason: a creator who is told "failed" about
+    a job that ran submits again and pays twice.
+    """
+    if status in ("queued", "running"):
+        return "in_progress"
+    if outcome == "partial" or (clips > 0 and status != "done"):
+        return "partial"
+    if status == "done":
+        return "ready" if clips > 0 else "empty"
+    if status == "cancelled":
+        return "cancelled"
+    return "failed"
+
+
+def retention_hint(detail: bool = False):
+    """Nothing, deliberately.
+
+    G2.1 asks for a *safe* retention hint, and safe means not inventing one. There is no retention mechanism in this
+    codebase - nothing sweeps objects and nothing sets a deletion time - so a "kept until" date would be a promise
+    that nothing keeps. A null here is the honest answer until a sweep exists.
+    """
+    return "no_retention_enforced" if detail else None
 
 
 def clip_card_extras(row) -> dict:
