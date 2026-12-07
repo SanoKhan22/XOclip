@@ -77,5 +77,18 @@ class RunTests(unittest.TestCase):
         self.assertEqual(touched, [], "a rejected batch must not have touched anything")
 
 
+class EndpointMappingTests(unittest.TestCase):
+    def test_a_rejected_batch_is_a_client_error_not_a_500(self):
+        # Measured live: an empty list and a duplicate both answered 500. A request the caller can fix must not look
+        # like a server fault, because the caller then retries the one thing that can never work.
+        from fastapi import HTTPException
+        from saas.api.library import _run_bulk
+
+        for bad in ([], ["job:a", "job:a"], ["x"] * 51):
+            with self.assertRaises(HTTPException) as caught:
+                _run_bulk(bad, lambda item: None)
+            self.assertEqual(caught.exception.status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

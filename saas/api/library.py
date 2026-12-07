@@ -100,6 +100,19 @@ def rename(workspace_id: UUID, collection_id: UUID, body: CollectionName, user_i
     return library.snapshot(conn, workspace_id, user_id)
 
 
+def _run_bulk(ids, action):
+    """Turn a rejected batch into a 422 rather than a 500.
+
+    `BulkError` describes a request the caller can fix - an empty list, a duplicate, an oversized batch - so it is a
+    client error. Letting it escape surfaced as "Internal Server Error", which tells the caller to retry the one thing
+    that will never work.
+    """
+    try:
+        return bulk.run(ids, action)
+    except bulk.BulkError as refusal:
+        raise HTTPException(422, str(refusal)) from None
+
+
 class BulkIds(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str]
@@ -114,14 +127,14 @@ def bulk_favourite(workspace_id: UUID, body: BulkIds, user_id: UserId, conn: Dat
     """
     _authorize(conn, workspace_id, user_id, response, write=True)
     response.headers["Cache-Control"] = "no-store"
-    return bulk.run(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, True))
+    return _run_bulk(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, True))
 
 
 @router.post("/library/bulk/unfavourite", response_model=dict)
 def bulk_unfavourite(workspace_id: UUID, body: BulkIds, user_id: UserId, conn: Database, response: Response):
     _authorize(conn, workspace_id, user_id, response, write=True)
     response.headers["Cache-Control"] = "no-store"
-    return bulk.run(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, False))
+    return _run_bulk(body.ids, lambda item: _favourite_one(conn, workspace_id, user_id, response, item, False))
 
 
 def _favourite_one(conn, workspace_id, user_id, response, reference: str, on: bool):
