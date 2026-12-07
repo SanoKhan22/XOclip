@@ -139,9 +139,9 @@ export function LocalClipOptions({ visible, busy, styles, layouts, captions, set
             : "The whole video is clipped. Set a range to clip one part."}
         </p>
         <div className="composer-option-fields">
-          <label>From<input type="number" name="range_from" min="0" step="1"
+          <label>From<input type="number" name="range_from" min="0" step="any"
             defaultValue={duration ? 0 : undefined} placeholder="start" aria-label="From minute" /></label>
-          <label>To<input type="number" name="range_to" min="0" step="1"
+          <label>To<input type="number" name="range_to" min="0" step="any"
             defaultValue={duration ? Math.round(Math.min(duration, 1200) / 6) / 10 : undefined}
             placeholder="end" aria-label="Up to minute" /></label>
         </div>

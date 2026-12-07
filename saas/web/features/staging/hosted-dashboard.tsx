@@ -92,9 +92,15 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
         data.balance.refresh();
         return dashboardJob(job, "Twitch recording");
       },
-      async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
+      async submit(file, progress, creator, options) {
         try {
-          const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, { captions, style, layout, min_len, max_len, max_clips });
+          // Pass the resolved options straight through: naming the keys here meant any option added to Options -
+          // the clip range in particular - was silently dropped before it reached the job.
+          const { range_start, range_end, ...rest } = options as Record<string, unknown>;
+          const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, {
+            ...rest,
+            ...(range_start != null && range_end != null ? { range_start, range_end } : {}),
+          });
           await data.add(job, file.name);
           return dashboardJob(job, file.name);
         } finally {

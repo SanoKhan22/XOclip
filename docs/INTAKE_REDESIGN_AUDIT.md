@@ -225,3 +225,40 @@ predates the change. If it returns, the API log names the exact job and the brow
   `StopGeneration`, which needs an explicit "Confirm stop" — so nothing in the shipped code cancels on mount,
   navigation, or unmount.
 - `pytest`: the same pass set as before; `tsc --noEmit` exit 0.
+
+### Round 6 — **Exit Gate 3 passed**, after finding two silent bugs
+
+Both bugs hid behind the same property: **the form refused to submit and nothing on screen said why.**
+
+**BUG-A — `step="1"` rejected every fractional minute.** I had set `step="1"` on the range inputs. The default
+value for a 2:08 file is `2.1`, which violates its own step, so the browser's constraint validation blocked the
+submit **silently**: `form.requestSubmit()` produced no `submit` event at all and no message appeared.
+Found by listening for the event and getting `fired: false`, then walking `form.elements` for
+`checkValidity()` failures, which named it: *"range_to: Please enter a valid value. The two nearest valid values
+are 1 and 2."* Fixed with `step="any"`.
+
+**BUG-B — the upload path dropped the range entirely.** Even after BUG-A was fixed and `range` reached the
+payload, the job stored `range_start/range_end` as **null**. `hosted-dashboard.tsx` destructured a fixed list —
+`{ captions, style, layout, min_len, max_len, max_clips }` — so any option added later, the range included, was
+thrown away before it reached `uploadHostedFile`. Fixed by passing the resolved option set through, adding only
+the range keys when both are present.
+
+**Live proof (Exit Gate 3):**
+
+| Step | Evidence |
+| --- | --- |
+| Upload | 2:08 MP4 via **Upload video** |
+| Probe | Options prefilled `From 0` / `To 2.1`, hint *"Whole video selected (2 min)"* |
+| Edit | changed to `1` – `1.8` minutes |
+| Persisted | job `6967c2f7`, `clip_options.range_start` **60**, `range_end` **108** |
+| Worker | `done`, **1 clip** rendered |
+| Clip | *"Hippos make their own natural sunscreen and medicine"*, score **80**, **starts at 60.09 s** — inside the window, and the edit is visible in the result |
+
+Per the owner's instruction, the run was left to finish because the options were clearly applying and the worker,
+database and AI all responded; the evidence was captured at the point it became decisive.
+
+### Gate status
+1. UI parity — **pass** (bar, one Make clips, 3-trigger row, auto-resolve, no Preview button, thumbnail/title/channel/duration/date, live links blocked)
+2. Unregistered VOD → playable clip — **pass** (HasanAbi, score 80)
+3. Upload + range rule → playable clip — **pass** (above)
+4. Clean build / Creator isolation — `tsc` exit 0, pytest passing, Creator page untouched
