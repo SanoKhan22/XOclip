@@ -11,10 +11,16 @@ accepts a media URL, so nothing user-supplied can reach a downloader.
 import re
 from time import monotonic
 from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from saas.data import uploads as uploads_data
+from saas.workers.acquire import MAX_SOURCE_SECONDS
+
+from .creators import authorize
+from .dependencies import Database, UserId
 from .public_vod import MetadataLimiter, TwitchGraphQL, VodLookupFailed, VodUnavailable
 
 router = APIRouter(prefix="/v1/public", tags=["Public sources"])
@@ -30,6 +36,15 @@ LIMITER = MetadataLimiter(capacity=12, per_seconds=60.0)
 
 class VodLink(BaseModel):
     url: str = Field(min_length=1, max_length=500)
+
+
+class PublicAcquiring(BaseModel):
+    """The source a visitor is waiting on, with the same fields the creator route returns."""
+    id: UUID
+    status: str
+    source_ref: str | None = None
+    source_seconds: int
+    reason: str | None = None
 
 
 class PublicVodCard(BaseModel):
@@ -73,3 +88,86 @@ def public_twitch_vod(body: VodLink, request: Request, response: Response):
         raise HTTPException(503, "Twitch could not be reached. Try again shortly, or upload an MP4.") from None
     response.headers["Cache-Control"] = "public, max-age=60"
     return PublicVodCard(**vod.card())
+
+
+class VodSubmit(BaseModel):
+    """A recording to import, plus the window to keep.
+
+    Every field is either a validated value or absent. `video_id` is re-derived from `url` rather than trusted, so a
+    caller cannot point the downloader at an arbitrary id the link never named.
+    """
+    url: str = Field(min_length=1, max_length=500)
+    title: str = Field(default="Twitch recording", max_length=300)
+    duration_seconds: int = Field(gt=0)
+    start_seconds: int | None = Field(default=None, ge=0)
+    end_seconds: int | None = Field(default=None, gt=0)
+
+
+@router.post("/twitch-vod/jobs", response_model=PublicAcquiring, status_code=202)
+def submit_public_twitch_vod(body: VodSubmit, request: Request, response: Response,
+                             workspace_id: UUID, user_id: UserId, conn: Database):
+    """Import a public Twitch recording without registering its channel as a creator.
+
+    The creator-scoped route needs an OAuth-connected channel so it can record live streams on that channel's behalf.
+    Importing a pasted recording needs none of that: the link names the video, and the workspace is the caller's own.
+    Requiring a creator here meant a person could not clip a public VOD at all unless they had already added its
+    channel, which is why Home had no working Twitch intake.
+
+    Admission is otherwise unchanged: the same `upload_sessions` row, the same worker, the same `POST /jobs` once it
+    is `ready`. Only the "is this channel registered" gate is gone (Goals.md G1.3, D7).
+    """
+    authorize(conn, workspace_id, user_id, response)
+    address = request.client.host if request.client else "unknown"
+    if not LIMITER.take(address, monotonic()):
+        raise HTTPException(429, "Too many links at once. Wait a moment.")
+    video_id = _video_id(body.url)
+    seconds = body.duration_seconds
+    start, end = body.start_seconds, body.end_seconds
+    if (start is None) != (end is None):
+        raise HTTPException(422, "Choose both a start and an end time, or neither.")
+    if start is not None and end is not None:
+        if not 0 <= start < end <= seconds:
+            raise HTTPException(422, "Choose an end time after the start and within the recording.")
+        seconds = end - start
+    if seconds > MAX_SOURCE_SECONDS:
+        raise HTTPException(422, "This recording is too long to import.")
+
+    existing = uploads_data.acquiring_active_for(conn, workspace_id, video_id)
+    if existing is not None:
+        return _public_view(existing)
+
+    source_id = uuid4()
+    row = uploads_data.create_acquiring(
+        conn, source_id, workspace_id, user_id, body.title, video_id, seconds,
+        start_seconds=start, end_seconds=end, recording_seconds=body.duration_seconds)
+    dispatch = getattr(request.app.state, "acquire_dispatch", None)
+    if dispatch is not None:
+        dispatch(str(source_id))
+    return _public_view(row)
+
+
+def _public_view(row):
+    return {"id": row["id"], "status": row["status"], "source_ref": row["source_ref"],
+            "source_seconds": row["source_seconds"], "reason": row.get("acquisition_reason")}
+
+
+@router.get("/twitch-vod/status", response_model=PublicAcquiring | None)
+def public_twitch_vod_status(response: Response, workspace_id: UUID, video_id: str,
+                             user_id: UserId, conn: Database):
+    """Whether a pasted recording has finished downloading.
+
+    Mirrors the creator route's status so the Home bar can follow an import without knowing about creators. A
+    recording this workspace has not imported answers `null` rather than 404: "nothing started yet" is the normal
+    answer while someone is still typing, not an error.
+    """
+    authorize(conn, workspace_id, user_id, response)
+    if not _ID.fullmatch(video_id.strip()):
+        raise HTTPException(422, "That is not a Twitch video id.")
+    row = uploads_data.acquiring_active_for(conn, workspace_id, video_id.strip())
+    if row is None:
+        latest = conn.execute(
+            """SELECT * FROM xoclip.upload_sessions
+               WHERE workspace_id = %s AND source_kind = 'twitch_vod' AND source_ref = %s
+               ORDER BY created_at DESC LIMIT 1""", (workspace_id, video_id.strip())).fetchone()
+        return _public_view(latest) if latest is not None else None
+    return _public_view(row)

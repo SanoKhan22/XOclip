@@ -1103,3 +1103,41 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   .twitch-recording-card { transition: none; }
 }
+
+/* The intake bar on Home and Videos.
+   One link field, one Clip button. The card appears by itself once a recording resolves, so there is no
+   "Preview" step: the same typed link that produced a thumbnail is the one that gets clipped. */
+.intake-bar { display: grid; gap: 8px; }
+.intake-field { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid var(--line-strong);
+  border-radius: 12px; background: var(--panel); transition: border-color 120ms ease, box-shadow 120ms ease; }
+.intake-field:focus-within { border-color: var(--orange); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orange) 16%, transparent); }
+.intake-field > svg { flex: 0 0 auto; color: var(--secondary); }
+.intake-field input { flex: 1 1 auto; min-width: 0; border: 0; background: none; font: inherit; font-size: 15px;
+  color: inherit; padding: 2px 0; }
+.intake-field input:focus { outline: none; }
+.intake-clear { flex: 0 0 auto; display: inline-flex; padding: 3px; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--secondary); background: none; }
+.intake-clear:hover { color: inherit; background: var(--surface); }
+
+.intake-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--secondary); }
+/* One short shimmer instead of a spinner: the wait is a fraction of a second and a rotating glyph draws more
+   attention than the result will. */
+.intake-skeleton { width: 46px; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, var(--line) 25%, var(--surface) 50%, var(--line) 75%);
+  background-size: 200% 100%; animation: intake-shimmer 1.1s linear infinite; }
+@keyframes intake-shimmer { from { background-position: 140% 0; } to { background-position: -40% 0; } }
+.intake-problem { font-size: 13px; color: var(--bad); }
+
+.intake-preview { display: flex; align-items: center; gap: 11px; padding: 8px; border: 1px solid var(--line);
+  border-radius: 11px; background: var(--surface); }
+.intake-preview-thumb { flex: 0 0 auto; width: 116px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; background: var(--line); }
+.intake-preview-thumb-empty { background: repeating-linear-gradient(45deg, var(--surface) 0 8px, var(--line) 8px 16px); }
+.intake-preview-copy { display: grid; gap: 3px; min-width: 0; }
+.intake-preview-copy strong { font-size: 14px; font-weight: 600; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.intake-preview-meta { font-size: 12.5px; color: var(--secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .intake-skeleton { animation: none; }
+  .intake-field { transition: none; }
+}

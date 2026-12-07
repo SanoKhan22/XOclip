@@ -205,7 +205,7 @@ export function useHostedLibrary(token: string, user?: string, loadRecent = true
 
   // Served with the bootstrap snapshot so the shell gates on the rules the server actually enforces.
   const limits = first?.limits ?? null;
-  return { library, limits, endpoint, prefetchDetail, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
+  return { library, limits, endpoint, workspaceId: workspace?.id, prefetchDetail, favourites: first?.favourites ?? [], loadingMore: list.isFetchingNextPage,
     loadMore: () => list.fetchNextPage({ cancelRefetch: false }), add, remove,
     error: bootstrap.error?.message ?? list.error?.message ?? progress.error?.message,
     retry: () => {

@@ -1,0 +1,141 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Link2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { formatTime } from "./local-project";
+import { issueForLink, previewLink, type LinkPreview } from "./local-link-preview";
+
+/**
+ * One link bar that resolves a Twitch recording as it is pasted.
+ *
+ * There is no "Preview" button: typing settles for a moment, the link is checked, and the card appears by itself.
+ * The clip button stays disabled until there is a recording that can actually be clipped, so pressing it never
+ * produces an error the card could have shown instead.
+ *
+ * Only Twitch recordings are resolved here. YouTube, Kick and Dailymotion need an adapter each; `providerFor`
+ * is the one place that decides which links this bar can handle today.
+ */
+
+const TWITCH_VOD = /^https?:\/\/(?:www\.)?twitch\.tv\/videos\/(\d{1,24})\/?(?:[?#].*)?$/i;
+const TWITCH_CHANNEL = /^https?:\/\/(?:www\.)?twitch\.tv\/([A-Za-z0-9_]{1,25})\/?(?:[?#].*)?$/i;
+
+export type IntakeTarget = { videoId: string; duration: number; title: string };
+
+/** Which link this bar can resolve. `null` means it cannot handle it, with the sentence to show instead. */
+export function classifyLink(raw: string): { kind: "vod"; videoId: string } | { kind: "live"; login: string } | { kind: "unsupported"; reason: string } | null {
+  const url = raw.trim();
+  if (!url) return null;
+  const vod = TWITCH_VOD.exec(url);
+  if (vod) return { kind: "vod", videoId: vod[1] };
+  // A bare channel link is a live page. Saying so is kinder than "couldn't open that video".
+  const channel = TWITCH_CHANNEL.exec(url);
+  if (channel) return { kind: "live", login: channel[1] };
+  if (/twitch\.tv/i.test(url)) {
+    return { kind: "unsupported", reason: "That Twitch link is not a recording. Paste a link that starts with twitch.tv/videos/." };
+  }
+  if (/youtube\.com|youtu\.be|kick\.com|dailymotion\.com/i.test(url)) {
+    return { kind: "unsupported", reason: "YouTube, Kick and Dailymotion links are not supported yet. Paste a Twitch recording for now." };
+  }
+  return { kind: "unsupported", reason: issueForLink(url) ?? "Paste a link to a Twitch recording." };
+}
+
+export function IntakeLinkBar({ onResolved, autoFocus = false }: {
+  /** Called whenever the resolved recording changes; `null` clears any selection the composer was holding. */
+  onResolved?: (target: IntakeTarget | null) => void;
+  autoFocus?: boolean;
+}) {
+  const [url, setUrl] = useState("");
+  const [preview, setPreview] = useState<LinkPreview & { video_id?: string } | null>(null);
+  const [state, setState] = useState<"idle" | "checking" | "ready" | "blocked">("idle");
+  const [problem, setProblem] = useState("");
+  const controller = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const text = url.trim();
+    controller.current?.abort();
+    if (!text) {
+      setPreview(null); setState("idle"); setProblem(""); onResolved?.(null);
+      return;
+    }
+    const shape = classifyLink(text);
+    if (shape === null) return;
+    if (shape.kind === "live") {
+      setPreview(null);
+      setState("blocked");
+      setProblem(`That is a live channel page. Live streams are recorded from a creator’s Live tab; paste a recording link (twitch.tv/videos/…) to clip one now.`);
+      onResolved?.(null);
+      return;
+    }
+    if (shape.kind === "unsupported") {
+      setPreview(null);
+      setState("blocked");
+      setProblem(shape.reason);
+      onResolved?.(null);
+      return;
+    }
+    // A recording: wait for typing to settle, then check it in the background.
+    setState("checking");
+    setProblem("");
+    const timer = window.setTimeout(() => {
+      const next = new AbortController();
+      controller.current = next;
+      previewLink(text)
+        .then((found) => {
+          if (next.signal.aborted) return;
+          setPreview(found);
+          setState("ready");
+          onResolved?.({
+            videoId: (found as { video_id?: string }).video_id ?? shape.videoId,
+            duration: found.duration ?? 0,
+            title: found.title,
+          });
+        })
+        .catch((failure: unknown) => {
+          if (next.signal.aborted) return;
+          setPreview(null);
+          setState("blocked");
+          setProblem(failure instanceof Error ? failure.message : "Couldn’t open that recording.");
+          onResolved?.(null);
+        });
+    }, 350);
+    return () => { window.clearTimeout(timer); controller.current?.abort(); };
+    // `onResolved` is a stable callback from the composer; re-running on every parent render would re-fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url]);
+
+  const ready = state === "ready" && preview;
+
+  return <div className="intake-bar">
+    <div className="intake-field">
+      <Link2 size={18} aria-hidden="true" />
+      <label className="sr-only" htmlFor="intake-url">Paste a Twitch recording link</label>
+      <input ref={input} id="intake-url" type="url" inputMode="url" maxLength={500} autoFocus={autoFocus}
+        placeholder="Paste a Twitch video link…" value={url}
+        aria-describedby={problem ? "intake-problem" : undefined}
+        onChange={(event) => setUrl(event.target.value)} />
+      {url && <button type="button" className="intake-clear" aria-label="Clear the link"
+        onClick={() => { setUrl(""); input.current?.focus(); }}><X size={15} aria-hidden="true" /></button>}
+    </div>
+
+    {state === "checking" && <p className="intake-status" role="status">
+      <span className="intake-skeleton" aria-hidden="true" />Checking that recording…
+    </p>}
+    {problem && <p className="intake-problem" id="intake-problem" role="alert">{problem}</p>}
+
+    {ready && <div className="intake-preview">
+      {preview.thumb
+        ? <img src={preview.thumb} alt="" className="intake-preview-thumb" loading="lazy" />
+        : <span className="intake-preview-thumb intake-preview-thumb-empty" aria-hidden="true" />}
+      <div className="intake-preview-copy">
+        <strong>{preview.title}</strong>
+        <span className="intake-preview-meta">
+          {preview.uploader && <>{preview.uploader} · </>}
+          {preview.duration ? <>{formatTime(preview.duration)} · </> : null}
+          Recorded video
+        </span>
+      </div>
+    </div>}
+  </div>;
+}
