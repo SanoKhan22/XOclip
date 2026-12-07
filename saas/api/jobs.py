@@ -39,7 +39,10 @@ class Job(BaseModel):
     id: UUID
     source_id: UUID
     creator_id: UUID | None = None
-    clip_options: dict[str, bool | str | int] = Field(default_factory=dict)
+    # `None` belongs here: ClipDefaults carries optional range_start/range_end, so a creator who has not chosen a
+    # window produces `None` for both. Excluding it made every range-less job fail response validation with a 500
+    # *after* the row was inserted - the row existed and the client saw an error.
+    clip_options: dict[str, bool | str | int | None] = Field(default_factory=dict)
     filename: str | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"]
     stage: str
