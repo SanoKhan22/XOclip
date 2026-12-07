@@ -357,8 +357,8 @@ The descriptions and per-goal gates above are the acceptance contract. Mark a sl
 
 #### G2 slices
 
-- [ ] **G2.1** Project and clip projections
-- [ ] **G2.2** Transcript substrate
+- [~] **G2.1** Project and clip projections — **cursor page and clip cards done and verified live 2026-12-08.** `GET /jobs` now answers `{jobs, next_cursor}` and over-fetches by one, because a client inferring the cursor from `len(rows) == pageSize` advertises a page that does not exist. Measured live: 56 rows over 6 pages with **zero duplicates**, ending on a 6-row page that correctly reports `null`; an unknown cursor returns an empty page rather than an error. Clip cards carry server-derived `duration`, `playback_ready` and `edit_status` (`original` until G2.3 exists). **Open:** project status, retention hints, bulk actions scoped to exact IDs, and deep-link selection/scroll.
+- [~] **G2.2** Transcript substrate — **stable ids, editor window and five coverage states done and verified live 2026-12-08.** Words carry `w<index>` scoped to an attempt, so an edit can name a word after timestamps move; a content hash was rejected because two identical words at the same millisecond collide and the source transcript is immutable. `start`/`end` return only overlapping words, keeping a word that straddles an edge. Coverage is `absent` / `uncovered` / `partial` / `full` / `empty`. **`empty` was added only after calling the deployed endpoint**: a 400–500 s window returned 0 words with coverage `full`, because this transcript has a real 246-second silence from 340.3 s to 586.3 s. Coverage alone cannot tell silence from speech, so the classification takes the word count. Measured live on job `e669f393`: 0–300 s → `uncovered`, 400–500 s → `empty`, 326–400 s → `partial` (15 words), 1190–1300 s → `partial` (21 words). `w`/`s`/`e` are untouched so the transcript panel keeps working. **Open:** speaker metadata (the model returns none), and the hide/cut semantics exist as vocabulary only — storing them is G2.3.
 - [ ] **G2.3** EDL and save
 - [ ] **G2.4** Editing interactions
 - [ ] **G2.5** History scaling
