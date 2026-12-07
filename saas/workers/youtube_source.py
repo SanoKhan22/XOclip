@@ -56,6 +56,14 @@ def watch_url(video_id: str) -> str:
 #
 # `android` is therefore the first attempt and the others are fallbacks, not alternatives.
 PLAYER_CLIENT = "android"
+#
+# Two more clients were tried on 2026-12-07 and also fail, each differently, which is why the search is closed:
+#   android_vr  -> metadata OK (4 formats), download 403 Forbidden
+#   tv_samsung  -> "Requested format is not available"
+#   web_creator -> "Please sign in"
+#   web_music   -> "Video unavailable"
+# Every client either refuses outright or serves bytes that are then rejected. There is no client-only path, so the
+# remaining answer is cookies (see `cookie_options`) or an upload.
 
 
 def video_format(height: int) -> str:
