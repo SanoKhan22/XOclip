@@ -22,6 +22,7 @@ from .auth import has_job_quota_exemption
 from .creators import ClipDefaults
 from .dependencies import Database, UserId
 from .timing import measure
+from .transcript_doc import build_doc, classify_coverage, window_words
 from .uploads import Storage, upload_store
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}/jobs", tags=["Jobs"])
