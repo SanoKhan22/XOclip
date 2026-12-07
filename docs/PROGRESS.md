@@ -9,32 +9,37 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
-**G1 is complete.** G1.1–G1.4 are verified live; G1.5 polling shipped and auto-import is deferred by the owner, who
-chose that deliberately (*"we can skip this now but it is important feature"*) and is recorded in
-[Goals](research/Goals.md#g1-slices).
+**G1 is complete and verified live** (2026-12-07). All three import paths clip and play: local MP4, unregistered
+public Twitch VOD at the 0–20 minute default, and public Google Drive. Resumable upload is proven against real R2
+with a byte-identical object after resume. `build.agree` is true at revision `977c9a4`.
 
-Three import providers answer from the Home and Videos bars, with no "Preview" button: Twitch recordings, public
-Google Drive files, and YouTube videos. Twitch and Drive are proven end to end. **YouTube splits in two.** *Metadata* is intermittent: it succeeded through the deployed API more than once and
-was refused at least twice, minutes apart from the same worker. *Download* has been refused on **every** attempt —
-job `42fe0d7a` was rejected with the bot check. The bar can therefore show a card and then fail at import, which is
-why the refusal sentence has to name the bot check rather than say "could not be read". This is the one honest gap;
-it needs cookies from a signed-in account or an upload path for YouTube sources. Fixing it needs cookies from a signed-in account, or an upload path for YouTube sources.
+**YouTube is closed as a known datacenter-IP limitation, by owner decision.** The metadata preview stays; the download
+is not offered and the refusal points at an upload or a Twitch/Drive link. It was not worked around and will not be
+retried. Evidence is in [YOUTUBE-EGRESS-FINDINGS](YOUTUBE-EGRESS-FINDINGS.md).
 
-Next concrete action, in order:
+### What is actually next
 
-1. Decide YouTube: cookies, or record the limitation and offer "download and upload" instead.
-2. Finish the >100 MB Drive confirm-token flow, which is implemented from Drive's documented behaviour but has never
-   been exercised — no file above the scan threshold was available.
-3. ~~Prove the deliberate upload interruption and the reload-during-processing case.~~ **Both passed 2026-12-07.** An interrupted 16,781,312-byte upload resumed sending only the missing part and stored a byte-identical object; job `7f5bb72f` was reloaded mid-processing, came back on the same job, and finished with 3 playable clips. **All three source gates passed 2026-12-07** — local MP4, unregistered Twitch VOD at the 0–20 minute default, and
-public Google Drive, each with playback confirmed. What remains: the >100 MB Drive confirm-token flow (never
-exercised), YouTube download (closed as a known limitation), and `GOOGLE_CLOUD_API_KEY`, which is **not configured**
-anywhere — no environment variable, no code reference, no Modal secret — so Drive currently uses the public-link
-header path rather than an `alt=media` API call.
+**G2.3 — the edit document (EDL).** This is the one thing that changes the product's unit economics, and the owner
+raised it twice: today every visual change (style, layout, captions, length) re-renders the whole clip on Modal, so a
+creator who tweaks a caption twice pays three times. G2.3 stores the edit as a versioned snapshot and G2.4 asserts
+*"zero render requests until an explicit export"*. Until that exists, every edit is a full render.
 
-G2 and G3 (the edit document, local compositor and revision-pinned export) are not started and were explicitly
-excluded from this goal. They are what makes a style change cost nothing; until they exist every visual edit
-re-renders on Modal.
+Everything else in G2/G3 (G2.1, G2.2, G2.5, G3.1–G3.5) is unstarted and was explicitly out of the G1 goal.
 
+### Open but small
+
+- **>100 MB Drive confirm-token flow** — implemented from Drive's documented behaviour, never exercised. Needs a
+  public Drive file above Google's scan threshold, or acceptance that it ships unproven.
+- **`GOOGLE_CLOUD_API_KEY`** — not configured anywhere (no env var, no code reference, no Modal secret). Drive
+  currently uses the public-link header path, which works and is verified. An `alt=media` API build is new work.
+- **Pilot and release gates** — roadmap 01/02/03 release checks and the wider pilot smoke remain open; none block
+  G2 work.
+
+### Deliberately deferred
+
+- **G1.5 auto-import** — owner's choice, recorded in [Goals](research/Goals.md#g1-slices).
+- **Guest/anonymous intake (03b)** — needs its own authorization model and spend caps; not started.
+- **YouTube download** — closed, not deferred.
 
 Capacity work is parked. R3b is open with no proven ceiling, and the 300 ms end-to-end latency gate is unresolved; both
 wait until before a wider pilot unless they expose a defect in this release.
