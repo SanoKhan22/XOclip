@@ -25,7 +25,7 @@ Next concrete action, in order:
 1. Decide YouTube: cookies, or record the limitation and offer "download and upload" instead.
 2. Finish the >100 MB Drive confirm-token flow, which is implemented from Drive's documented behaviour but has never
    been exercised — no file above the scan threshold was available.
-3. Prove the deliberate upload interruption and the reload-during-processing case, the two live-gate items left open.
+3. ~~Prove the deliberate upload interruption and the reload-during-processing case.~~ **Both passed 2026-12-07.** An interrupted 16,781,312-byte upload resumed sending only the missing part and stored a byte-identical object; job `7f5bb72f` was reloaded mid-processing, came back on the same job, and finished with 3 playable clips. The only remaining unproven item is the >100 MB Drive confirm-token flow and YouTube download.
 
 G2 and G3 (the edit document, local compositor and revision-pinned export) are not started and were explicitly
 excluded from this goal. They are what makes a style change cost nothing; until they exist every visual edit
