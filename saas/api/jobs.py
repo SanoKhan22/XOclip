@@ -146,9 +146,13 @@ class ProjectDetail(BaseModel):
 
 
 class TranscriptWord(BaseModel):
+    # `w`/`s`/`e` are kept exactly as they were: the transcript panel reads them and an additive change must not
+    # break it. `id` is the new stable identity (G2.2) so an edit can name a word after timestamps move.
     w: str
     s: float
     e: float
+    id: str | None = None
+    speaker: str | None = None
 
 
 class RecordedTranscript(BaseModel):
@@ -156,6 +160,16 @@ class RecordedTranscript(BaseModel):
     word_count: int
     model: str | None
     language: str | None
+    # The attempt these ids belong to. `w3` names a different word in a different attempt, so an id is meaningless
+    # without it (G2.2).
+    attempt_id: UUID | None = None
+    # `full` / `partial` / `uncovered` / `absent` for the window that was asked for. `uncovered` and `absent` are
+    # different claims and must not be collapsed (G2.2).
+    coverage: str | None = None
+    coverage_start: float | None = None
+    coverage_end: float | None = None
+    # True when a window was applied, so the client knows `words` is a slice rather than the whole transcript.
+    windowed: bool = False
     coverage_start: float | None
     coverage_end: float | None
     source_preview_url: str
@@ -370,7 +384,7 @@ def project_cards(store, job, rows):
 
 @router.get("/{job_id}/transcript", response_model=RecordedTranscript)
 def read_transcript(workspace_id: UUID, job_id: UUID, response: Response, user_id: UserId,
-                    conn: Database, store: Storage):
+                    conn: Database, store: Storage, start: float | None = None, end: float | None = None):
     row = transcripts.for_member(conn, workspace_id, job_id, user_id)
     if row is None:
         raise HTTPException(404, "Transcript not available for this video.", headers={"Cache-Control": "no-store"})
@@ -381,8 +395,25 @@ def read_transcript(workspace_id: UUID, job_id: UUID, response: Response, user_i
             words = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(words, list) or len(words) != row["word_count"]:
                 raise ValueError
+            doc = build_doc(str(row["attempt_id"]), words, row.get("coverage_start"), row.get("coverage_end"),
+                            row.get("model"), row.get("language"))
+            # A window is opt-in. Without `start`/`end` the whole transcript comes back as it always did, so the
+            # panel keeps working while the editor asks for just its own range.
+            windowed = start is not None and end is not None
+            selected = window_words(doc.words, start, end) if windowed else doc.words
+            if start is None and end is None:
+                coverage = "full" if doc.words else "absent"
+            else:
+                coverage = classify_coverage(doc.coverage_start, doc.coverage_end, start, end)
             transcript = RecordedTranscript.model_validate({
-                **row, "words": words, "source_preview_url": store.sign_source_preview(row["source_key"], MEDIA_LINK_SECONDS),
+                **{k: v for k, v in row.items() if k in ("word_count", "model", "language")},
+                "attempt_id": row["attempt_id"],
+                "coverage": coverage,
+                "coverage_start": doc.coverage_start,
+                "coverage_end": doc.coverage_end,
+                "windowed": windowed,
+                "words": [{"w": w.text, "s": w.s, "e": w.e, "id": w.id, "speaker": w.speaker} for w in selected],
+                "source_preview_url": store.sign_source_preview(row["source_key"], MEDIA_LINK_SECONDS),
             })
         except (ValueError, UnicodeError):
             raise StorageUnavailable from None

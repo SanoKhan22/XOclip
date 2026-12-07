@@ -1,0 +1,92 @@
+"""G2.2: stable word IDs, an editor window, and coverage that cannot lie.
+
+Measured on real data first (`xoclip.recorded_transcripts`): a 1200 s Twitch window stored coverage 326.83 -> 1200.16,
+so a third of that source has no words at all. The old endpoint returned every word with no id and no coverage, which
+made three things impossible: an edit could not reference a word, the client could not tell "no speech here" from "not
+transcribed yet", and a 3-hour VOD shipped its whole transcript to paint one clip.
+"""
+import sys
+import unittest
+
+sys.path.insert(0, ".")
+
+from saas.api.transcript_doc import (
+    Word, TranscriptDoc, build_doc, window_words, classify_coverage,
+)
+
+
+def doc(words):
+    return TranscriptDoc(attempt_id="a1b2c3d4-0000-0000-0000-000000000000", words=words,
+                         coverage_start=words[0].s if words else None,
+                         coverage_end=words[-1].e if words else None)
+
+
+class StableIdTests(unittest.TestCase):
+    def test_every_word_gets_an_id(self):
+        d = build_doc("a1b2c3d4-0000-0000-0000-000000000000",
+                      [{"w": "hello", "s": 0.0, "e": 0.5}, {"w": "world", "s": 0.6, "e": 1.0}],
+                      0.0, 1.0)
+        self.assertEqual([w.id for w in d.words], ["w0", "w1"])
+
+    def test_ids_are_stable_across_rebuilds(self):
+        # The identity must come from position in the immutable attempt, not from anything time-dependent.
+        raw = [{"w": "a", "s": 0.0, "e": 1.0}, {"w": "b", "s": 1.0, "e": 2.0}]
+        first = build_doc("attempt-1", raw, 0.0, 2.0)
+        second = build_doc("attempt-1", raw, 0.0, 2.0)
+        self.assertEqual([w.id for w in first.words], [w.id for w in second.words])
+
+    def test_an_id_must_be_resolved_against_its_attempt(self):
+        # `w3` means a different word in a different attempt, so the document carries the attempt it belongs to.
+        d = build_doc("attempt-xyz", [{"w": "a", "s": 0.0, "e": 1.0}], 0.0, 1.0)
+        self.assertEqual(d.attempt_id, "attempt-xyz")
+
+
+class WindowTests(unittest.TestCase):
+    def test_only_words_inside_the_window_are_returned(self):
+        words = [Word("w0", "one", 0.0, 1.0), Word("w1", "two", 10.0, 11.0), Word("w2", "three", 20.0, 21.0)]
+        got = window_words(words, 9.0, 19.0)
+        self.assertEqual([w.text for w in got], ["two"])
+
+    def test_a_word_spanning_the_window_edge_is_kept(self):
+        # Cutting a word at the window boundary would drop speech that is audibly inside the clip.
+        words = [Word("w0", "spanning", 9.5, 12.0)]
+        self.assertEqual(len(window_words(words, 10.0, 20.0)), 1)
+
+    def test_an_empty_window_returns_nothing(self):
+        words = [Word("w0", "one", 0.0, 1.0)]
+        self.assertEqual(window_words(words, 100.0, 200.0), [])
+
+
+class CoverageTests(unittest.TestCase):
+    def test_absent_is_not_empty(self):
+        # No transcript row at all is different from a transcript with no words, and different again from a window
+        # that happens to contain no speech. Collapsing these made the UI promise captions it could not show.
+        self.assertEqual(classify_coverage(None, None, 0, 100), "absent")
+
+    def test_a_window_before_the_first_word_is_uncovered(self):
+        self.assertEqual(classify_coverage(326.83, 1200.16, 0, 300), "uncovered")
+
+    def test_a_window_inside_coverage_is_full(self):
+        self.assertEqual(classify_coverage(326.83, 1200.16, 400, 800), "full")
+
+    def test_a_window_straddling_the_edge_is_partial(self):
+        self.assertEqual(classify_coverage(326.83, 1200.16, 300, 400), "partial")
+
+    def test_measured_real_value_behaves_as_expected(self):
+        # The exact row measured in xoclip.recorded_transcripts for job e669f393.
+        self.assertEqual(classify_coverage(326.83, 1200.16, 0, 1200), "partial")
+
+
+class HideVersusCutTests(unittest.TestCase):
+    def test_hiding_a_word_keeps_it_in_the_timeline(self):
+        # Hide omits the caption; the audio and the image stay. That is what makes it different from a cut.
+        w = Word("w0", "um", 5.0, 5.2)
+        self.assertEqual(w.hidden_semantics(), "caption_omitted")
+
+    def test_a_cut_is_a_timeline_operation_not_a_caption_flag(self):
+        # G2.2 states this distinction explicitly; conflating them would silently silence audio.
+        self.assertEqual(Word("w0", "um", 5.0, 5.2).cut_semantics(), "timeline_operation")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
