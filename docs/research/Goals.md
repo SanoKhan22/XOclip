@@ -351,7 +351,7 @@ The descriptions and per-goal gates above are the acceptance contract. Mark a sl
 
 - [x] **G1.1** Preflight composer
 - [x] **G1.2** Resumable transfer
-- [~] **G1.3** Authorized sources and recipes — **Twitch + Google Drive verified live; YouTube works from a fresh IP but is blocked from the worker's egress IP.** Zoom/Vimeo not started (not asked for). Recipe version, `mode` (`edit_only` honoured, `visual` accepted-not-implemented) and `caption_language` added 2026-12-07
+- [~] **G1.3** Authorized sources and recipes — **Twitch + Google Drive verified live.** YouTube: metadata is intermittent and **download has been refused on every attempt** by the datacenter-IP bot check; cookie support is wired but no cookie file exists, so it is unproven. Zoom/Vimeo not started (not asked for). Recipe version, `mode` (`edit_only` honoured, `visual` accepted-not-implemented) and `caption_language` added 2026-12-07
 - [x] **G1.4** Admission and phases
 - [~] **G1.5** Progress and automated imports — polling done; auto-import deferred by owner 2026-12-07
 
