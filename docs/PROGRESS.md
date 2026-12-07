@@ -14,9 +14,9 @@ chose that deliberately (*"we can skip this now but it is important feature"*) a
 [Goals](research/Goals.md#g1-slices).
 
 Three import providers answer from the Home and Videos bars, with no "Preview" button: Twitch recordings, public
-Google Drive files, and YouTube videos. Twitch and Drive are proven end to end. **YouTube resolves and merges on the
-worker but is refused through the live worker by the datacenter-IP bot check** — measured, not assumed, and the one
-honest gap. Fixing it needs cookies from a signed-in account, or an upload path for YouTube sources.
+Google Drive files, and YouTube videos. Twitch and Drive are proven end to end. **YouTube is intermittent**: it resolved through the deployed API more than once and was refused at least twice
+with the datacenter-IP bot check, minutes apart from the same worker, so the condition is neither constant nor
+absent. A complete YouTube download through the live worker has not been observed. This is the one honest gap. Fixing it needs cookies from a signed-in account, or an upload path for YouTube sources.
 
 Next concrete action, in order:
 
