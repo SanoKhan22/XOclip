@@ -212,12 +212,13 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | 2026-12-07 | Full suite `../.audit/run_tests.sh` | 20 + 21 + 18 + 14 checks pass; only the pre-existing `new-version notice` fails |
 | 2026-12-07 | `npx tsc --noEmit` (saas/web) | clean, exit 0 |
 | 2026-12-07 | `/healthz` | **200** |
-| 2026-12-07 | Build stamps | frontend `02d4e2b` = API `02d4e2b` = HEAD `02d4e2b` |
-| 2026-12-07 | Route sweep (signed in) | `agree: true`, **8 routes, 0 skipped, 0 failures**, 28 API calls, p95 315 ms, 2 loops |
+| 2026-12-07 | Build stamps | frontend `a5c8b2e` = API `a5c8b2e` = HEAD `a5c8b2e` (re-aligned and re-verified) |
+| 2026-12-07 | Route sweep (signed in) | `agree: true`, **8 routes, 0 skipped, 0 failures**, 27 API calls, p95 381 ms, 2 loops |
 | 2026-12-07 | MP4 journey (fresh) | upload → Ready → Make clips → job `ee9064b3` **done**, AI `nemotron-3.5-bolt-e4b` (2144 tokens, `loudness_only: false`), 1 clip, **played** (`readyState 4`, 15.3 s, 1080×1920) |
 | 2026-12-07 | Twitch journey | ranged source `ready` → job `22296042` **done**, 1 AI clip, replayable |
 | 2026-12-07 | Remake journey | hook changed to `CUBE POOP PROOF`, remake `f86258c5` **done**, new media 2,675,185 B, **played** (`readyState 4`, 17.7 s, 1080×1920) |
-| 2026-12-07 | Console errors | **0** on the audited pages |
+| 2026-12-07 | Console errors | **0** on the audited pages, including the clip inspector |
+| 2026-12-07 | Clip playback (final) | `readyState 4`, 17.7 s, **1080×1920**, `mediaError: null`, play advanced the position |
 | 2026-12-07 | Options-closed submit | **202** with full defaults (`max_clips 6`, `captions true`), previously `{}` |
 | 2026-12-07 | API 5xx | **none** in the deployed API log |
 
@@ -229,7 +230,7 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | --- | --- | --- |
 | No `OPEN` bugs | **met** | 13 bugs, all `VERIFIED_LIVE` |
 | Worker + API deployed, `/healthz` 200 | **met** | revision `02d4e2b` on both |
-| `pytest` + `npm run typecheck` clean | **met** | only the pre-existing `.git`-worktree failure |
+| `pytest` + `npm run typecheck` clean | **met** | 20+21+18+14 checks pass; `tsc` exit 0; only the pre-existing `.git`-worktree `new-version notice` fails |
 | Three journeys end-to-end, 0 console errors, 0 unexpected 5xx | **met** | table above |
 
 ### Notes on what is *not* claimed
