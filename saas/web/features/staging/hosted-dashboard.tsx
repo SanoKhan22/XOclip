@@ -71,7 +71,8 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
   const composer = (
     <LinkComposer scope={scope} lockedCreator={lockedCreator} onFileDrop={onFileDrop}
       hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
-        endpoint={data.endpoint} token={data.token} creatorId={lockedCreator} /> : undefined}
+        endpoint={data.endpoint} token={data.token} creatorId={lockedCreator}
+        onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : undefined}
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
       account: data.user,
       async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {

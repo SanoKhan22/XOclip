@@ -82,3 +82,39 @@ test("the description names the recording, so a card is not generic", () => {
   const text = describeAcquisition({ state: "pending" }, "My stream");
   assert.ok(text.includes("My stream"), text);
 });
+
+/**
+ * A fetched recording becomes a job (Goals.md G1.3 D5, found by the owner using it).
+ *
+ * The card said "This recording is ready. Choose Make clips." and there was **no path to that**: nothing
+ * consumed the acquired `source_id`, so a creator who fetched a VOD could never make clips from it. The
+ * database proved it — no `twitch_vod` upload and no job from one, ever.
+ *
+ * The contract already existed: `POST /jobs` takes `{ source_id, creator_id, options }`, and an acquired
+ * source is already a `ready` upload. So the fix is to hand its id to that same call, not to invent a second
+ * way of starting a job.
+ */
+
+import { acquiredJobBody } from "./twitch-acquisition.mjs";
+
+test("an acquired source becomes a job body with its source id", () => {
+  assert.deepEqual(acquiredJobBody({ state: "ready", source_id: "src-1" }, "creator-1", { max_clips: 3 }),
+    { source_id: "src-1", creator_id: "creator-1", options: { max_clips: 3 } });
+});
+
+test("a creator is optional, because a source can be submitted without one", () => {
+  assert.deepEqual(acquiredJobBody({ state: "ready", source_id: "src-1" }, "", {}), { source_id: "src-1", options: {} });
+});
+
+test("a recording that is not ready yields no body", () => {
+  // `pending` and `failed` have no usable source; submitting would create a job against a missing object.
+  assert.equal(acquiredJobBody({ state: "pending" }, "c", {}), null);
+  assert.equal(acquiredJobBody({ state: "failed" }, "c", {}), null);
+  assert.equal(acquiredJobBody(undefined, "c", {}), null);
+  assert.equal(acquiredJobBody({ state: "ready", source_id: null }, "c", {}), null);
+});
+
+test("a ready recording with a source id yields a body", () => {
+  assert.deepEqual(acquiredJobBody({ state: "ready", source_id: "src-2" }, "c", { captions: true }),
+    { source_id: "src-2", creator_id: "c", options: { captions: true } });
+});

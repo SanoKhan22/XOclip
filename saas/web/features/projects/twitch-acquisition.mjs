@@ -48,3 +48,15 @@ export function describeAcquisition(status, title) {
   if (state === "failed") return `${named} could not be fetched.`;
   return `${named} has not been fetched yet.`;
 }
+
+/**
+ * The body for `POST /jobs` from a finished acquisition, or `null` when there is nothing to submit.
+ *
+ * An acquired recording is already a `ready` upload row, so it starts a job through the same call an uploaded
+ * file uses. Before this existed the card told the creator to "Choose Make clips" and no control did anything,
+ * because nothing carried the acquired `source_id` to the job endpoint.
+ */
+export function acquiredJobBody(acquisition, creatorId, options) {
+  if (acquisition?.state !== "ready" || !acquisition.source_id) return null;
+  return { source_id: acquisition.source_id, ...(creatorId ? { creator_id: creatorId } : {}), options };
+}

@@ -2,7 +2,7 @@
 
 import { Link2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { acquisitionCard, submitBlocked } from "./twitch-acquisition.mjs";
+import { acquiredJobBody, acquisitionCard, submitBlocked } from "./twitch-acquisition.mjs";
 import { isVisible, pollInterval } from "@/features/staging/poll-policy.mjs";
 import { Button } from "@/components/ui/button";
 import { request } from "@/features/staging/staging-client";
@@ -42,7 +42,11 @@ function AcquisitionCard({ acquisition, starting, error, previewing, onStart }: 
   </>;
 }
 
-export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: string; token: string; creatorId: string }) {
+export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
+  endpoint: string; token: string; creatorId: string;
+  /** Called with the created job, so the card's recording lands in the list like any other source. */
+  onQueued?: (job: Record<string, unknown>) => void;
+}) {
   const [draft, setDraft] = useState<Draft>({ url: "" });
   const [result, setResult] = useState<Preview>();
   const [error, setError] = useState("");
@@ -140,6 +144,28 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
     }
   }
 
+  // The step the card promised and nothing performed: turn a finished acquisition into a job. It uses the
+  // same `POST /jobs` contract an uploaded file uses, because an acquired recording is already a ready upload.
+  async function makeClips() {
+    const body = acquiredJobBody(acquisition, creatorId, {});
+    if (!body) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      const job = await request<Record<string, unknown>>(`${endpoint}/jobs`, token, {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(body),
+      });
+      onQueued?.(job);
+      setAcquisition({ ...acquisition, state: "empty", source_id: null });
+    } catch (failure) {
+      setStartError(failure instanceof Error ? failure.message : "Couldn\u2019t start the clips.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
   async function browse(cursor?: string) {
     if (browseRequest.current) return;
     const controller = new AbortController();
@@ -196,6 +222,9 @@ export function TwitchVODPreview({ endpoint, token, creatorId }: { endpoint: str
       <AcquisitionCard acquisition={acquisition} starting={starting} error={startError}
         previewing={finding}
         onStart={() => void startAcquisition()} />
+      {acquisition?.state === "ready" && <Button type="button" disabled={starting} onClick={() => void makeClips()}>
+        {starting ? "Starting\u2026" : "Make clips"}
+      </Button>}
     </section>}
     {!recordings && <Button type="button" variant="secondary" disabled={browsing} onClick={() => void browse()}>
       Browse Twitch recordings
