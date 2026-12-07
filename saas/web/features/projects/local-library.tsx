@@ -72,7 +72,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   hostedLinkPreview?: ReactNode;
   /** A Twitch recording the preview card has already fetched, ready to become a job. */
   /** A resolved Twitch recording whose import and job the composer's Make clips performs. */
-  hostedIntake?: { ready: boolean; start: (w?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null> } | null;
+  hostedIntake?: { ready: boolean; duration?: number; start: (w?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null> } | null;
   /** Render the hosted three-trigger row (Upload / Options / Creator) instead of the legacy action cluster. */
   actionRow?: boolean;
   onSourceQueued?: () => void;
@@ -190,12 +190,15 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   }
 
   // Length of the first usable file, read from the file itself before any bytes are sent.
-  const [sourceSeconds, setSourceSeconds] = useState<number | undefined>(undefined);
+  const [fileSecondsState, setFileSecondsState] = useState<number | undefined>(undefined);
+  const linkSeconds = hostedIntake?.duration;
+  // A file wins when both exist: an attached upload is what the submit will send.
+  const sourceSeconds = fileSecondsState ?? linkSeconds;
   useEffect(() => {
     const first = usableFiles.find(({ rejected }) => !rejected)?.file;
-    if (!first) { setSourceSeconds(undefined); return; }
+    if (!first) { setFileSecondsState(undefined); return; }
     let live = true;
-    void fileSeconds(first).then((seconds) => { if (live) setSourceSeconds(seconds ?? undefined); });
+    void fileSeconds(first).then((seconds) => { if (live) setFileSecondsState(seconds ?? undefined); });
     return () => { live = false; };
   }, [usableFiles]);
 

@@ -327,3 +327,45 @@ Verified live on `/videos/`: `beforeResolve: ["Make clips"]` → `afterResolve: 
 **Note on the earlier form-structure change.** Making the bar a real submit required it to render inside the
 composer's `<form>`. That is why the Videos page needed the same fix as Home: both mount `HostedComposer`, and the
 bar is now passed as the form's preview slot rather than rendered beside it.
+
+### Round 9 — the timeline now works for pasted links, and the in-bar Clip ran end to end
+
+**A real gap found and fixed.** `sourceSeconds` came only from probing an uploaded file, so a **pasted Twitch
+link** never gave Options a duration — the timeline did not render at all and the >20:00 rule was file-only. The
+composer now reads the length the intake already resolves (`hostedIntake.duration`), preferring a file when one is
+attached because that is what the submit will send.
+
+Verified live with HasanAbi (`5:37:39`):
+
+| Check | Before | After |
+| --- | --- | --- |
+| Timeline handles | **0** | **2** |
+| Times shown | none | `00:00` / `5:37:39` / `20:00` |
+| Default | — | `From 0` / `To 20` with *"Long video detected — defaulted to the first 20:00 of 338 min."* |
+| Editing `10`–`12` | — | timeline updated to `10:00` / `12:00` live |
+
+**In-bar Clip, end to end:** pressed it once → job `b846d490` → source staged **32,590,915 bytes** with
+`source_start_seconds 600` / `source_end_seconds 720` — the `10`–`12` I typed, honoured by the worker.
+
+**That run produced 0 clips, and the reason is the model, not the plumbing:**
+`ai.selection_block` reports `word_count: 274`, `method: ai`, `windows_attempted: 1`,
+`windows_succeeded: 1`, **`ai_proposed: 0`**, `accepted: 0`. Transcription worked and the model was asked; it
+proposed nothing for that window. This is the documented non-determinism of AI curation, not a regression —
+clip output through this same path is already proven by `b97ef6a3` (score 80) and `6967c2f7` (score 80, clip
+starting at 60.09 s).
+
+### Every gate, with its evidence
+
+| Gate | Evidence | Status |
+| --- | --- | --- |
+| 1 — UI parity | bar + in-bar Clip (only submit when a link resolves), 3 triggers, auto-resolve, no Preview button, card shows thumbnail/title/channel/duration/**date** (`HasanAbi · 337:39 · Dec 5, 2026`), live/YouTube/junk links each blocked with their own message | **pass** |
+| 2 — Unregistered VOD → clip | HasanAbi (not a creator) → `b97ef6a3` → 1 clip, score 80, played `readyState 4`, 1080×1920 | **pass** |
+| 3 — Upload + range rule | 2:08 file → `0–2.1` default, edited `1–1.8` → stored `60–108` → clip at **60.09 s** | **pass** |
+| 4 — Build + isolation | `tsc` exit 0; pytest 21+18+14 (only the pre-existing `new-version notice` fails); Creator page clicked through with 0 console errors, its card intact, new bar absent | **pass** |
+
+### Remaining, stated plainly
+- **No single run has both the in-bar Clip and a rendered clip.** The bar creates the job and the worker honours
+  the range; produced clips are proven on the same code path via `b97ef6a3` and `6967c2f7`. Getting both in one
+  run needs a window where the model proposes something, which it declined to do for `10:00–12:00`.
+- The auto-cancel seen three times earlier has not recurred in any run since the single-button change; it remains
+  **unexplained rather than fixed**.
