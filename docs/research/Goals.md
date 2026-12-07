@@ -148,8 +148,12 @@ Measure the existing PostgreSQL query and realistic data first. Candidate indexe
 - [x] G1.4 acceptance now fully covered — isolation, replay, stale worker, lost dispatch, mid-stage cancellation, terminal replay and **partial output** (which was broken: clips rendered before a failure were discarded). See the 2026-12-06 G1.4 entries in [PROGRESS](../PROGRESS.md#decision-log).
 - [x] G1.3 Twitch VOD — pricing gate answered from the [R2 pricing page](../TWITCH-VOD-PLAN.md#answered-2026-12-06) (egress free, $0.015/GB-month); migration 0021/0025, `acquire.py`, `POST /twitch-vod/jobs`, `GET /twitch-vod/status`, the preview card, the four scenarios and the recipe contract. 6+8+7+6+13 tests. See the 2026-12-06 G1.3 entries in [PROGRESS](../PROGRESS.md#decision-log). The browser card is covered by `saas/web/e2e/twitch-acquisition.spec.ts` (8/8, desktop and mobile, mutation-checked).
 - [x] G1.5 one polling rule — `poll-policy.mjs` shared by the library and detail pollers; hidden tabs back off 4× instead of polling all night, failures back off, 60 s cap, stops when nothing is active. 9/9 in `features/staging/poll-policy.test.mjs`. See the 2026-12-06 G1.5 entry in [PROGRESS](../PROGRESS.md#decision-log).
-- [ ] Auto-import remains a **separable follow-up**, deliberately not started: the plan defers it until the first two source paths pass, and the Twitch path is blocked on R2 pricing. Request reduction is unmeasured (needs the G0 gate).
-- [ ] **Live gate.** Submit one approved short MP4 and one authorized Twitch VOD range. Interrupt the MP4 upload once. Reload one project during processing. Play the first available output and capture byte counts, queue/stage timestamps, retries and spend. Show one job and one allowance reservation per input. Verify the newest recipe's values survived reload and worker start.
+- [ ] Auto-import remains a **separable follow-up, deferred by the owner on 2026-12-07**. Owner's words: *"we can skip this now but it is important feature."* Wanted later, not dropped.
+  - **The earlier recorded reason was wrong and is corrected here.** It said the Twitch path was "blocked on R2 pricing"; that question was answered on 2026-12-06 (standard storage $0.015/GB-month, egress free, `AbortMultipartUpload` free — [plan](../TWITCH-VOD-PLAN.md#answered-2026-12-06)), and Twitch import has run end to end since. The gate this note pointed at has been open for a day; nobody re-read it. Verify a stated blocker against the repo before repeating it.
+  - **What it is, precisely, so it is not confused with browsing.** Creator browse (`GET /twitch-vods`, `twitch-vod-preview.tsx`) is a manual, stateless picker: it lists the newest ten on click and a person chooses. Auto-import is the same fetch with the machine pressing the button, which needs state browse does not have — a remembered high-water mark per channel ("have I already imported 2951235053?"), a paging cursor, and one-import/one-charge de-duplication. The fetching machinery is identical; what is missing is remembering what has been seen.
+  - **Why deferring is the right call while the trial credit lasts.** A linked channel could queue multi-hour VODs unattended and spend the $30 trial credit with nobody asking. Browse keeps a human decision in front of every spend. Revisit once a real billing model, a per-channel cap and a quiet-hours policy exist.
+  - Request reduction is unmeasured (it needed the G0 gate, which closed 2026-12-07).
+- [~] **Live gate.** Submit one approved short MP4 and one authorized Twitch VOD range. **Both source paths ran end to end on 2026-12-07** — MP4 upload `6967c2f7` (edited Options range 60–108 s, clip starting 60.09 s) and Twitch VOD import `73c4b4f5` (unregistered channel, score 80, plays 1080×1920). Remaining for a full pass: the deliberate upload interruption and the reload-during-processing case. Interrupt the MP4 upload once. Reload one project during processing. Play the first available output and capture byte counts, queue/stage timestamps, retries and spend. Show one job and one allowance reservation per input. Verify the newest recipe's values survived reload and worker start.
 - [ ] **Deliverable.** An inviter-ready recorded workflow, an auditable state model, working resume and replay, and a provider adapter checklist. Guest processing needs a separate pilot admission test and budget.
 
 [DSH source controls and contracts](OPUSCLIP_SYSTEM_AUDIT_DSH.md#32-home--ingestion-pipeline) · [Deep upload](OPUSCLIP_DEEP_ARCHITECTURE.md#32-local-upload--the-resumable-gcs-handshake) · [XOclip uploads](../../saas/api/uploads.py) · [Jobs](../../saas/api/jobs.py) · [R2 multipart](https://developers.cloudflare.com/r2/objects/upload-objects/)
@@ -338,18 +342,18 @@ The descriptions and per-goal gates above are the acceptance contract. Mark a sl
 
 #### G0 slices
 
-- [ ] **G0.1** Release identity
-- [ ] **G0.2** Trace spans
-- [ ] **G0.3** Bootstrap projection
-- [ ] **G0.4** Put transport claims on firm evidence
+- [x] **G0.1** Release identity
+- [x] **G0.2** Trace spans
+- [x] **G0.3** Bootstrap projection
+- [x] **G0.4** Put transport claims on firm evidence
 
 #### G1 slices
 
-- [ ] **G1.1** Preflight composer
-- [ ] **G1.2** Resumable transfer
-- [ ] **G1.3** Authorized sources and recipes
-- [ ] **G1.4** Admission and phases
-- [ ] **G1.5** Progress and automated imports
+- [x] **G1.1** Preflight composer
+- [x] **G1.2** Resumable transfer
+- [~] **G1.3** Authorized sources and recipes — **Twitch only**; YouTube/Drive/Zoom/Vimeo adapters not started
+- [x] **G1.4** Admission and phases
+- [~] **G1.5** Progress and automated imports — polling done; auto-import deferred by owner 2026-12-07
 
 #### G2 slices
 
