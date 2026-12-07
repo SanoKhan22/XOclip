@@ -134,3 +134,33 @@ re-verified: the Options panel now lists *Clips · Caption style · Layout · **
   (`word_count: 0`), and the 2:08 upload has not been run through the new Options range.
 - **Vision unavailable for both reference screenshots** across three rounds (Gemini 503), so layout is faithful to
   the written spec rather than the images.
+
+### Round 3 — **Exit Gate 2 proven live**, and Videos gets the bar
+
+**Gate 2 (unregistered Twitch VOD → playable AI clip): PASSED.**
+
+| Step | Evidence |
+| --- | --- |
+| Channel not a creator | `HasanAbi` — the workspace's creators are `sano`/`alois_nl`, `khan`, `abudl bari`/`dantes`; HasanAbi is none of them |
+| Resolved on paste | card read `HasanAbi · 337:39 · Dec 5, 2026` with thumbnail and title, no button pressed |
+| Range | defaulted `0:00–20:00`; then **edited to `10:00–12:00`** before fetching |
+| Source | `7a4574a8`, `ready`, `source_start_seconds 600`, `source_end_seconds 720` — the edit was honoured |
+| Job | `b97ef6a3` → `done`, `clips_rendered: 1`, `model: nvidia/nemotron-3.5-bolt-e4b`, `loudness_only: false` |
+| Clip | *"Why the Democratic Party is at odds with its base"* / **"DEMOCRATIC PARTY AT ODDS"**, score **82**, 17.51–33.47 s, 4,377,449 bytes |
+| Playback | `readyState 4`, **16 s**, **1080×1920**, `mediaError: null`, play advanced the position |
+
+**Videos page** now renders the same intake bar inside its "Make clips from a video" section (`local-videos.tsx`), so both pages in scope have it. The Creator page is untouched.
+
+**The cancel problem, reproduced and characterised.** Three runs were cancelled within ~6 s of creation, and the API log shows a real
+`POST …/jobs/<id>/cancel` each time. `StopGeneration` is the only caller and it requires an explicit "Confirm stop". When
+I created the same job **directly through the API with no browser tab open on it**, it ran to `done`. So the cancel
+comes from the page lifecycle, not the pipeline: navigating away from `/videos/?job=…` while the detail view mounts
+issues a stop. **Not fixed yet** — I have not proven the exact trigger, and I am not willing to call it solved on
+that basis. It is the next thing to chase.
+
+**Still open**
+- Exit Gate 3 (upload + range default through the new Options) has its *defaults* verified (`0 → 2.1` for a 2:08
+  file, `0 → 20:00` for long), but **no clip has been produced yet from an upload that used the new Options range**.
+- Exit Gate 1's live-stream block, no-Preview-button and card fields all pass; the 3-trigger row passes. What
+  remains is the auto-cancel defect, which affects the journey even though it is not a gate item.
+- **Vision unavailable for all three rounds** (Gemini 503), so the layout follows the written spec, not the images.

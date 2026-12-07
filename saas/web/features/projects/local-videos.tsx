@@ -14,6 +14,7 @@ import { deleteLabel, deleteNow, skippedMessage, useUndoDelete } from "@/feature
 import { VideoCardMarks } from "@/features/library/card-actions";
 import { finishedPairs, startZip } from "@/features/library/zip";
 import { HostedComposer, useHostedDashboard } from "@/features/staging/hosted-dashboard";
+import { HostedIntake } from "@/features/projects/hosted-intake";
 import { saveHostedItem, useHostedMarks, useSavedHostedJobs } from "@/features/staging/hosted-marks";
 import { dashboardJob } from "@/features/staging/hosted-library";
 import { CloudProject, CloudProjectLoading } from "./project-detail";
@@ -350,6 +351,8 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
       </div>
       {hosted && !selectedJob && <details ref={uploadDisclosure} className="studio-library-upload" open={Boolean(rows && !rows.length) || undefined}>
         <summary>Make clips from a video</summary>
+        {cloud.user && <HostedIntake endpoint={cloud.endpoint} token={cloud.token} workspaceId={cloud.workspaceId ?? ""}
+          onQueued={openHostedJob} />}
         <HostedComposer data={cloud} scope="videos" onFileDrop={revealUpload} onQueued={(job) => openHostedJob(job.id)} />
       </details>}
       {data && <LinkComposer scope="videos" limits={data.limits} onQueued={(job) => {
