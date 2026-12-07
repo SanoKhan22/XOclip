@@ -38,7 +38,6 @@ function AcquisitionCard({ acquisition, starting, error, previewing, onStart }: 
       {starting ? "Starting…" : label}
     </Button>}
     {card.showSpinner && <p role="status" aria-live="polite">Fetching from Twitch…</p>}
-    {card.state === "ready" && <p className="settings-note">This recording is ready. Choose Make clips.</p>}
   </>;
 }
 

@@ -224,6 +224,27 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
   is noticed by the card"*, which drives the `pending → ready` transition and requires the card to move on its
   own without a reload; **mutation-checked** by removing `starting` (the case fails).
 
+### [BUG-17] Two controls started the same action, and the browse list displaced the form
+- **Status**: `VERIFIED_LIVE`
+- **Layer**: UI
+- **File**: `saas/web/features/projects/twitch-vod-preview.tsx`
+- **Root Cause**: A fetched recording drew its own **Make clips** inside the preview card *and* the composer drew
+  its own submit, so a creator saw two identical actions with no way to tell them apart — and only the
+  composer's carried the clip options and creator picker. Separately, the "Browse Twitch recordings" list was a
+  stack of full-width text rows rendered *below* the card but tall enough to push the range inputs and the
+  submit button off screen, so browsing and editing competed for the same space.
+- **Fix Applied**: The card no longer draws a button. It reports its ready source upward
+  (`onSourceReady`) and the composer's single **Make clips** starts it through
+  `startHostedJob` — the same `POST /jobs` contract an uploaded file uses, so admission still has one path
+  (G1.3). The browse list became a thumbnail card grid that opens beneath the link input and is dismissible
+  ("Hide list"); the chosen recording, its range and its state stay directly under the input that produced them.
+  The card's own "This recording is ready" note was removed because the preview already says it once.
+- **Live Verification Evidence**: The creator page shows **exactly one** Make clips button (confirmed in a
+  screenshot). Browsing → choosing the *DAY 2* card → setting 0:00–2:00 → **Fetch from Twitch** → *"Ready. Press
+  Make clips below to start."* → pressing the composer's button produced job `6613dc1b`
+  (`creator_id` set, `clip_options.max_clips 2`), status fed back as *"Started clips for DAY 2 OF THE SUBATHON…"*,
+  and the worker ran it to `done` with `model: nvidia/nemotron-3.5-bolt-e4b`, `loudness_only: false`.
+
 ---
 
 ## Verification Log
@@ -250,7 +271,8 @@ Statuses: `OPEN` → `PATCHED` (code/SQL written, offline tests pass) → `DEPLO
 | 2026-12-07 | Console errors | **0** on the audited pages, including the clip inspector |
 | 2026-12-07 | Browse-path Twitch fetch | source `6558b745` (video `2948414043`) `ready`, 23,955,795 B, window 0–120 s |
 | 2026-12-07 | Browse-path job | `36ed3f1d`, `creator_id` set, source `twitch_vod`/`2950876975`, **1 clip**, done, played (15.5 s, 1080×1920) |
-| 2026-12-07 | `e2e/twitch-make-clips.spec.ts` | **12/12** desktop and mobile |
+| 2026-12-07 | `e2e/twitch-make-clips.spec.ts` | **12/12** desktop and mobile, after moving assertions to the single-button behaviour |
+| 2026-12-07 | Single-button browse flow | card grid → DAY 2 → 0:00–2:00 → fetch → one Make clips → job `6613dc1b` done, AI-curated |
 | 2026-12-07 | Clip playback (final) | `readyState 4`, 17.7 s, **1080×1920**, `mediaError: null`, play advanced the position |
 | 2026-12-07 | Options-closed submit | **202** with full defaults (`max_clips 6`, `captions true`), previously `{}` |
 | 2026-12-07 | API 5xx | **none** in the deployed API log |
