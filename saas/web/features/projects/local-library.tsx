@@ -7,6 +7,7 @@ import { CreatorPicker, useLocalCreators } from "@/features/creators/local-creat
 import { Button, buttonClass } from "@/components/ui/button";
 import { CollectionCard, DeleteCollectionDialog, RenameCollectionDialog } from "@/features/library/collection-card";
 import { formatTime, localVideoTitle, type LocalJob } from "./local-project";
+import { type IntakeHandle } from "./hosted-intake";
 import { clipOptions, LocalClipOptions, type ClipOptions } from "./local-clip-options";
 import { VideoSourceDetails } from "./video-source-details";
 import { issueForLink, linkDelay, previewLink } from "./local-link-preview";
@@ -72,7 +73,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   hostedLinkPreview?: ReactNode;
   /** A Twitch recording the preview card has already fetched, ready to become a job. */
   /** A resolved Twitch recording whose import and job the composer's Make clips performs. */
-  hostedIntake?: { ready: boolean; duration?: number; start: (w?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null> } | null;
+  hostedIntake?: IntakeHandle | null;
   /** Render the hosted three-trigger row (Upload / Options / Creator) instead of the legacy action cluster. */
   actionRow?: boolean;
   onSourceQueued?: () => void;
@@ -283,9 +284,10 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
       setFeedback({ text: "Importing the recording…", error: false });
       try {
         const chosen = clipOptions(event.currentTarget);
-        const jobId = await hostedIntake.start({
-          start_seconds: chosen.range_start, end_seconds: chosen.range_end,
-        });
+        const jobId = await hostedIntake.start(
+          { start_seconds: chosen.range_start, end_seconds: chosen.range_end },
+          chosen as Record<string, unknown>,
+        );
         if (!jobId) setFeedback({ text: "Couldn’t start the clips.", error: true });
       } catch (failure) {
         setFeedback({ text: failure instanceof Error ? failure.message : "Couldn’t start the clips.", error: true });

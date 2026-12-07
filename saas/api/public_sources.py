@@ -147,7 +147,8 @@ def submit_public_twitch_vod(body: VodSubmit, request: Request, response: Respon
     if seconds > MAX_SOURCE_SECONDS:
         raise HTTPException(422, "This recording is too long to import.")
 
-    existing = uploads_data.acquiring_active_for(conn, workspace_id, video_id, source.kind.value)
+    existing = uploads_data.acquiring_active_for(
+        conn, workspace_id, video_id, source.kind.value, start, end)
     if existing is not None:
         return _public_view(existing)
 

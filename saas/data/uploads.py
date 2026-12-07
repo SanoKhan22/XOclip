@@ -44,18 +44,25 @@ def acquiring_for(conn, workspace_id, source_ref):
     ).fetchone()
 
 
-def acquiring_active_for(conn, workspace_id, source_ref, source_kind="twitch_vod"):
-    """A source that is still coming or already here, so a double click fetches once.
+def acquiring_active_for(conn, workspace_id, source_ref, source_kind="twitch_vod",
+                          start_seconds=None, end_seconds=None):
+    """A source that is still coming or already here, for **this window**, so a double click fetches once.
 
-    Scoped to the kind as well as the reference. References are not globally unique across services, so
-    matching on the reference alone could return a Twitch source for a Drive id and run the wrong downloader.
+    Scoped to the kind as well as the reference. References are not globally unique across services, so matching on
+    the reference alone could return a Twitch source for a Drive id and run the wrong downloader.
+
+    Scoped to the window too, and that was a real defect: an imported source stores only the stretch it downloaded,
+    so reusing it for a different range silently clips the wrong part of the recording. Measured live - importing
+    10-12 min and then asking for 0-20 min returned the 10-12 min source, and the job clipped that instead.
     Excludes `rejected` so the creator can retry a failed acquisition.
     """
     return conn.execute(
         """SELECT * FROM xoclip.upload_sessions
         WHERE workspace_id = %s AND source_ref = %s AND source_kind = %s
+          AND source_start_seconds IS NOT DISTINCT FROM %s
+          AND source_end_seconds IS NOT DISTINCT FROM %s
           AND status IN ('pending', 'ready')""",
-        (workspace_id, source_ref, source_kind),
+        (workspace_id, source_ref, source_kind, start_seconds, end_seconds),
     ).fetchone()
 
 

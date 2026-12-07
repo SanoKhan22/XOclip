@@ -22,7 +22,8 @@ type Source = { id: string; status: string; source_seconds: number; reason: stri
 export type IntakeHandle = {
   ready: boolean;
   /** Import the window the composer chose (Options owns it) and admit the job. Resolves with the job id. */
-  start: (window?: { start_seconds?: number; end_seconds?: number }) => Promise<string | null>;
+  start: (window?: { start_seconds?: number; end_seconds?: number },
+          recipe?: Record<string, unknown>) => Promise<string | null>;
   /** The recording's length, so Options can default its range. */
   duration?: number;
 };
@@ -71,7 +72,7 @@ export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState, 
     return null;
   }
 
-  async function start(chosen?: { start_seconds?: number; end_seconds?: number }): Promise<string | null> {
+  async function start(chosen?: { start_seconds?: number; end_seconds?: number }, recipe?: Record<string, unknown>): Promise<string | null> {
     if (!target || !range) return null;
     // A window edited in Options wins; the computed default is only a fallback.
     const startAt = chosen?.start_seconds ?? range.start;
@@ -98,10 +99,19 @@ export function HostedIntake({ endpoint, token, workspaceId, onTarget, onState, 
         setProblem(settled.reason ?? "That recording could not be fetched.");
         return null;
       }
+      // The window the creator chose has to be in the job's options, not only in the import request. It is sent
+      // here as both `range_start`/`range_end` (the recipe's own field names) and as a window the worker honours.
       const job = await request<{ id: string }>(`${endpoint}/jobs`, token, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ source_id: settled.id }),
+        body: JSON.stringify({
+          source_id: settled.id,
+          options: {
+            ...(recipe ?? {}),
+            range_start: startAt,
+            range_end: endAt,
+          },
+        }),
       });
       return job.id;
     } catch (failure) {
