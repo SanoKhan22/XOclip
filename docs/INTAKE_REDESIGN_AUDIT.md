@@ -297,3 +297,33 @@ Clip owns the resolved-link case.
 
 **Not re-verified this round:** the Creator page live click-through after the form-structure change, and a fresh
 playable-clip run through the *new* in-bar Clip. Both are next.
+
+### Round 8 — Creator isolation verified, and the double-submit removed
+
+**Exit Gate 4, Creator page: verified live (not just compiled).**
+Navigated to `/creators/?id=…&tab=clips` and inspected:
+
+| Check | Result |
+| --- | --- |
+| Its own Twitch card present | `[aria-label="Twitch recording preview"]` ✓ |
+| New intake bar absent | `#intake-url` not rendered ✓ |
+| Still one Make clips | `submits: ["Make clips"]` ✓ |
+| Legacy Preview link / Browse recordings still there | both present ✓ |
+| Console errors | **0** |
+
+So the new intake is confined to Home and Videos, as the scope boundary requires.
+
+**A bug this round found: two submits on Videos.** With nothing resolved, Videos showed the bar's disabled
+`Clip` *and* the row's `Make clips`. Rather than hide one permanently, the bar's Clip now appears **only once a
+recording is ready**, so the two never coexist:
+
+| State | Submits on the page |
+| --- | --- |
+| Nothing pasted | `["Make clips"]` |
+| Recording resolved | `["Clip"]` |
+
+Verified live on `/videos/`: `beforeResolve: ["Make clips"]` → `afterResolve: ["Clip"]`.
+
+**Note on the earlier form-structure change.** Making the bar a real submit required it to render inside the
+composer's `<form>`. That is why the Videos page needed the same fix as Home: both mount `HostedComposer`, and the
+bar is now passed as the form's preview slot rather than rendered beside it.

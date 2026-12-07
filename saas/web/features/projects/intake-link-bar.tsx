@@ -145,7 +145,7 @@ export function IntakeLinkBar({ onResolved, autoFocus = false, clipLabel, clipDi
         onChange={(event) => setUrl(event.target.value)} />
       {url && <button type="button" className="intake-clear" aria-label="Clear the link"
         onClick={() => { setUrl(""); input.current?.focus(); }}><X size={15} aria-hidden="true" /></button>}
-      {clipLabel && <button type="submit" className="intake-clip" disabled={!ready || clipDisabled}>
+      {clipLabel && ready && <button type="submit" className="intake-clip" disabled={clipDisabled}>
         <Scissors size={15} aria-hidden="true" />{clipLabel}
       </button>}
     </div>
