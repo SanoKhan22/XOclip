@@ -45,7 +45,8 @@ async function mockApi(page: import("@playwright/test").Page, sent: string[], st
       video_id: "123456789", title: "Sunday stream", broadcaster_login: "creator",
       duration_seconds: 3600, thumbnail_url: "/xoclip-mark.svg" } });
     if (p.endsWith("/twitch-vod/status")) return route.fulfill({ json: status() });
-    if (p.endsWith("/twitch-vod/jobs")) return route.fulfill({ status: 202, json: { id: "s1", status: "pending", state: "pending" } });
+    if (p.endsWith("/twitch-vod/jobs")) return route.fulfill({ status: 202, json: {
+      id: "s1", status: "pending", source_kind: "twitch_vod", source_ref: "123", source_seconds: null } });
     if (p.endsWith("/jobs") && method === "POST") return route.fulfill({ status: 201, json: { id: "job-1", status: "queued" } });
     return route.fulfill({ json: {} });
   });
@@ -85,4 +86,20 @@ test("an empty state submits the fetch and sends the recording", async ({ page }
 
   await page.getByRole("button", { name: "Fetch from Twitch" }).click();
   await expect.poll(() => sent.filter((s) => s.endsWith("/twitch-vod/jobs"))).toHaveLength(1);
+});
+
+test("after a fetch starts the card does not offer to fetch again", async ({ page }) => {
+  // The exact defect the owner saw: the submit returned `status`, the card read `state`, so it fell through to
+  // "start a fetch" and kept showing Fetch from Twitch while a download was already running.
+  const sent: string[] = [];
+  await signIn(page);
+  await mockApi(page, sent, () => ({ state: "empty" }));
+  await page.goto(`/creators/?id=${C}`);
+  await page.getByLabel("Twitch recorded video link").fill(VOD);
+
+  const card = page.getByRole("region", { name: "Twitch recording preview" });
+  await card.getByRole("button", { name: "Fetch from Twitch" }).click();
+  await expect.poll(() => sent.filter((s) => s.endsWith("/twitch-vod/jobs"))).toHaveLength(1);
+  await expect(card.getByRole("button", { name: "Fetch from Twitch" })).toHaveCount(0);
+  await expect(card.getByText(/Fetching from Twitch/i).first()).toBeVisible();
 });

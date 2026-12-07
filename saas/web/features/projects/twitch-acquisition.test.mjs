@@ -118,3 +118,47 @@ test("a ready recording with a source id yields a body", () => {
   assert.deepEqual(acquiredJobBody({ state: "ready", source_id: "src-2" }, "c", { captions: true }),
     { source_id: "src-2", creator_id: "c", options: { captions: true } });
 });
+
+/**
+ * The two endpoints that describe an acquisition must be readable the same way.
+ *
+ * `GET /twitch-vod/status` answers `{state, source_id, …}`; `POST /twitch-vod/jobs` answered
+ * `{id, status, source_kind, …}` — the same fact under two different key names. The client stored the submit
+ * response directly, so the card read `state === undefined`, fell through to its `empty` branch, and went on
+ * saying "Fetch from Twitch" after the fetch had already started. The owner saw exactly that.
+ *
+ * `asAcquisition` is the one place that reconciles them, so neither screen has to know which call it came from.
+ */
+
+import { asAcquisition } from "./twitch-acquisition.mjs";
+
+test("a submit response is readable as an acquisition", () => {
+  // The shape `POST /twitch-vod/jobs` returns.
+  const body = { id: "s1", status: "pending", source_kind: "twitch_vod", source_ref: "123", source_seconds: null };
+  assert.deepEqual(asAcquisition(body), { state: "pending", source_id: "s1", reason: undefined, retryable: false });
+});
+
+test("a status response passes through unchanged", () => {
+  const body = { state: "ready", source_id: "s1", source_seconds: 90 };
+  assert.deepEqual(asAcquisition(body), { state: "ready", source_id: "s1", reason: undefined, retryable: false });
+});
+
+test("a ready submit response reports ready, not pending", () => {
+  assert.equal(asAcquisition({ id: "s1", status: "ready" }).state, "ready");
+});
+
+test("a rejected database status becomes failed, not pending", () => {
+  // `rejected` is the database's word for a failed acquisition; showing a spinner for it would be a lie.
+  assert.equal(asAcquisition({ id: "s1", status: "rejected", acquisition_reason: "gone" }).state, "failed");
+});
+
+test("an unknown or missing body is empty rather than broken", () => {
+  assert.equal(asAcquisition(null).state, "empty");
+  assert.equal(asAcquisition(undefined).state, "empty");
+  assert.equal(asAcquisition({}).state, "empty");
+});
+
+test("the source id survives under either key", () => {
+  assert.equal(asAcquisition({ id: "a", status: "pending" }).source_id, "a");
+  assert.equal(asAcquisition({ state: "pending", source_id: "b" }).source_id, "b");
+});

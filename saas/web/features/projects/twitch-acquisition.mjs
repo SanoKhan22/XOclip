@@ -60,3 +60,26 @@ export function acquiredJobBody(acquisition, creatorId, options) {
   if (acquisition?.state !== "ready" || !acquisition.source_id) return null;
   return { source_id: acquisition.source_id, ...(creatorId ? { creator_id: creatorId } : {}), options };
 }
+
+/**
+ * Reconcile the two acquisition shapes into one.
+ *
+ * `GET /twitch-vod/status` answers `state`; `POST /twitch-vod/jobs` answers `status` with the row's own column
+ * names. Both describe the same thing, and the card stored whichever arrived last — so after a successful fetch
+ * it read `state === undefined`, fell through to "start a fetch", and showed **Fetch from Twitch again** while a
+ * download was already running. Reconciling in one place stops either screen from depending on which call
+ * answered.
+ */
+export function asAcquisition(body) {
+  if (!body || typeof body !== "object") return { state: "empty", source_id: undefined, reason: undefined, retryable: false };
+  // `state` is the status endpoint's word; `status` is the row's. A database `rejected` is a failed fetch, not a
+  // spinner, so it is translated rather than passed through.
+  const raw = body.state ?? body.status;
+  const state = raw === "rejected" ? "failed" : raw === "ready" || raw === "pending" || raw === "failed" ? raw : "empty";
+  return {
+    state,
+    source_id: body.source_id ?? body.id ?? undefined,
+    reason: body.reason ?? body.acquisition_reason ?? undefined,
+    retryable: state === "failed",
+  };
+}

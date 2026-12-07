@@ -2,7 +2,7 @@
 
 import { Link2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { acquiredJobBody, acquisitionCard, submitBlocked } from "./twitch-acquisition.mjs";
+import { acquiredJobBody, acquisitionCard, asAcquisition, submitBlocked } from "./twitch-acquisition.mjs";
 import { isVisible, pollInterval } from "@/features/staging/poll-policy.mjs";
 import { Button } from "@/components/ui/button";
 import { request } from "@/features/staging/staging-client";
@@ -111,7 +111,7 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
           `${creatorPath}/twitch-vod/status?video_id=${encodeURIComponent(videoId)}`, token,
           { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setAcquisition(next);
+        setAcquisition(asAcquisition(next));
         // `false` means stop asking, which the shared rule decides. Treating it as a number would spin.
         const interval = pollInterval({ active: 1, visible: isVisible() });
         if (next.state === "pending" && interval !== false) timer = window.setTimeout(read, interval);
@@ -136,7 +136,7 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
           ...(range ? { source_range: range } : {}),
         }),
       });
-      setAcquisition(next);
+      setAcquisition(asAcquisition(next));
     } catch (failure) {
       setStartError(failure instanceof Error ? failure.message : "Couldn’t start fetching this recording.");
     } finally {
