@@ -76,6 +76,19 @@ class CoverageTests(unittest.TestCase):
         # The exact row measured in xoclip.recorded_transcripts for job e669f393.
         self.assertEqual(classify_coverage(326.83, 1200.16, 0, 1200), "partial")
 
+    def test_a_silent_stretch_inside_coverage_is_empty_not_full(self):
+        # Measured live: this transcript has a real 246-second silence from 340.3 s to 586.3 s. A window of
+        # 400-500 s sits inside the covered range and contains no words at all. Reporting `full` there told the
+        # panel captions were available over pure silence, which is the "empty section" case G2.2 names.
+        self.assertEqual(classify_coverage(326.83, 1200.16, 400, 500, word_count=0), "empty")
+
+    def test_the_same_window_with_words_is_full(self):
+        self.assertEqual(classify_coverage(326.83, 1200.16, 400, 500, word_count=3), "full")
+
+    def test_empty_never_masks_being_outside_coverage(self):
+        # No words AND outside coverage is `uncovered`, not `empty` - we have not looked there, so we cannot say.
+        self.assertEqual(classify_coverage(326.83, 1200.16, 0, 300, word_count=0), "uncovered")
+
 
 class HideVersusCutTests(unittest.TestCase):
     def test_hiding_a_word_keeps_it_in_the_timeline(self):

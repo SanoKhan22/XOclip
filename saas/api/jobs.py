@@ -405,7 +405,9 @@ def read_transcript(workspace_id: UUID, job_id: UUID, response: Response, user_i
             if start is None and end is None:
                 coverage = "full" if doc.words else "absent"
             else:
-                coverage = classify_coverage(doc.coverage_start, doc.coverage_end, start, end)
+                # The word count is what separates silence from speech; coverage alone cannot tell them apart.
+                coverage = classify_coverage(doc.coverage_start, doc.coverage_end, start, end,
+                                             word_count=len(selected))
             transcript = RecordedTranscript.model_validate({
                 **{k: v for k, v in row.items() if k in ("word_count", "model", "language")},
                 "attempt_id": row["attempt_id"],

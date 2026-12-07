@@ -96,16 +96,29 @@ def window_words(words, start: float, end: float) -> list[Word]:
     return [w for w in words if w.e > start and w.s < end]
 
 
-def classify_coverage(coverage_start, coverage_end, window_start: float, window_end: float) -> str:
-    """Which of the four states a requested window is in.
+def classify_coverage(coverage_start, coverage_end, window_start: float, window_end: float,
+                      word_count: int | None = None) -> str:
+    """Which of five states a requested window is in.
 
-    `absent` is no transcript at all - different from `uncovered`, where a transcript exists but has no words in this
-    range. Reporting either as `empty` would tell a creator there is no speech when the truth is we have not looked.
+    - `absent`    no transcript at all
+    - `uncovered` the transcript does not reach this window, so we have not looked here
+    - `partial`   the window straddles the edge of coverage
+    - `full`      inside coverage and it has words
+    - `empty`     inside coverage and there is genuinely no speech
+
+    `empty` was added after measuring production: this transcript has a real 246-second silence from 340.3 s to
+    586.3 s, and a 400-500 s window inside coverage has no words. Calling that `full` told the panel captions were
+    available over silence. `empty` requires the word count, because coverage alone cannot tell silence from speech.
+
+    `absent` and `uncovered` must never be reported as `empty`: both mean we do not know, and claiming no speech
+    where we have not looked is a lie the creator cannot see through.
     """
     if coverage_start is None or coverage_end is None:
         return "absent"
     if window_end <= coverage_start or window_start >= coverage_end:
         return "uncovered"
     if window_start >= coverage_start and window_end <= coverage_end:
+        if word_count is not None and word_count == 0:
+            return "empty"
         return "full"
     return "partial"
