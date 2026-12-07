@@ -7,7 +7,12 @@ import modal
 from saas.workers.modal_api import api_image, api_secret, operator_secret, quota_owner_secret, storage_secret, twitch_secrets
 
 app = modal.App("xoclip-cloud-api-eu")
-worker_app = "xoclip-cloud-api"
+# The processing workers, not this API's own app. `xoclip-cloud-api` is a retired app that still answers
+# `render_attempt` from an old deployment, so the render paths appeared to work while anything added to
+# `modal_app.py` since then was invisible here: `acquire_source` raised `NotFoundError` at call time, which the
+# API reported as a 500 and the card showed as "Request failed (500)". Verified by hydrating both names —
+# `xoclip-cloud-api` → NotFoundError, `xoclip-recorded-worker` → found.
+worker_app = "xoclip-recorded-worker"
 warm_containers = int(os.environ.get("XOCLIP_EU_API_MIN_CONTAINERS", "1"))
 
 eu_image = api_image.env({
