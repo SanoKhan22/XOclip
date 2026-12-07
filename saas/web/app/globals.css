@@ -1068,3 +1068,38 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
   .studio-inspector .clip-stage { min-height: 210px; border: 0; }
   .studio-inspector .clip-stage video { max-height: min(355px, 48dvh); }
 }
+
+/* The Twitch source picker.
+   The chosen recording, its range and its state sit directly under the link input that produced them; the
+   browse list is a card grid that appears beneath, so scanning recordings never pushes the controls a person has
+   already filled in off the screen. Cards are the smallest unit that still shows a thumbnail, a title and a
+   length, because a stream title alone does not identify a 44-hour broadcast. */
+.twitch-source { display: grid; gap: 8px; }
+.twitch-source-selected { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.twitch-source-selected > .library-attachment { border: 0; padding: 0; background: none; }
+.twitch-source-browse { display: grid; gap: 8px; }
+
+.twitch-recording-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.twitch-recording-card { display: grid; gap: 5px; width: 100%; padding: 6px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; font: inherit;
+  transition: border-color 120ms ease, background 120ms ease; }
+.twitch-recording-card:hover { border-color: var(--line-strong); background: var(--surface); }
+.twitch-recording-card:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+/* The chosen recording keeps a border rather than a tint: it must read as "this one" at a glance without
+   competing with the primary action. */
+.twitch-recording-card[aria-pressed="true"] { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); }
+
+.twitch-recording-thumb { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 7px; background: var(--line); }
+.twitch-recording-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.twitch-recording-thumb-empty { display: block; width: 100%; height: 100%; background:
+  repeating-linear-gradient(45deg, var(--surface) 0 8px, var(--line) 8px 16px); }
+.twitch-recording-duration { position: absolute; right: 5px; bottom: 5px; padding: 1px 6px; border-radius: 999px;
+  font-size: 11px; font-variant-numeric: tabular-nums; color: #fff; background: rgb(0 0 0 / 0.72); }
+.twitch-recording-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 12.5px; font-weight: 550; line-height: 1.3; }
+.twitch-recording-meta { font-size: 11.5px; color: var(--secondary); }
+.twitch-source-browse-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .twitch-recording-card { transition: none; }
+}

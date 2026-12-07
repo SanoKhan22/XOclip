@@ -76,11 +76,16 @@ test("a ready recording offers Make clips and it submits a job", async ({ page }
   await page.getByLabel("Twitch recorded video link").fill(VOD);
 
   const card = page.getByRole("region", { name: "Twitch recording preview" });
-  const make = card.getByRole("button", { name: "Make clips" });
-  await expect(make).toBeVisible();
-  await make.click();
+  // Ready is announced in the card, and exactly one Make clips control exists - the composer's.
+  await expect(card.getByText(/Ready\. Press/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Make clips" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Make clips" }).click();
   await expect.poll(() => sent.filter((s) => s.endsWith("/jobs") && !s.includes("twitch-vod"))).toHaveLength(1);
 });
+
+function cardOf(page: import("@playwright/test").Page) {
+  return page.getByRole("region", { name: "Twitch recording preview" });
+}
 
 test("a pending fetch shows progress and offers no Make clips", async ({ page }) => {
   const sent: string[] = [];
@@ -89,8 +94,7 @@ test("a pending fetch shows progress and offers no Make clips", async ({ page })
   await page.goto(`/creators/?id=${C}`);
   await page.getByLabel("Twitch recorded video link").fill(VOD);
   await expect(page.getByText(/Fetching from Twitch/i).first()).toBeVisible();
-  await expect(page.getByRole("region", { name: "Twitch recording preview" })
-    .getByRole("button", { name: "Make clips" })).toHaveCount(0);
+  await expect(cardOf(page).getByText(/Ready\. Press/i)).toHaveCount(0);
 });
 
 test("an empty state submits the fetch and sends the recording", async ({ page }) => {
@@ -140,7 +144,7 @@ test("a browsed recording that becomes ready is noticed by the card", async ({ p
   await card.getByRole("button", { name: "Fetch from Twitch" }).click();
 
   // The card must move off "fetching" on its own, without a reload.
-  await expect(card.getByRole("button", { name: "Make clips" })).toBeVisible({ timeout: 20_000 });
+  await expect(card.getByText(/Ready\. Press/i)).toBeVisible({ timeout: 20_000 });
   await expect(card.getByText(/Fetching from Twitch/i)).toHaveCount(0);
 });
 
@@ -163,13 +167,13 @@ test("picking a browsed recording does not adopt another recording's acquisition
   // real failure had: the previous recording was already acquired, so a stale poll had a `ready` state to adopt.
   await page.getByLabel("Twitch recorded video link").fill("https://www.twitch.tv/videos/111");
   const cardFirst = page.getByRole("region", { name: "Twitch recording preview" });
-  await expect(cardFirst.getByText(/recording is ready/i)).toBeVisible({ timeout: 20_000 });
+  await expect(cardFirst.getByText(/Ready\. Press/i)).toBeVisible({ timeout: 20_000 });
 
-  await page.getByRole("button", { name: "Browse Twitch recordings" }).click();
+  await page.getByRole("button", { name: "Browse recordings" }).click();
   await page.getByRole("button", { name: /Second recording/ }).click();
 
   const card = page.getByRole("region", { name: "Twitch recording preview" });
-  // The chosen recording is fresh, so the card must offer a fetch - not inherit "ready" from 111.
+  // The chosen recording is fresh, so the card must offer a fetch - not inherit ready state from 111.
   await expect(card.getByRole("button", { name: "Fetch from Twitch" })).toBeVisible();
-  await expect(card.getByText(/recording is ready/i)).toHaveCount(0);
+  await expect(card.getByText(/Ready\. Press/i)).toHaveCount(0);
 });

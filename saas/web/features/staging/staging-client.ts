@@ -93,6 +93,20 @@ const uploads = new WeakMap<File, { endpoint: string; id: string; key: string }>
 // gives the retry a fresh idempotency key, so a rejected attempt cannot be replayed into a duplicate job.
 function forgetUpload(file: File) { uploads.delete(file); }
 
+/**
+ * Start clips from a source the worker already fetched (a Twitch recording that is `ready`).
+ *
+ * An acquired recording is a ready upload row, so it starts a job through the same `POST /jobs` contract an
+ * uploaded file uses - one admission path, one idempotency rule (Goals.md G1.3).
+ */
+export async function startHostedJob(endpoint: string, token: string, sourceId: string, creator: string, options: object = {}) {
+  return request<Job>(`${endpoint}/jobs`, token, {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ source_id: sourceId, ...(creator ? { creator_id: creator } : {}), options }),
+  });
+}
+
 export async function uploadHostedFile(endpoint: string, token: string, file: File, onProgress: (percent: number) => void, creator = "", options: object = {}) {
   const saved = uploads.get(file);
   const draft = saved?.endpoint === endpoint ? saved : { endpoint, id: "", key: crypto.randomUUID() };

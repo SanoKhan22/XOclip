@@ -42,10 +42,14 @@ function AcquisitionCard({ acquisition, starting, error, previewing, onStart }: 
   </>;
 }
 
-export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
+export function TwitchVODPreview({ endpoint, token, creatorId, onQueued, onSourceReady, onClearSource }: {
   endpoint: string; token: string; creatorId: string;
   /** Called with the created job, so the card's recording lands in the list like any other source. */
   onQueued?: (job: Record<string, unknown>) => void;
+  /** The verified source this card has fetched, so the composer's Make clips can start it. */
+  onSourceReady?: (source: { id: string; title: string } | null) => void;
+  /** Called when the card no longer holds a usable source. */
+  onClearSource?: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>({ url: "" });
   const [result, setResult] = useState<Preview>();
@@ -203,8 +207,22 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
     if (!draft.url.trim() || finding || preview) return;
     changeDraft({ url: draft.url, immediate: true });
   }
+  // One control starts clips. The card used to draw its own "Make clips" beside the composer's submit, so a
+  // creator saw two identical actions; the composer's is the one that carries options and the creator picker.
+  const ready = acquisition?.state === "ready" && Boolean(acquisition.source_id);
+  // Hand the source to the composer instead of drawing a second Make clips here.
+  useEffect(() => {
+    if (ready && acquisition?.source_id) {
+      onSourceReady?.({ id: acquisition.source_id, title: preview?.title ?? "Twitch recording" });
+    } else {
+      onClearSource?.();
+    }
+    // `onSourceReady`/`onClearSource` are stable callbacks from the composer; including them would re-fire on
+    // every parent render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, acquisition?.source_id, preview?.title]);
 
-  return <div className="space-y-2">
+  return <div className="twitch-source">
     <div className="library-link flex-wrap">
       <Link2 size={17} aria-hidden="true" />
       <label className="sr-only" htmlFor="twitch-vod-url">Twitch recorded video link</label>
@@ -215,10 +233,17 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
       <Button type="button" variant="secondary" disabled={finding || Boolean(preview) || !draft.url.trim()} onClick={previewNow}>
         {finding ? "Finding video…" : "Preview link"}
       </Button>
+      {!recordings && <Button type="button" variant="quiet" disabled={browsing} onClick={() => void browse()}>
+        {browsing ? "Loading…" : "Browse recordings"}
+      </Button>}
     </div>
     {finding && <p role="status">Finding Twitch recording…</p>}
     {error && <p role="alert">{error}</p>}
-    {preview && <section aria-label="Twitch recording preview">
+
+    {/* The chosen recording comes first, so the range and the state sit directly under the input that produced
+        them. The browse list is a picker: it slides under the list a person is scanning rather than growing
+        above the controls they have already filled in. */}
+    {preview && <section aria-label="Twitch recording preview" className="twitch-source-selected">
       <div className="library-attachment">
         <VideoSourceDetails title={preview.title} details={`@${preview.broadcaster_login}`}
           thumbnail={preview.thumbnail_url} duration={preview.duration_seconds} placeholder />
@@ -230,30 +255,37 @@ export function TwitchVODPreview({ endpoint, token, creatorId, onQueued }: {
       <AcquisitionCard acquisition={acquisition} starting={starting} error={startError}
         previewing={finding}
         onStart={() => void startAcquisition()} />
-      {acquisition?.state === "ready" && <Button type="button" disabled={starting} onClick={() => void makeClips()}>
-        {starting ? "Starting\u2026" : "Make clips"}
-      </Button>}
+      {starting && <p role="status">Starting the fetch…</p>}
+      {ready && <p className="settings-note">Ready. Press <strong>Make clips</strong> below to start.</p>}
     </section>}
-    {!recordings && <Button type="button" variant="secondary" disabled={browsing} onClick={() => void browse()}>
-      Browse Twitch recordings
-    </Button>}
-    {recordings && <>
-      {recordings.items.length ? <ul aria-label="Twitch recordings" className="space-y-1">
+
+    {recordings && <section aria-label="Browse Twitch recordings" className="twitch-source-browse">
+      {recordings.items.length ? <ul className="twitch-recording-grid">
         {recordings.items.map((item) => <li key={item.video_id}>
-          <Button type="button" variant="secondary" className="h-auto w-full flex-wrap justify-start gap-x-2 gap-y-1 text-left whitespace-normal"
+          <button type="button" className="twitch-recording-card" aria-pressed={draft.recording?.video_id === item.video_id}
             onClick={() => changeDraft({ url: `https://www.twitch.tv/videos/${item.video_id}`, recording: item })}>
-            <strong className="min-w-0 wrap-anywhere">{item.title}</strong>
-            <time dateTime={item.created_at}>{recordingDate.format(new Date(item.created_at))}</time>
-            <span>{formatTime(item.duration_seconds)}</span>
-          </Button>
+            <span className="twitch-recording-thumb">
+              {item.thumbnail_url
+                ? <img src={item.thumbnail_url} alt="" loading="lazy" />
+                : <span className="twitch-recording-thumb-empty" aria-hidden="true" />}
+              <span className="twitch-recording-duration">{formatTime(item.duration_seconds)}</span>
+            </span>
+            <span className="twitch-recording-title">{item.title}</span>
+            <span className="twitch-recording-meta">
+              <time dateTime={item.created_at}>{recordingDate.format(new Date(item.created_at))}</time>
+            </span>
+          </button>
         </li>)}
-      </ul> : <p>No Twitch recordings found.</p>}
-      {recordings.next_cursor && <Button type="button" variant="secondary" disabled={browsing}
-        onClick={() => void browse(recordings.next_cursor ?? undefined)}>
-        Load more recordings
-      </Button>}
-    </>}
-    {browsing && <p role="status">Loading Twitch recordings…</p>}
+      </ul> : <p>No recordings found on this channel.</p>}
+      <div className="twitch-source-browse-actions">
+        {recordings.next_cursor && <Button type="button" variant="secondary" disabled={browsing}
+          onClick={() => void browse(recordings.next_cursor ?? undefined)}>
+          {browsing ? "Loading…" : "Load more"}
+        </Button>}
+        <Button type="button" variant="quiet" onClick={() => setRecordings(undefined)}>Hide list</Button>
+      </div>
+    </section>}
+    {browsing && !recordings && <p role="status">Loading Twitch recordings…</p>}
     {listError && <p role="alert">{listError}</p>}
   </div>;
 }

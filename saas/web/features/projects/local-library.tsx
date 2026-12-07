@@ -55,7 +55,7 @@ const clipRecipes = [
   { label: "Longer moments", min_len: 45, max_len: 90 },
 ];
 
-export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, onFileDrop, blocked = false }: {
+export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQueued, hostedUpload, hostedLinkPreview, onFileDrop, blocked = false, hostedSource, onSourceQueued }: {
   scope: ComposerScope;
   limits: UploadLimits;
   // On a creator's own page the batch always belongs to that creator, so the picker is not shown. The chosen
@@ -63,8 +63,16 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   lockedCreator?: string;
   onQueued?: (job: LocalJob) => void;
   onBatchQueued?: (creator: string) => void;
-  hostedUpload?: { account: string; submit: (file: File, progress: (percent: number) => void, creator: string, options: ClipOptions) => Promise<LocalJob> };
+  hostedUpload?: {
+    account: string;
+    submit: (file: File, progress: (percent: number) => void, creator: string, options: ClipOptions) => Promise<LocalJob>;
+    /** Start a source the worker already fetched, so a Twitch recording needs no second button. */
+    submitSource: (sourceId: string, creator: string, options: ClipOptions) => Promise<LocalJob>;
+  };
   hostedLinkPreview?: ReactNode;
+  /** A Twitch recording the preview card has already fetched, ready to become a job. */
+  hostedSource?: { id: string; title: string } | null;
+  onSourceQueued?: () => void;
   onFileDrop?: () => void;
   blocked?: boolean;
 }) {
@@ -247,6 +255,28 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (draft.busy || blocked) return;
+
+    // A fetched Twitch recording is already a `ready` source; pressing Make clips starts it through the same
+    // POST /jobs contract an uploaded file uses (Goals.md G1.3). This is the composer's button doing the work,
+    // so the card no longer needs a second one.
+    if (hostedSource && hostedUpload && !usableFiles.length && !url.trim()) {
+      const options = clipOptions(event.currentTarget);
+      if (!captions || captionOverride !== undefined) options.captions = captions;
+      setSending(true);
+      setFeedback(undefined);
+      try {
+        const job = await hostedUpload.submitSource(hostedSource.id, creator, options);
+        if (mounted.current) onQueued?.(job);
+        onSourceQueued?.();
+        setFeedback({ text: `Started clips for ${hostedSource.title}.`, error: false });
+      } catch (failure) {
+        setFeedback({ text: failure instanceof Error ? failure.message : "Couldn’t start the clips.", error: true });
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
     if (!count || count > limit) {
       setFeedback({ text: count ? `You can send up to ${limit} videos at a time.` : "Paste a video link or upload a file first.", error: true });
       return;
@@ -408,7 +438,7 @@ export function LinkComposer({ scope, limits, lockedCreator, onQueued, onBatchQu
           <SlidersHorizontal size={15} aria-hidden="true" /> Options
         </Button>
         {!homeStudio && <span className="text-xs text-[var(--secondary)]">or drop a video file here</span>}
-        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length)}>
+        <Button type="submit" className="ml-auto" disabled={sending || blocked || Boolean(hostedUpload && !usableFiles.length && !hostedSource)}>
           <Scissors size={16} aria-hidden="true" /> {queueing ? "Finding video…" : sending ? "Sending…" : count > 1 ? `Make clips (${count})` : "Make clips"}
         </Button>
       </div>

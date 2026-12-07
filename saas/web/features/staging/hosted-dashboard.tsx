@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { LocalCreatorsProvider, useLocalCreators } from "@/features/creators/local-creators";
 import { TwitchVODPreview } from "@/features/projects/twitch-vod-preview";
@@ -9,7 +11,7 @@ import type { ComposerScope } from "@/features/projects/local-composer-draft";
 import type { LocalJob } from "@/features/projects/local-project";
 import { dashboardJob, useHostedLibrary } from "./hosted-library";
 import { processingTime, useHostedSession, useProcessingUsage, type HostedSession } from "./hosted-session";
-import { uploadHostedFile } from "./staging-client";
+import { startHostedJob, uploadHostedFile } from "./staging-client";
 
 // What the composer shows when the server has not answered yet. These are the client's own presentation
 // presets plus conservative defaults; the moment the bootstrap snapshot arrives its served limits replace the
@@ -67,14 +69,25 @@ export function HostedComposer({ data, scope, onQueued, lockedCreator, onFileDro
     } : {}),
   };
   const usage = data.balance.usage;
+  // A Twitch recording the card has fetched. Kept here so the composer's single Make clips can start it.
+  const [fetchedSource, setFetchedSource] = useState<{ id: string; title: string } | null>(null);
   const blocked = !data.library.exempt && data.library.rows.some(({ status }) => status === "queued" || status === "running");
   const composer = (
     <LinkComposer scope={scope} lockedCreator={lockedCreator} onFileDrop={onFileDrop}
+      hostedSource={fetchedSource}
+      onSourceQueued={() => setFetchedSource(null)}
       hostedLinkPreview={lockedCreator && linked ? <TwitchVODPreview key={`${lockedCreator}:${linked.id}:${data.user}`}
         endpoint={data.endpoint} token={data.token} creatorId={lockedCreator}
+        onSourceReady={setFetchedSource} onClearSource={() => setFetchedSource(null)}
         onQueued={(job) => { void data.add(job as never, "Twitch recording"); }} /> : undefined}
       limits={limits} blocked={blocked} onQueued={onQueued} hostedUpload={{
       account: data.user,
+      async submitSource(sourceId, creator, options) {
+        const job = await startHostedJob(data.endpoint, data.token, sourceId, creator, options);
+        await data.add(job, "Twitch recording");
+        data.balance.refresh();
+        return dashboardJob(job, "Twitch recording");
+      },
       async submit(file, progress, creator, { captions, style, layout, min_len, max_len, max_clips }) {
         try {
           const job = await uploadHostedFile(data.endpoint, data.token, file, progress, creator, { captions, style, layout, min_len, max_len, max_clips });
