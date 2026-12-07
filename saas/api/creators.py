@@ -31,6 +31,18 @@ class ClipDefaults(BaseModel):
     aspect: Literal["9:16"] = "9:16"
     # "new" cuts for the first time; "reclip" asks for another selection pass over the same source.
     version_mode: Literal["new", "reclip"] = "new"
+    # G1.3 asks for the three paths to be explicit settings rather than an implied behaviour.
+    #   basic     - transcribe, ask the model, cut. What XOclip does today.
+    #   visual    - let selection consider the picture, not only the words.
+    #   edit_only - cut again from a saved selection; no new curation pass.
+    # `basic` is the default so an existing client that sends nothing keeps today's result.
+    mode: Literal["basic", "visual", "edit_only"] = "basic"
+    # Which recipe this is. Bumped when a default changes, so a job can be read back against the rules that
+    # actually made it rather than against whatever today's defaults happen to be.
+    recipe_version: int = Field(default=1, ge=1)
+    # Today the worker only *detects* the spoken language from YouTube captions. Accepting it as a setting lets
+    # a creator correct detection, or supply one when the source has no captions to detect from.
+    caption_language: str | None = Field(default=None, max_length=12)
 
     @model_validator(mode="after")
     def check_range(self):

@@ -13,7 +13,10 @@ from . import brain, config, ctx, facecam, games, media, quality, render, roman,
 
 DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "layout": "blur", "quality": 720,
             "range_start": None, "range_end": None, "captions": True,
-            "facecam_mode": "overlay", "facecam_corner": "top-right", "facecam_side": "top", "facecam_ratio": 30}
+            "facecam_mode": "overlay", "facecam_corner": "top-right", "facecam_side": "top", "facecam_ratio": 30,
+            # G1.3 recipe values. Present here so a job that carries none of them still runs: the engine is
+            # primed with `{**DEFAULTS, **clip_options}` and would raise KeyError on a missing key.
+            "mode": "basic", "recipe_version": 1, "caption_language": None}
 
 
 def render_one(job, clip, words, *, checkpoint, log, clip_ready):
@@ -394,9 +397,14 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_sel
         if src["type"] == "file":
             # Decoded audio can include padding past the source duration used by the renderer.
             selection_duration = min(selection_duration, job["duration"] - shift)
-        found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], selection_duration, job["title"],
-                                     job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
-                                     game=game, existing=existing)
+        if o.get("mode") == "edit_only" and existing:
+            # The creator asked to re-cut from an existing selection: no curation pass, no model call. The clips
+            # already chosen are the input, which is what makes an edit cost nothing.
+            found, ai = existing, {}
+        else:
+            found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], selection_duration,
+                                         job["title"], job["uploader"], quota, int(o["min_len"]),
+                                         int(o["max_len"]), notes.append, game=game, existing=existing)
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):
