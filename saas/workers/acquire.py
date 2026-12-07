@@ -35,7 +35,20 @@ def _status(conn, source_id):
     return row
 
 
-def acquire(conn, store, source_id, *, prepare=prepare_twitch_source, max_seconds=MAX_SOURCE_SECONDS,
+def _preparer_for(kind):
+    """The downloader for a source kind.
+
+    Chosen from the row, not from the caller, so a job cannot be acquired by the wrong provider's rules. Twitch
+    and Drive have different failure modes (a removed VOD vs a permissions page) and different range abilities.
+    """
+    if kind == "google_drive":
+        from .drive_source import prepare_drive_source
+
+        return prepare_drive_source
+    return prepare_twitch_source
+
+
+def acquire(conn, store, source_id, *, prepare=None, max_seconds=MAX_SOURCE_SECONDS,
             timeout=180):
     """Fetch the referenced recording and mark the source ready.
 
@@ -79,7 +92,7 @@ def acquire(conn, store, source_id, *, prepare=prepare_twitch_source, max_second
 
     try:
         with TemporaryDirectory(prefix="xoclip-acquire-") as directory:
-            path, seconds = prepare(
+            path, seconds = (prepare or _preparer_for(row["source_kind"]))(
                 row["source_ref"], Path(directory), expected_seconds=recording_seconds,
                 max_seconds=max_seconds, timeout=timeout,
                 start_seconds=window["source_start_seconds"], end_seconds=window["source_end_seconds"],
