@@ -16,10 +16,25 @@ The reference is validated before it is interpolated into a URL. Same rule as th
 yt-dlp is built here, never taken from the request.
 """
 
+import os
 import re
 from pathlib import Path
 
 _ID = re.compile(r"[A-Za-z0-9_-]{11}", re.ASCII)
+
+
+def cookie_options() -> dict:
+    """yt-dlp's `cookiefile` when a cookie file is configured and readable, otherwise nothing.
+
+    YouTube refuses a datacenter IP on every download attempt with "Sign in to confirm you're not a bot". Cookies
+    from a signed-in account are the durable fix, but the secret they come from is optional: a missing or misspelled
+    path is a misconfiguration, and falling back to a plain attempt is better than failing every import or raising
+    at startup. The path comes from the environment because Modal secrets are injected that way.
+    """
+    path = os.environ.get("XOCLIP_YOUTUBE_COOKIES")
+    if not path or not os.path.isfile(path):
+        return {}
+    return {"cookiefile": path}
 
 
 def watch_url(video_id: str) -> str:
@@ -69,7 +84,7 @@ def _ydl(options: dict):
     return yt_dlp.YoutubeDL({
         "noplaylist": True, "quiet": True, "no_warnings": True, "logger": _Quiet(),
         "socket_timeout": 20, "extract_flat": "in_playlist", "playlistend": 1,
-        "extractor_args": {"youtube": {"player_client": [PLAYER_CLIENT]}}, **options,
+        "extractor_args": {"youtube": {"player_client": [PLAYER_CLIENT]}}, **cookie_options(), **options,
     })
 
 
@@ -139,6 +154,7 @@ def prepare_youtube_source(
         "max_filesize": 512 * 1024 * 1024,
         "retries": 0,
         "fragment_retries": 0,
+        **cookie_options(),
     }
     if ranged:
         # yt-dlp can seek and cut in one pass, which avoids downloading the parts outside the window. It still
