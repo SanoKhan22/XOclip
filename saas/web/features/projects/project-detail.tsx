@@ -53,6 +53,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // shaping. Without the switch the editor silently replaced the finished clip, and the only way to see what was
   // actually made was to download it.
   const [surface, setSurface] = useState<"clip" | "edit">("clip");
+  // The full editor is a second, larger dialog rather than a different mode of the first one. Keeping them apart is
+  // what lets the quick dialog stay quick: nothing in it grows into a timeline.
+  const fullEditor = useRef<HTMLDialogElement>(null);
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
 
@@ -76,6 +79,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   const selectedId = selected?.id;
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // A second id: the full editor is a separate dialog and needs its own label target.
+  const fullTitleId = useId();
   const revision = selectedId ? JSON.stringify([selectedId, selected?.mediaRevision]) : null;
   const [media, setMedia] = useState<{ revision: string; video: string; download: string }>();
   const [mediaError, setMediaError] = useState("");
@@ -436,13 +441,17 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           <Button type="button" variant="secondary" className="px-2" onClick={undo.undo}>Undo</Button>
         </div>
       )}
-      {selected && (
+      {selected && (<>
         <dialog ref={dialog} className={hostedMedia ? "clip-dialog studio-surface studio-inspector" : "clip-dialog"} aria-labelledby={titleId}
           onCancel={(event) => { event.preventDefault(); closeClip(); }}
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
           {hostedMedia && <header className="studio-inspector-header">
             <h2 id={titleId}>{selected.title}</h2>
             <div className="studio-inspector-header-actions">
+              {editor && <Button variant="secondary" type="button" className="px-3"
+                onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
+                Editor view
+              </Button>}
               {playable(selected) && downloadClip(selected, true)}
               <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
                 <X size={20} aria-hidden="true" />
@@ -534,7 +543,48 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             </div>
           </div>
         </dialog>
-      )}
+        {/* The full editor. Same two surfaces as the quick dialog - the finished clip and the live composite - with the
+            room a timeline needs. Reached only by asking for it. */}
+        <dialog ref={fullEditor} className="clip-dialog studio-full-editor" aria-labelledby={fullTitleId}
+          onCancel={(event) => { event.preventDefault(); fullEditor.current?.close(); }}
+          onClick={(event) => { if (event.target === event.currentTarget) fullEditor.current?.close(); }}>
+          <div className="studio-inspector-header">
+            <h2 id={fullTitleId}>{selected.title}</h2>
+            <div className="studio-inspector-header-actions">
+              <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
+                <button type="button" aria-pressed={surface === "clip"} className={surface === "clip" ? "is-on" : undefined}
+                  onClick={() => setSurface("clip")}>Final clip</button>
+                <button type="button" aria-pressed={surface === "edit"} className={surface === "edit" ? "is-on" : undefined}
+                  onClick={() => setSurface("edit")}>Your edits</button>
+              </div>
+              {playable(selected) && downloadClip(selected, true)}
+              <Button variant="quiet" type="button" aria-label="Close the editor" className="shrink-0 px-3"
+                onClick={() => fullEditor.current?.close()}><X size={20} aria-hidden="true" /></Button>
+            </div>
+          </div>
+          <div className="studio-full-editor-body">
+            <div className="studio-full-editor-stage">
+              {localPreview && surface === "edit" ? (
+                <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
+                  coverage={localPreview.coverage} sourceSize={localPreview.sourceSize}
+                  fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
+                  revision={localPreview.revision} />
+              ) : (
+                <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"
+                  poster={selected.thumbnail} src={videoUrl ?? clipAsset(selected, "mp4")} />
+              )}
+            </div>
+            <div className="studio-full-editor-panel">
+              {editor && selected.id ? editor(selected.id, setLocalPreview) : null}
+              {selected.local && (
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
+                  hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
+                  updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
+              )}
+            </div>
+          </div>
+        </dialog>
+      </>)}
     </div>
   );
 }

@@ -83,3 +83,20 @@ test("the editor can put an edit on a file, and only on request", () => {
 test("export posts an idempotency key so a double click cannot bill twice", () => {
   assert.match(source, /"Idempotency-Key": crypto\.randomUUID\(\)/);
 });
+
+test("there is a full editor, and it is reached by asking for it", () => {
+  // The owner's split, in their words: the quick dialog keeps "simple options" and the full editor is behind a button
+  // in the top right. Making the quick dialog grow into a timeline is what would make it scary again.
+  assert.match(source, /Editor view/, "the button that opens the full editor");
+  assert.match(source, /ref=\{fullEditor\}/, "a second dialog, not a mode flag on the first");
+  assert.match(source, /studio-full-editor/);
+  assert.match(source, /fullEditor\.current\?\.showModal\(\)/);
+});
+
+test("the full editor offers both surfaces, so an edit and the clip can be compared", () => {
+  // The quick dialog has the switch, and so must the full editor: the whole reason for two videos is to check an edit
+  // against the finished clip, and that does not stop being true at the larger size.
+  const full = source.slice(source.indexOf("ref={fullEditor}"));
+  assert.match(full, /Final clip/);
+  assert.match(full, /Your edits/);
+});

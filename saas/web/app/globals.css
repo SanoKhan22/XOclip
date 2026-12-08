@@ -1119,6 +1119,23 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
   border-radius: 14px;
 }
 .studio-inspector::backdrop { background: rgb(16 12 10 / 80%); }
+/* The full editor. The quick dialog stays a dialog - two or three choices and out - and this is the room for captions,
+   wording and layout, reached from the "Editor view" button in the header. The owner asked for exactly this split:
+   "we will not show like to drag down or sideways ... but for the full editor version, we will put a button in the top
+   right and then we will say editor view". */
+.clip-dialog.studio-full-editor { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-width: none; max-height: none;
+  border-radius: 12px; padding: 0; background: var(--studio-panel); color: var(--ink); overflow: hidden; }
+.studio-full-editor::backdrop { background: rgb(16 12 10 / 88%); }
+.studio-full-editor-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(340px, .9fr); gap: 0; height: 100%; }
+.studio-full-editor-stage { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0;
+  background: var(--espresso); padding: 12px; }
+.studio-full-editor-panel { min-width: 0; min-height: 0; overflow-y: auto; border-left: 1px solid var(--line);
+  background: var(--studio-panel); padding: 10px 14px 24px; }
+@media (max-width: 900px) {
+  .studio-full-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45fr) minmax(0, 55fr); }
+  .studio-full-editor-panel { border-left: 0; border-top: 1px solid var(--line); }
+}
+
 .studio-inspector-header {
   position: sticky;
   top: 0;
