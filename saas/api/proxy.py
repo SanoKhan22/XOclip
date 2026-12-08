@@ -96,10 +96,8 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     # The proxy is keyed on the clip's current range; the edit window is what the compositor needs to draw.
     start_us = int(clip.get("start", clip.get("start_seconds", 0)) * 1_000_000)
     end_us = int(clip.get("end", clip.get("end_seconds", 0)) * 1_000_000)
-    key = proxy_key(str(workspace_id), str(clip["attempt_id"]), clip_id, start_us, end_us,
-                    str(clip.get("source_etag") or ""))
     source = conn.execute(
-        """SELECT u.object_key
+        """SELECT u.object_key, u.object_etag
            FROM xoclip.job_attempts AS a
            JOIN xoclip.jobs AS j ON j.id = a.job_id
            JOIN xoclip.upload_sessions AS u ON u.workspace_id = j.workspace_id AND u.id = j.source_id
@@ -109,6 +107,10 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     if source is None:
         # The artifact outlived its source row; there is nothing to fall back to, so say so rather than 500.
         raise HTTPException(404, "Clip media is unavailable.")
+    # The etag is part of the key's identity, so it must be the real one: an empty etag would make every re-ingest share a
+    # proxy with the previous bytes, which is a wrong preview that looks like an editor bug.
+    key = proxy_key(str(workspace_id), str(clip["attempt_id"]), clip_id, start_us, end_us,
+                    str(source.get("object_etag") or ""))
     fallback = store.sign_source_preview(source["object_key"], PROXY_URL_SECONDS)
 
     grant = grant_for_clip(store, key, fallback, expires=PROXY_URL_SECONDS,

@@ -61,27 +61,45 @@ def status(conn, workspace_id, proxy_key):
 
 
 def claim(conn, *, lease_seconds=LEASE_SECONDS):
-    """Take one buildable row. Skip anything a live worker holds, and stop retrying a row that keeps failing."""
+    """Take one buildable row. Skip anything a live worker holds, and stop retrying a row that keeps failing.
+
+    The row is selected in a CTE first. Postgres does not accept ORDER BY or LIMIT directly on an UPDATE ... FROM, which
+    is what the first version did - it failed with a bare `syntax error at or near "ORDER"` at runtime while every unit
+    test passed, because the SQL is only invalid when the database parses it.
+    """
     return conn.execute(
-        """UPDATE xoclip.clip_proxies AS p
+        """WITH candidate AS (
+               SELECT p.workspace_id, p.proxy_key
+               FROM xoclip.clip_proxies AS p
+               WHERE p.attempts < %s
+                 AND (p.status = 'queued'
+                      OR (p.status = 'running' AND p.lease_expires_at < clock_timestamp()))
+               ORDER BY p.created_at
+               LIMIT 1
+               FOR UPDATE OF p SKIP LOCKED
+           )
+           UPDATE xoclip.clip_proxies AS p
            SET status = 'running', attempts = p.attempts + 1,
                lease_token = gen_random_uuid(),
                lease_expires_at = clock_timestamp() + make_interval(secs => %s),
                updated_at = clock_timestamp()
+           FROM candidate AS c
+           WHERE p.workspace_id = c.workspace_id AND p.proxy_key = c.proxy_key
+           RETURNING p.workspace_id, p.attempt_id, p.clip_id, p.proxy_key, p.start_us, p.end_us,
+                     p.lease_token""",
+        (MAX_ATTEMPTS, lease_seconds),
+    ).fetchone()
+
+
+def claim_source(conn, workspace_id, attempt_id):
+    """The source row for an attempt: the worker needs its key, etag and size to stage it."""
+    return conn.execute(
+        """SELECT u.object_key AS source_key, u.object_etag AS source_etag, u.size_bytes AS source_size
            FROM xoclip.job_attempts AS a
            JOIN xoclip.jobs AS j ON j.id = a.job_id
            JOIN xoclip.upload_sessions AS u ON u.workspace_id = j.workspace_id AND u.id = j.source_id
-           WHERE a.id = p.attempt_id AND j.workspace_id = p.workspace_id
-             AND p.attempts < %s
-             AND (p.status = 'queued'
-                  OR (p.status = 'running' AND p.lease_expires_at < clock_timestamp()))
-           ORDER BY p.created_at
-           LIMIT 1
-           FOR UPDATE OF p SKIP LOCKED
-           RETURNING p.workspace_id, p.attempt_id, p.clip_id, p.proxy_key, p.start_us, p.end_us,
-                     p.lease_token, u.object_key AS source_key, u.object_etag AS source_etag,
-                     u.size_bytes AS source_size""",
-        (lease_seconds, MAX_ATTEMPTS),
+           WHERE a.id = %s AND j.workspace_id = %s""",
+        (attempt_id, workspace_id),
     ).fetchone()
 
 

@@ -43,11 +43,17 @@ def run_proxy(database_url, store, workspace_id, proxy_key) -> str:
         emit(name, job_id=None, attempt_id=claim["attempt_id"], component="worker",
              clip_id=claim["clip_id"], proxy_key=claim["proxy_key"], **fields)
 
+    source_row = transaction(proxy_rows.claim_source, claim["workspace_id"], claim["attempt_id"])
+    if source_row is None:
+        transaction(proxy_rows.fail, claim["workspace_id"], claim["proxy_key"], "SourceUnavailable")
+        return "failed"
+
     scratch = Path(tempfile.mkdtemp())
     try:
         source = scratch / "source.mp4"
-        store.stage(claim["source_key"], claim["source_etag"], claim["source_size"], source, lambda: None)
-        event("proxy.source_staged", size_bytes=claim["source_size"])
+        store.stage(source_row["source_key"], source_row["source_etag"], source_row["source_size"],
+                    source, lambda: None)
+        event("proxy.source_staged", size_bytes=source_row["source_size"])
         outcome = build_proxy(store, claim["proxy_key"], str(source), claim["start_us"], claim["end_us"], scratch)
         size = store.head_object_size(claim["proxy_key"]) or 0
         transaction(proxy_rows.complete, claim["workspace_id"], claim["proxy_key"], size)
