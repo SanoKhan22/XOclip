@@ -444,6 +444,20 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             if (!data) return;
             setNotice(startZip(selectedClips(selection, data.jobs)));
           }}
+          onDuplicate={() => {
+            // Re-runs the same source with the same recipe through the scoped endpoint (Goals.md G2.1).
+            const ids = [...selection].filter((key) => key.startsWith("j:")).map((key) => key.slice(2));
+            if (!ids.length) return;
+            setSelecting(false);
+            setSelection(new Set());
+            void request<{ created: string[]; failed: number }>(`${cloud.endpoint}/jobs/bulk/duplicate`, cloud.token, {
+              method: "POST", body: JSON.stringify({ ids }),
+            }).then((result) => {
+              const made = result.created?.length ?? 0;
+              setNotice(made === 1 ? "Duplicated 1 video" : `Duplicated ${made} videos`);
+              if (result.failed) setSaveError(`${result.failed} could not be duplicated.`);
+            }).catch(() => setSaveError("Couldn’t duplicate those videos. Try again."));
+          }}
           onDelete={() => {
             if (hosted) {
               // Exact ids, one result each. A video still processing answers with its own reason instead of failing

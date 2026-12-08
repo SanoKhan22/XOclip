@@ -1,13 +1,13 @@
 "use client";
 
-import { ArrowDownWideNarrow, Check, Download, Filter, Trash2 } from "lucide-react";
+import { ArrowDownWideNarrow, Check, Copy, Download, Filter, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SelKey, Selection } from "./selection";
 
 // The built-in `vbar()` swaps its Filter and Sort buttons for a selection bar. The labels, order and disabled
 // rules are copied from it so the two pages read the same.
 export function SelectionBar({ mode, selectable = true, selection, allPicked, canDownload, canDelete, onSelect, onSelectAll, onUnselectAll,
-  onDownload, onDelete, onCancel, onFilter, onSort, filterCount, filterOpen, sortOpen }: {
+  onDownload, onDelete, onDuplicate, onCancel, onFilter, onSort, filterCount, filterOpen, sortOpen }: {
   mode: boolean;
   selectable?: boolean;
   selection: Selection;
@@ -19,6 +19,7 @@ export function SelectionBar({ mode, selectable = true, selection, allPicked, ca
   onUnselectAll: () => void;
   onDownload: () => void;
   onDelete: () => void;
+  onDuplicate?: () => void;
   onCancel: () => void;
   onFilter: () => void;
   onSort: () => void;
@@ -36,6 +37,9 @@ export function SelectionBar({ mode, selectable = true, selection, allPicked, ca
         <Button type="button" variant="secondary" className="px-2" disabled={!canDownload} onClick={onDownload}>
           <Download size={15} aria-hidden="true" /> Download
         </Button>
+        {onDuplicate && <Button type="button" variant="secondary" className="px-2" disabled={!canDelete} onClick={onDuplicate}>
+          <Copy size={15} aria-hidden="true" /> Duplicate
+        </Button>}
         <Button type="button" className="account-danger px-2" disabled={!canDelete} onClick={onDelete}>
           <Trash2 size={15} aria-hidden="true" /> Delete
         </Button>
