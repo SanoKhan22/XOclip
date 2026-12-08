@@ -61,11 +61,12 @@ class RestoreBody(BaseModel):
 def _clip(conn, workspace_id, job_id, user_id, clip_id):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
-    row = artifacts.list_for_member(conn, workspace_id, job_id, user_id)
-    for artifact in row:
-        if artifact["id"] == clip_id:
-            return artifact
-    raise HTTPException(404, "Clip not found.")
+    # `get_for_member` selects clips.*, which includes the attempt_id. `list_for_member` projects the card columns and
+    # does not, so it cannot be used here - a distinction that only showed up as a KeyError on the deployed call.
+    clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    if clip is None:
+        raise HTTPException(404, "Clip not found.")
+    return clip
 
 
 def _view(row, *, synthesised=False) -> dict:

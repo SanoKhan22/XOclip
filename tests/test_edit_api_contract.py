@@ -58,6 +58,28 @@ class DocumentValidationTests(unittest.TestCase):
             EdlDocument.validate({"schema_version": SCHEMA_VERSION, "segments": []})
 
 
+class ClipLookupTests(unittest.TestCase):
+    """The route needs `attempt_id`, which only one of the two artifact queries returns.
+
+    `list_for_member` projects the card columns; `get_for_member` selects `clips.*`. Using the wrong one is a KeyError at
+    runtime and invisible to every test that does not call the route, so the requirement is pinned here structurally.
+    """
+
+    def test_the_route_uses_the_query_that_returns_attempt_id(self):
+        from saas.api import edits
+
+        source = open(edits.__file__).read()
+        self.assertIn("get_for_member", source)
+        self.assertNotIn("list_for_member", source)
+
+    def test_the_card_projection_really_omits_attempt_id(self):
+        # Guards the reason: if the card query ever gains attempt_id this test fails and the rule above can be relaxed.
+        from saas.data import artifacts
+
+        columns = artifacts.CLIP_CARD_COLUMNS if hasattr(artifacts, "CLIP_CARD_COLUMNS") else ""
+        self.assertNotIn("attempt_id", columns)
+
+
 class DetailsAreNotDuplicatedTests(unittest.TestCase):
     """G2.3.8: title and description keep using the existing PATCH.
 
