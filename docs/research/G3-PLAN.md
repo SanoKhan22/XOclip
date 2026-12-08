@@ -229,3 +229,33 @@ flatten-everything design a WASM compositor needs, which we are not building.
 **A false pass nearly hid this.** My first readback said "READABLE" on a canvas that had nothing drawn on it — a blank
 canvas reads fine even when tainted. Only after seeking to a real frame and forcing a draw did the
 `SecurityError` appear, and only after testing the overlay did the opposite result become real evidence rather than luck.
+
+
+## Round 3 — the gate passes
+
+### Measured in the browser, against the deployed stack
+
+| Gate | Result |
+| --- | --- |
+| **1. Hiding a word removes it from the caption** | caption `"octopus has three and"` → click `has` → `"octopus three and"`; 1,842 → 1,515 painted pixels; state `Unsaved changes`; **no save, no render, no request** |
+| **2. Plays the trimmed range from a proxy** | `videoIsProxy: true`, 15.3 s, first packet a keyframe, Range `206` |
+| **3. Refused for another workspace** | `404 Clip not found`, nothing signed, no leak |
+| **4. Canvas pixels readable** | `getImageData` succeeds — the canvas holds only text, never tainted |
+| **5. Seek latency** | **19 ms median, 33 ms max** over five seeks, 16 GB device |
+
+`clip_remakes` is still **1** — created at 16:35 by the old "Save and re-make" button. Editing added **zero**. Revisions
+went 16 → 17.
+
+### Four defects, all found in the browser, none by a unit test
+
+1. **Microseconds vs seconds.** `proxyToSource` returns µs; the painter wants seconds. Every caption was evaluated at
+   `t=6,430,000`, so `captionLines` always returned nothing. The canvas was sized, positioned, and correctly never drawn
+   on — which looks exactly like "the player did not mount".
+2. **`requestVideoFrameCallback` only fires for presented frames.** A paused video presents none, and an editor is paused
+   most of the time. Hiding a word while paused changed nothing until seek/pause repaints were added explicitly.
+3. **The player's coverage came from the edit document.** A 1-second trim from earlier testing shrank the preview to one
+   second instead of playing the clip and being trimmed. The proxy is encoded from the CLIP's window; the grant now
+   returns it.
+4. **nginx sent no cache header for HTML.** The browser kept a document pointing at a chunk the last build deleted, so a
+   deploy looked like it had not happened. Several rounds were spent chasing this phantom before it was spotted. Now
+   `no-cache` for HTML and `immutable` for the hashed assets.
