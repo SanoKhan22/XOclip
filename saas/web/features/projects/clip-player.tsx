@@ -146,6 +146,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
     const tick = () => {
       if (cancelled) return;
+      // Ignore a position outside the window: on mount the element can briefly report the previous session's time, and
+      // stopping on that would leave the preview parked at its last frame.
+      if (!ready) { schedule(); return; }
       const now = videoEl.currentTime;
       if (shouldStop(now, window_.current)) {
         videoEl.pause();
@@ -174,7 +177,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         else cancelAnimationFrame(handle);
       }
     };
-  }, [draw, document, coverage, onEnded]);
+  }, [draw, document, coverage, onEnded, ready]);
 
   // Redraw whenever the document changes, even while paused: an edit made while paused must be visible immediately, and
   // that is the entire point of this slice. requestVideoFrameCallback cannot cover it because it only fires for PRESENTED
@@ -215,9 +218,12 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
       <video ref={video} src={src} playsInline preload="auto" controls={false} onClick={toggle}
         onLoadedMetadata={() => {
           const target = window_.current.fromSeconds;
-          // Seek to the trim's start before the first paint, so the preview never shows a frame the trim excluded.
-          if (video.current && Math.abs(video.current.currentTime - target) > 0.05) {
+          // Unconditionally, not "if it differs": Chrome restores a media position per URL, so a reload opened the clip
+          // already at its final frame with ended=true and the transport showing 0:15. The preview must always open at the
+          // trim's start.
+          if (video.current) {
             video.current.currentTime = target;
+            setPosition(target);
           }
           setReady(true);
         }}
