@@ -138,3 +138,56 @@ was needed before the flag could be trusted.
 
 `tests/run.py` never listed the G2.3–G2.5 or G3.1 suites. The aggregating run reported green while seven suites were
 never executed. Now registered; the full run is 36 suites, failing only the pre-existing `the new-version notice`.
+
+
+## Round 2 — the proxy now works end to end; CORS is blocked on credentials
+
+### Working live
+
+```
+GET .../clips/clip01/proxy  ->  200  kind=proxy  fallback=false
+  serves: workspaces/.../proxies/.../3930000-19230000-7754186f...-2.mp4
+  bytes:  200, 2,041,629 downloaded
+  range:  206, first 1024 bytes
+```
+
+The proxy is built by the worker, stored in R2, and granted to the browser. `clip_proxies` shows
+`status=ready, attempts=1, size_bytes=2041629`.
+
+### Four defects, every one found by calling the deployed endpoint
+
+Each passed its unit tests first. This is the fourth time this session that a green suite and a working feature were
+different things.
+
+1. **`KeyError: 'source_key'` → 500.** `clips.*` is the artifact; the source object lives on `upload_sessions`. The same
+   projection mistake that broke the edit route in G2.3.
+2. **`syntax error at or near "ORDER"`.** `UPDATE ... FROM` does not accept `ORDER BY`/`LIMIT` in Postgres. Rewritten as a
+   CTE. No unit test could catch this — the SQL is only invalid once the database parses it.
+3. **A worker spawned for one key built another.** `claim()` ignored the key it was given and took the oldest queued row,
+   so the proxy produced was for a key the grant would never request while the intended row stayed queued forever.
+4. **A built proxy was never served.** `grant_for_clip` called `store.head_object()`, which does not exist; the broad
+   `except Exception` turned the `AttributeError` into a permanent PENDING. **The seven tests passed because the fakes
+   implemented an interface the real store does not have.** The fakes now mirror `head_object_size`, and a test asserts
+   the guard calls something `R2Store` actually has.
+
+Also: `ON CONFLICT DO NOTHING` returns `None` for an existing row, and the spawn was gated on that result, so a row left
+queued could never be retried by any later request. The spawn now depends on the row's **state**.
+
+### G3.1.4 CORS — blocked, and this blocks G3.2
+
+`Access-Control-Allow-Origin` is **absent** from the proxy response. Without it the canvas is tainted and
+`getImageData` throws, so the compositor cannot read a pixel.
+
+`scripts/configure_r2_cors.py` is written and its policy is tested (6/6). Applying it fails:
+
+```
+PutBucketCors  -> AccessDenied
+GetBucketCors  -> AccessDenied
+```
+
+The R2 access key in `.env` is **object-scoped only**; it cannot change bucket configuration. This is not fixable in
+code — it needs an R2 API token with bucket-administration rights, which is the owner's decision to grant.
+
+**Consequence for the plan:** G3.2.1's caption painter can be written and unit-tested, but the gate "canvas pixels are
+readable, proven by reading a pixel" cannot pass until CORS is configured. G3.2 can proceed on everything that does not
+require reading pixels back; drawing works on a tainted canvas, only `getImageData` fails.
