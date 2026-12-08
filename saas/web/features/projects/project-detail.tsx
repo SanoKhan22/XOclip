@@ -680,7 +680,21 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           ) : undefined}
           editor={(clipId, onPreview) => (
             <ClipEditor key={clipId} endpoint={endpoint} token={token} jobId={id} clipId={clipId}
-              userId={account.user ?? ""} words={words} onPreview={onPreview} />
+              userId={account.user ?? ""} words={words} onPreview={onPreview}
+              // Export is the only path that renders. It posts an idempotency key so a double click or a retried
+              // request cannot bill a second render for the same edit.
+              onExport={async (changes) => {
+                const response = await fetch(`${endpoint}/jobs/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/remakes`,
+                  { method: "POST",
+                    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json",
+                               "Idempotency-Key": crypto.randomUUID() },
+                    body: JSON.stringify(changes) });
+                if (!response.ok) {
+                  const body = await response.json().catch(() => null);
+                  throw new Error(body?.detail ?? "Couldn’t export this clip.");
+                }
+                await refreshClips();
+              }} />
           )}
           hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />

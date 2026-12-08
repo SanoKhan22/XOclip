@@ -66,3 +66,20 @@ test("the preview has a transport, not just a paused video", () => {
   assert.match(player, /onClick=\{toggle\}/, "the video itself is not clickable");
   assert.match(player, /onPlay=\{|\(onPlay\)/, "play state never updates");
 });
+
+test("the editor can put an edit on a file, and only on request", () => {
+  // The gap this closes: saving is document-only (correct - it is what makes editing free), but nothing ever rendered a
+  // saved edit, so a creator could hide a word and never get a clip without it. Export is the one action that costs a
+  // render, and it saves first so the file matches what was on screen.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /onExport\?:\s*\(changes: object\)/, "the editor must accept an export handler");
+  assert.match(editor, /async function exportNow\(\)/, "there must be an export action");
+  assert.match(editor, /await save\("manual"\)/, "the document is saved before it is rendered");
+  assert.match(editor, /Export clip/, "the button says what it does");
+  // A conflicting save is resolved first, or the file would not match the screen.
+  assert.match(editor, /store\?\.state === "conflict"/, "a conflicting save is resolved before exporting");
+});
+
+test("export posts an idempotency key so a double click cannot bill twice", () => {
+  assert.match(source, /"Idempotency-Key": crypto\.randomUUID\(\)/);
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Redo2, Save, Undo2 } from "lucide-react";
+import { Clapperboard, Loader2, Redo2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
@@ -43,10 +43,12 @@ const STATE_LABEL: Record<EditState, string> = {
   conflict: "Someone else saved this clip",
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview }: {
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
   /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
   onPreview?: (preview: Preview | null) => void;
+  /** Renders the saved document to a new MP4. The only action in the editor that costs a render. */
+  onExport?: (changes: object) => Promise<void>;
 }) {
   // The store is mutated in place for undo/redo, so it cannot be React state: `setStore` with an identical reference
   // makes React bail out of the re-render, and the UI silently stops updating. It lives in a ref, and a tick drives
@@ -55,6 +57,10 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   const [renderTick, tick] = useState(0);
   const rerender = useCallback(() => tick((n) => n + 1), []);
   const [error, setError] = useState("");
+  // Export is the only action that costs a render. Everything before it is free and reversible, which is the whole point
+  // of the edit document (G2.4): the owner's words were "they render once and then later on they just do editing".
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState(false);
   const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
   const attempts = useRef(0);
   const [hiddenOnly, setHiddenOnly] = useState(false);
@@ -172,6 +178,37 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     if (autosave) saver.current?.touch();
   }
 
+  /**
+   * Save, then render.
+   *
+   * Saving first is not optional: the export reads the stored document, so exporting an unsaved edit would render the
+   * previous revision - the exact "the file does not match what I saw" bug this goal exists to close.
+   */
+  async function exportNow() {
+    if (exporting || !onExport) return;
+    setExporting(true);
+    setExported(false);
+    setError("");
+    try {
+      await save("manual");
+      if (store?.state === "conflict") {
+        setError("Resolve the conflicting save before exporting, so the file matches what you see.");
+        return;
+      }
+      await onExport({
+        start: store!.document.segments[0].source_start_us / 1_000_000,
+        end: store!.document.segments[0].source_end_us / 1_000_000,
+        style: (store!.document.geometry.caption_style as string) ?? undefined,
+        layout: (store!.document.geometry.layout as string) ?? undefined,
+      });
+      setExported(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Couldn’t export this clip.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function save(mode: "manual" | "auto" = "manual") {
     const current = store!;
     current.markSaving();
@@ -229,7 +266,17 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           aria-label="Redo"><Redo2 size={15} aria-hidden="true" /></Button>
         <Button type="button" className="px-2" disabled={store.state === "saving" || !store.dirty}
           onClick={() => void save()}><Save size={15} aria-hidden="true" /> Save</Button>
+        {/* The one action that costs a render. Saving is free, so a creator can adjust as long as they like and only pay
+            when they want a file - which is what makes editing affordable rather than a render per keystroke. */}
+        {onExport && (
+          <Button type="button" className="px-2" disabled={exporting || store.state === "conflict"}
+            onClick={() => void exportNow()}>
+            {exporting ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Clapperboard size={15} aria-hidden="true" />}
+            {exporting ? "Exporting…" : "Export clip"}
+          </Button>
+        )}
       </div>
+      {exported && <p className="sub" role="status">Exported. The finished clip is on the stage under “Final clip”.</p>}
 
       {store.state === "conflict" && (
         <div className="storage-note" role="alert">
