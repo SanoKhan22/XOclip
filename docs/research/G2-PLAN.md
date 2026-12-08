@@ -179,3 +179,45 @@ The Save payload itself never fired: the transcript token click did not dirty th
 disabled and no `editor-history-records` or `save-and-render` request was recorded. **The research document's account of
 those two calls therefore remains `[OBSERVED]` from the earlier capture, not re-confirmed by me.** Our own save
 contract (G2.3.5–G2.3.7) does not depend on their payload shape, so this does not block the work.
+
+## Progress: G2.3 done, G2.4 delivered
+
+### G2.3 — complete (see Goals.md for the measured table)
+
+Eight subtasks, all verified live. `clip_remakes: 0` throughout.
+
+### G2.4 — delivered
+
+| Subtask | State |
+| --- | --- |
+| G2.4.1 document store | `edit-document.ts` — undo snapshots documents rather than inverting operations; a no-op change is not recorded, and a new edit discards the redo branch |
+| G2.4.2 trim | `trim()` in `edit-operations.ts`, same 3–180 s limits as the server, segments re-placed contiguously |
+| G2.4.3 correction and hide | `correctWord()`, `setHidden()`; hiding never moves a segment, and an empty correction clears the override |
+| G2.4.4 crop and captions | `setCrop()` refuses an out-of-frame or zero-area crop; `setCaptionStyle()` clears on empty |
+| G2.4.5 four states | `clean` / `dirty` / `saving` / `saved` / `conflict`, each rendered distinctly |
+| G2.4.6 autosave | **not built** — see below |
+| G2.4.7 draft safety | keyed by account **and** clip, offered only when made against the loaded revision |
+| G2.4.8 zero renders | pinned by reading the editor's source, and measured: `clip_remakes 0`, `new_jobs 0` |
+
+**Measured in the browser at `d62f058`:** 299 words rendered, state `Saved`, Save disabled. Hiding a word → `Unsaved
+changes`, Save enabled, undo available. Save → `Saved`, Save disabled. A full page reload → the hidden word is still
+hidden and the state is `Saved`. `clip_edits: 6`, `clip_remakes: 0`, `new_jobs: 0`. Zero console errors.
+
+### Two defects found only in the browser
+
+Neither was reachable by a unit test, and both are recorded here because they are the failure mode that ships:
+
+1. **`ProjectView` accepted the `editor` prop and never forwarded it.** TypeScript is satisfied by an unused parameter.
+   The inspector rendered perfectly and the editor was simply absent.
+2. **The store was React state.** Saving issued a correct `201` and the status stayed `Unsaved changes`, because the
+   handler mutated the store in place and passed the identical reference to `setState`, so React bailed out of the
+   re-render. The request was right and the screen was wrong.
+
+Both are now pinned structurally (`editor-wiring.test.mjs`, `editor-rerender.test.mjs`).
+
+### G2.4.6 autosave — deliberately not built in this pass
+
+Autosave is the one subtask I am not claiming. The explicit-Save path is now proven end to end, which was the
+precondition agreed before starting. Autosave multiplies the writes and, more importantly, the conflict windows: with a
+debounce, two tabs collide every few seconds instead of only when someone presses Save, and the reconciliation UI has
+only been exercised once. I would rather watch the conflict path get used before making it the default.
