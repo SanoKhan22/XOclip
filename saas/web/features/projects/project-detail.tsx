@@ -12,6 +12,8 @@ import { request, type ClipChoice, type Links, type TrackChoices } from "@/featu
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { RecordedTranscript } from "./recorded-transcript";
+import { ClipEditor } from "./clip-editor";
+import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
@@ -31,12 +33,14 @@ function useClipView() {
   return [view, setView] as const;
 }
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript, editor }: {
   transcript?: ReactNode;
   trackChoices?: TrackChoices;
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
+  // Rendered for the selected clip. Supplied by the cloud page, which knows the endpoint and the session.
+  editor?: (clipId: string) => ReactNode;
 }) {
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
@@ -481,6 +485,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 </Button>
               </div>}
               {hostedMedia && transcript}
+              {editor && selected.id ? editor(selected.id) : null}
               {(localId || hostedMedia) && selected.local ? (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
               ) : (
@@ -592,6 +597,18 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
       method: "POST", body: JSON.stringify(choices), keepalive: true,
     }).catch(() => { /* An analytics failure must never interrupt clip review. */ });
   }, [path, token]);
+  // Words for the editor. Fetched once per project: the transcript is per attempt, and every clip in a project shares
+  // the same attempt.
+  const [words, setWords] = useState<{ id: string; w: string; s: number; e: number }[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    request<{ words: { id: string; w: string; s: number; e: number }[] }>(`${path}/transcript`, token,
+      { signal: controller.signal }).then((result) => {
+        if (!controller.signal.aborted) setWords(result.words ?? []);
+      }).catch(() => { /* The editor still works without words; only correction needs them. */ });
+    return () => controller.abort();
+  }, [path, token]);
+  const account = useHostedSession(true, "/");
   const region = useRef<HTMLElement>(null);
   useEffect(() => { region.current?.focus(); }, [id]);
   const job = current?.job;
@@ -627,6 +644,10 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
+          editor={(clipId) => (
+            <ClipEditor key={clipId} endpoint={endpoint} token={token} jobId={id} clipId={clipId}
+              userId={account.user ?? ""} words={words} />
+          )}
           hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
@@ -665,8 +686,9 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
   </div>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript }: {
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
   transcript?: ReactNode;
+  editor?: (clipId: string) => ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;
