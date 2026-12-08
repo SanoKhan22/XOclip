@@ -10,6 +10,7 @@ function sourceSeconds(proxySeconds: number, coverage: ProxyCoverage): number {
   return proxyToSource(proxySeconds, coverage) / 1_000_000;
 }
 import { FrameScheduler, paintKey } from "./frame-loop";
+import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 
 /**
  * The local preview (Goals.md G3.2).
@@ -40,6 +41,15 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const window_ = useRef(playWindow(document, coverage));
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+
+  // A browser without canvas cannot composite at all. Checked once: the capability does not appear later.
+  const [capability] = useState(() => capabilityOf({
+    // `globalThis.document`: the prop named `document` shadows the DOM one inside this component.
+    hasCanvas: typeof globalThis.document !== "undefined"
+      && Boolean(globalThis.document.createElement("canvas").getContext),
+    hasFrameCallback: typeof HTMLVideoElement !== "undefined"
+      && "requestVideoFrameCallback" in HTMLVideoElement.prototype,
+  }));
 
   const draw = useCallback((atSeconds: number) => {
     const videoEl = video.current;
@@ -165,6 +175,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")} />
       <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
       {error && <p className="clip-player-note" role="alert">{error}</p>}
+      {capability === "fallback" && <p className="clip-player-note">{FALLBACK_NOTE}</p>}
       {fallbackReason && <p className="clip-player-note">{fallbackReason}</p>}
     </div>
   );
