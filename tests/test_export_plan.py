@@ -165,3 +165,18 @@ class WordIdTests(unittest.TestCase):
                            [{"w": "An", "s": 4.08, "e": 4.30}, {"w": "octopus", "s": 4.32, "e": 4.90},
                             {"w": "has", "s": 5.12, "e": 5.34}, {"w": "three", "s": 5.36, "e": 5.60}])
         self.assertNotIn("three", [w["w"] for w in plan.words])
+
+    def test_quick_dialog_choices_apply_when_the_document_is_silent(self):
+        # A creator who never opens the full editor picks style and layout in the quick dialog, which sends them on the
+        # edit rather than writing them into a document. Dropping them made the dropdown ignore the choice.
+        plan = plan_export(doc(ONE_SEGMENT), WORDS,
+                           settings={"style": "hype", "layout": "zoom"})
+        self.assertEqual(plan.style, "hype")
+        self.assertEqual(plan.layout, "zoom")
+
+    def test_a_saved_document_still_beats_the_quick_dialog(self):
+        # The document is what the full editor showed, so it wins; the dialog only fills gaps.
+        plan = plan_export(doc(ONE_SEGMENT, geometry={"caption_style": "clean", "layout": "crop"}), WORDS,
+                           settings={"style": "hype", "layout": "zoom"})
+        self.assertEqual(plan.style, "clean")
+        self.assertEqual(plan.layout, "crop")

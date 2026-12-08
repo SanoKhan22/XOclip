@@ -101,8 +101,12 @@ def _render_document(source, work, original, edit, document, stored_words, info,
     source_words = stored_words or _source_words(source, work / "words", {
         "start": 0.0, "end": float(info["duration"])})
     try:
+        # The flat edit is passed as a fallback, not as an override: a creator who never opened the full editor makes
+        # their choice in the quick dialog, which sends style/layout on the edit rather than writing them to a document.
+        # Dropping them here would make the dropdown memorably ignore the choice.
         plan = plan_export(document, source_words, hook=edit.hook or "",
-                           settings={"captions": edit.captions if edit.captions is not None else True})
+                           settings={"captions": edit.captions if edit.captions is not None else True,
+                                     "style": edit.style, "layout": edit.layout})
     except ExportError as refusal:
         # Its message is written for a creator, so it is raised as-is rather than wrapped in a generic failure.
         raise ValueError(str(refusal)) from None
