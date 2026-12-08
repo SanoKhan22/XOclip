@@ -27,7 +27,12 @@ const STATE_LABEL: Record<EditState, string> = {
 export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
 }) {
-  const [store, setStore] = useState<EditStore | null>(null);
+  // The store is mutated in place for undo/redo, so it cannot be React state: `setStore` with an identical reference
+  // makes React bail out of the re-render, and the UI silently stops updating. It lives in a ref, and a tick drives
+  // rendering. This was found by saving and watching the status stay "Unsaved changes".
+  const storeRef = useRef<EditStore | null>(null);
+  const [, tick] = useState(0);
+  const rerender = useCallback(() => tick((n) => n + 1), []);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [hiddenOnly, setHiddenOnly] = useState(false);
@@ -47,8 +52,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
       // overwrite someone else's save the moment it is restored.
       const saved = readDraft(window.sessionStorage, draft.current);
       const base = saved && saved.baseRevision === head.revision ? saved : null;
-      const next = new EditStore((base?.document ?? head.document) as EditDocument, head.revision);
-      setStore(next);
+      storeRef.current = new EditStore((base?.document ?? head.document) as EditDocument, head.revision);
+      rerender();
       setError("");
     } catch {
       setLoadError(true);
@@ -59,28 +64,29 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
 
   // Changes are mirrored to the draft so a closed tab does not discard work (G2.4.7).
   useEffect(() => {
-    if (!store) return;
-    if (store.dirty) writeDraft(window.sessionStorage, draft.current, store.document, store.revision);
-  }, [store]);
+    const current = storeRef.current;
+    if (!current) return;
+    if (current.dirty) writeDraft(window.sessionStorage, draft.current, current.document, current.revision);
+  });
 
   if (loadError) {
     return <div><p role="alert">Couldn’t load this clip’s edit.</p>
       <Button type="button" className="mt-2" onClick={() => void load()}>Try again</Button></div>;
   }
+  const store = storeRef.current;
   if (!store) return <p role="status">Loading the edit…</p>;
 
   function update(change: (document: EditDocument) => EditDocument) {
-    const next = change(store!.document);
-    const copy = new EditStore(next, store!.revision);
-    // Rebuild through the store so history stays authoritative rather than being edited around.
-    store!.apply(next);
-    setStore(Object.assign(copy, store));
+    // The operations return a whole document, so apply it as a full replacement. Going through `apply` keeps history
+    // authoritative rather than editing around it.
+    store!.apply(change(store!.document));
+    rerender();
   }
 
   async function save() {
     const current = store!;
     current.markSaving();
-    setStore(current);
+    rerender();
     setError("");
     try {
       const response = await fetch(`${endpoint}${path}`, {
@@ -102,7 +108,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     } catch {
       setError("Couldn’t save. Check your connection and try again.");
     }
-    setStore(current);
+    rerender();
   }
 
   async function reloadHead() {
@@ -121,10 +127,10 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
           {STATE_LABEL[store.state]}
         </span>
         <Button type="button" variant="quiet" className="px-2" disabled={!store.canUndo}
-          onClick={() => { store.undo(); setStore(Object.assign(new EditStore(store.document, store.revision), store)); }}
+          onClick={() => { store.undo(); rerender(); }}
           aria-label="Undo"><Undo2 size={15} aria-hidden="true" /></Button>
         <Button type="button" variant="quiet" className="px-2" disabled={!store.canRedo}
-          onClick={() => { store.redo(); setStore(Object.assign(new EditStore(store.document, store.revision), store)); }}
+          onClick={() => { store.redo(); rerender(); }}
           aria-label="Redo"><Redo2 size={15} aria-hidden="true" /></Button>
         <Button type="button" className="px-2" disabled={store.state === "saving" || !store.dirty}
           onClick={() => void save()}><Save size={15} aria-hidden="true" /> Save</Button>
@@ -134,7 +140,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
         <div className="storage-note" role="alert">
           <p>Another tab or person saved this clip first. Nothing has been overwritten.</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button type="button" onClick={() => { store.resolveKeepingMine(); setStore(Object.assign(new EditStore(store.document, store.revision), store)); }}>
+            <Button type="button" onClick={() => { store.resolveKeepingMine(); rerender(); }}>
               Keep my changes
             </Button>
             <Button type="button" variant="secondary" onClick={() => void reloadHead()}>Use theirs</Button>
