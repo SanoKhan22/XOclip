@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
 import { playWindow, proxyToSource, shouldStop, type ProxyCoverage } from "./player-time";
+
+/** Source time in SECONDS, which is what the caption painter works in. */
+function sourceSeconds(proxySeconds: number, coverage: ProxyCoverage): number {
+  return proxyToSource(proxySeconds, coverage) / 1_000_000;
+}
 import { FrameScheduler, paintKey } from "./frame-loop";
 
 /**
@@ -34,6 +39,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const scheduler = useRef(new FrameScheduler());
   const window_ = useRef(playWindow(document, coverage));
   const [ready, setReady] = useState(false);
+  const [debug, setDebug] = useState({ text: "", t: 0, source: 0 });
   const [error, setError] = useState("");
 
   const draw = useCallback((atSeconds: number) => {
@@ -41,6 +47,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const canvasEl = canvas.current;
     if (!videoEl || !canvasEl) return;
     const line = captionLines(document, words, atSeconds);
+    setDebug({ text: line[0]?.text ?? "", t: atSeconds, source: atSeconds });
     const key = paintKey(document, words, atSeconds);
     if (!scheduler.current.due(key)) return;
 
@@ -90,7 +97,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         return;
       }
       // The painter works in SOURCE seconds; the video element is in PROXY seconds, whose t=0 is the clip start.
-      draw(proxyToSource(now, coverage));
+      draw(sourceSeconds(now, coverage));
       schedule();
     };
 
@@ -113,14 +120,33 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     };
   }, [draw, document, coverage, onEnded]);
 
-  // Redraw once on mount and whenever the document changes, even if the video is paused: an edit made while paused must be
-  // visible immediately, which is the entire point of the slice.
+  // Redraw whenever the document changes, even while paused: an edit made while paused must be visible immediately, and
+  // that is the entire point of this slice. requestVideoFrameCallback cannot cover it because it only fires for PRESENTED
+  // frames, and a paused video presents none - which is exactly how the editor sits most of the time.
   useEffect(() => {
     const videoEl = video.current;
     if (!videoEl || !ready) return;
     const from = window_.current.fromSeconds;
-    draw(proxyToSource(videoEl.currentTime || from, coverage));
-  }, [draw, ready]);
+    scheduler.current.reset();
+    draw(sourceSeconds(videoEl.currentTime || from, coverage));
+  }, [draw, ready, coverage]);
+
+  // Seeking must also repaint: scrubbing while paused is the primary way a creator reviews a trim.
+  useEffect(() => {
+    const videoEl = video.current;
+    if (!videoEl) return;
+    const onSeek = () => {
+      if (!ready) return;
+      scheduler.current.reset();
+      draw(sourceSeconds(videoEl.currentTime, coverage));
+    };
+    videoEl.addEventListener("seeked", onSeek);
+    videoEl.addEventListener("loadeddata", onSeek);
+    return () => {
+      videoEl.removeEventListener("seeked", onSeek);
+      videoEl.removeEventListener("loadeddata", onSeek);
+    };
+  }, [draw, ready, coverage]);
 
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }
@@ -139,7 +165,8 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           setReady(true);
         }}
         onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")} />
-      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
+      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true"
+        data-caption={debug.text} data-words={words.length} data-t={debug.t} data-source={debug.source} />
       {error && <p className="clip-player-note" role="alert">{error}</p>}
       {fallbackReason && <p className="clip-player-note">{fallbackReason}</p>}
     </div>
