@@ -40,6 +40,9 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   const [autosave, setAutosave] = useState(false);
   const saver = useRef<Autosaver | null>(null);
   const draft = useRef(draftKey(userId, clipId));
+  // Declared with the other hooks, NOT after the early returns below: a hook reached only on some renders changes the
+  // hook count between renders, which React rejects with error #310 and which blanked the whole page.
+  const saveRef = useRef<(mode: "manual" | "auto") => Promise<void>>(async () => {});
 
   const path = `/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/edit`;
 
@@ -91,9 +94,6 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     rerender();
     if (autosave) saver.current?.touch();
   }
-
-  const saveRef = useRef<(mode: "manual" | "auto") => Promise<void>>(async () => {});
-  saveRef.current = save;
 
   async function save(mode: "manual" | "auto" = "manual") {
     const current = store!;
