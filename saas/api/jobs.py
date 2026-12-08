@@ -23,6 +23,7 @@ from .creators import ClipDefaults
 from .dependencies import Database, UserId
 from .timing import measure
 from . import bulk as bulk_api
+from . import share as share_api
 from .transcript_doc import build_doc, classify_coverage, window_words
 from .uploads import Storage, upload_store
 
@@ -619,6 +620,56 @@ def bulk_delete(workspace_id: UUID, body: BulkDelete, user_id: UserId, conn: Dat
     except bulk_api.BulkError as refusal:
         raise HTTPException(422, str(refusal)) from None
     return results
+
+
+class ShareBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: int = 7
+
+
+@router.post("/{job_id}/clips/{clip_id}/share", response_model=dict, status_code=201)
+def share_clip(workspace_id: UUID, job_id: UUID, clip_id: str, body: ShareBody, user_id: UserId,
+               conn: Database, response: Response):
+    """Issue a share link for one clip.
+
+    The plaintext token is returned **once**, here. Only its hash is stored, so a later leak of the table exposes no
+    usable link, and the token cannot be read back — a new share has to be issued instead (Goals.md G2.1).
+    """
+    _get_job(conn, workspace_id, job_id, user_id)
+    if not any(row["id"] == clip_id for row in artifacts.list_for_member(conn, workspace_id, job_id, user_id)):
+        raise HTTPException(404, "Clip not found.")
+    try:
+        record, token = share_api.issue(str(workspace_id), str(job_id), clip_id, days=body.days)
+    except ValueError as refusal:
+        raise HTTPException(422, str(refusal)) from None
+    conn.execute(
+        """INSERT INTO xoclip.clip_shares (token_hash, workspace_id, job_id, clip_id, created_at, expires_at)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
+        (record["token_hash"], workspace_id, job_id, clip_id, record["created_at"], record["expires_at"]),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": token, "expires_at": record["expires_at"].isoformat()}
+
+
+@router.delete("/{job_id}/clips/{clip_id}/share", response_model=dict)
+def unshare_clip(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn: Database,
+                 response: Response, token: str):
+    """Revoke one share by its token.
+
+    Revocation wins even before expiry, so "revoke" is never advisory. The row is matched by hash, so the caller must
+    still hold the token — a revoked link cannot be resurrected by a stranger who guesses a path.
+    """
+    _get_job(conn, workspace_id, job_id, user_id)
+    updated = conn.execute(
+        """UPDATE xoclip.clip_shares SET revoked_at = clock_timestamp()
+           WHERE token_hash = %s AND workspace_id = %s AND job_id = %s AND clip_id = %s
+             AND revoked_at IS NULL RETURNING token_hash""",
+        (share_api.token_hash(token), workspace_id, job_id, clip_id),
+    ).fetchone()
+    response.headers["Cache-Control"] = "no-store"
+    if updated is None:
+        raise HTTPException(404, "That share link is not active.")
+    return {"revoked": True}
 
 
 @router.delete("/{job_id}/clips/{clip_id}")
