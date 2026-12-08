@@ -50,6 +50,10 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
 
   const path = `/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/edit`;
 
+  // The proxy is encoded from the CLIP artifact's window, so this is the media the player actually has. The edit document
+  // describes a window INSIDE that; using it here would shrink the preview to the trim instead of playing the clip.
+  const [coverage, setCoverage] = useState<{ startUs: number; endUs: number } | null>(null);
+
   const load = useCallback(async () => {
     setLoadFailure(null);
     let status = 0;
@@ -101,7 +105,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     fetch(`${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/proxy`,
       { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { if (!controller.signal.aborted && body) setProxy(body); })
+      .then((body) => {
+        if (controller.signal.aborted || !body) return;
+        setProxy(body);
+        // The clip's own window, from the server: this is what the proxy covers.
+        if (body.start_us !== undefined && body.end_us !== undefined) {
+          setCoverage({ startUs: Number(body.start_us), endUs: Number(body.end_us) });
+        }
+      })
       .catch(() => { /* the rendered clip stays as the fallback */ });
     return () => controller.abort();
   }, [endpoint, jobId, clipId, token]);
@@ -179,10 +190,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   return (
     <section className="clip-editor" aria-label="Edit clip">
       {/* The preview lives here rather than in the stage, because only this component has the document. */}
-      {proxy && store && (
-        <ClipPlayer src={proxy.url} document={store.document} words={words}
-          coverage={{ startUs: store.document.segments[0].source_start_us,
-                      endUs: store.document.segments[store.document.segments.length - 1].source_end_us }}
+      {proxy && store && coverage && (
+        <ClipPlayer src={proxy.url} document={store.document} words={words} coverage={coverage}
           fallbackReason={proxy.kind === "source" ? "Previewing the original video while the clip proxy is prepared." : undefined} />
       )}
       <div className="clip-editor-bar">

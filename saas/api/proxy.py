@@ -84,6 +84,10 @@ class ClipProxy(BaseModel):
     kind: str          # "proxy" or "source"
     expires_in: int
     fallback: bool
+    # The clip's own source window, which is what the proxy was encoded from. The client needs it to map its own timeline:
+    # the proxy's t=0 is this start, not the source's.
+    start_us: int
+    end_us: int
 
 
 @router.get("/{job_id}/clips/{clip_id}/proxy", response_model=ClipProxy)
@@ -134,8 +138,10 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
         # Not an error: a fresh clip has no proxy for a few seconds and the editor should still open.
         response.headers["Cache-Control"] = "no-store"
         emit("clip.proxy_pending", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
-        return {"url": grant.url, "kind": "source", "expires_in": grant.expires_in, "fallback": True}
+        return {"url": grant.url, "kind": "source", "expires_in": grant.expires_in, "fallback": True,
+                "start_us": start_us, "end_us": end_us}
 
     response.headers["Cache-Control"] = "no-store"
     emit("clip.proxy_issued", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
-    return {"url": grant.url, "kind": "proxy", "expires_in": grant.expires_in, "fallback": False}
+    return {"url": grant.url, "kind": "proxy", "expires_in": grant.expires_in, "fallback": False,
+            "start_us": start_us, "end_us": end_us}

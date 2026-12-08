@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
-import { playWindow, shouldStop, type ProxyCoverage } from "./player-time";
+import { playWindow, proxyToSource, shouldStop, type ProxyCoverage } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
 
 /**
@@ -89,7 +89,8 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         onEnded?.();
         return;
       }
-      draw(now + (playWindow(document, coverage).fromSeconds));
+      // The painter works in SOURCE seconds; the video element is in PROXY seconds, whose t=0 is the clip start.
+      draw(proxyToSource(now, coverage));
       schedule();
     };
 
@@ -118,7 +119,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const videoEl = video.current;
     if (!videoEl || !ready) return;
     const from = window_.current.fromSeconds;
-    draw(videoEl.currentTime > 0 ? videoEl.currentTime : from);
+    draw(proxyToSource(videoEl.currentTime || from, coverage));
   }, [draw, ready]);
 
   useEffect(() => {
