@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 
 from saas.data import stages
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError, Field, field_validator
+from pydantic import BaseModel, ConfigDict, ConfigDict, StringConstraints, ValidationError, Field, field_validator
 
 from saas.data import artifacts, creators, jobs, ops, remakes, transcripts, workspaces
 from saas.events import emit
@@ -22,6 +22,7 @@ from .auth import has_job_quota_exemption
 from .creators import ClipDefaults
 from .dependencies import Database, UserId
 from .timing import measure
+from . import bulk as bulk_api
 from .transcript_doc import build_doc, classify_coverage, window_words
 from .uploads import Storage, upload_store
 
@@ -495,6 +496,54 @@ def delete_video(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Databa
     jobs.hide(conn, workspace_id, job_id)
     response.headers["Cache-Control"] = "no-store"
     return {"deleted": True}
+
+
+class BulkDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str]
+
+
+def jobs_api_validate(ids):
+    """Refuse a malformed batch before anything is deleted."""
+    try:
+        return bulk_api.validate(ids)
+    except bulk_api.BulkError as refusal:
+        raise HTTPException(422, str(refusal)) from None
+
+
+@router.post("/bulk/delete", response_model=dict)
+def bulk_delete(workspace_id: UUID, body: BulkDelete, user_id: UserId, conn: Database, response: Response):
+    """Delete exactly the project ids given.
+
+    A POST rather than a DELETE with a body, because a body on DELETE is inconsistently handled by intermediaries and
+    this is a destructive action that must not be silently dropped.
+
+    The per-id action reuses the single-delete rules through the same store call, so authorisation and the
+    "wait for processing" guard cannot drift between the one-at-a-time and the batch paths.
+    """
+    member = workspaces.get_for_user(conn, workspace_id, user_id)
+    if member is None or member["role"] != "owner":
+        raise HTTPException(404, "Video not found.")
+    response.headers["Cache-Control"] = "no-store"
+
+    def remove_one(item: str):
+        try:
+            job_id = UUID(item)
+        except ValueError:
+            raise ValueError("Not an id.") from None
+        jobs.lock_admission(conn, workspace_id)
+        job = jobs.for_member(conn, workspace_id, job_id, user_id, lock=True, include_deleted=True)
+        if job is None:
+            raise ValueError("Video not found.")
+        if job["status"] in ("queued", "running") or remakes.active_for_job(conn, job_id):
+            raise ValueError("Wait for processing to finish before deleting this video.")
+        jobs.hide(conn, workspace_id, job_id)
+
+    try:
+        results = bulk_api.run(jobs_api_validate(body.ids), remove_one)
+    except bulk_api.BulkError as refusal:
+        raise HTTPException(422, str(refusal)) from None
+    return results
 
 
 @router.delete("/{job_id}/clips/{clip_id}")

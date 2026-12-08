@@ -101,5 +101,31 @@ class HideVersusCutTests(unittest.TestCase):
         self.assertEqual(Word("w0", "um", 5.0, 5.2).cut_semantics(), "timeline_operation")
 
 
+class UnicodeAndCorrectionTests(unittest.TestCase):
+    def test_multi_speaker_unicode_words_survive_a_round_trip(self):
+        # G2.2 names "multi-speaker Unicode" as an acceptance case. Nothing in the pipeline may mangle it: the ids are
+        # positional, so a non-Latin word keeps its id and its text exactly.
+        raw = [{"w": "こんにちは", "s": 0.0, "e": 1.0, "spk": "S1"},
+               {"w": "ça va", "s": 1.0, "e": 2.0, "spk": "S2"},
+               {"w": "😀", "s": 2.0, "e": 3.0}]
+        d = build_doc("att-unicode", raw, 0.0, 3.0)
+        self.assertEqual([w.text for w in d.words], ["こんにちは", "ça va", "😀"])
+        self.assertEqual([w.id for w in d.words], ["w0", "w1", "w2"])
+        self.assertEqual([w.speaker for w in d.words], ["S1", "S2", None])
+
+    def test_a_corrected_spelling_does_not_move_the_id(self):
+        # Correcting a word is an edit, and G2.2 puts edits in the EDL. The source transcript is immutable, so the id
+        # must identify the same spoken word before and after - otherwise a correction could land on a neighbour.
+        before = build_doc("att-1", [{"w": "teh", "s": 0.0, "e": 1.0}], 0.0, 1.0)
+        after = build_doc("att-1", [{"w": "the", "s": 0.0, "e": 1.0}], 0.0, 1.0)
+        self.assertEqual(before.words[0].id, after.words[0].id)
+
+    def test_a_malformed_word_is_skipped_not_fatal(self):
+        # One bad row must not deny a creator the whole transcript with a 500.
+        raw = [{"w": "ok", "s": 0.0, "e": 1.0}, {"nope": 1}, {"w": 5, "s": 0, "e": 1}]
+        d = build_doc("att-1", raw, 0.0, 1.0)
+        self.assertEqual([w.text for w in d.words], ["ok"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
