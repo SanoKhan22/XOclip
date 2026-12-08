@@ -730,7 +730,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
             </div>
           </div>
           {transcript}
-          {project.status === "ready" && <ClipReview key={project.id} transcript={transcript} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} transcript={transcript} editor={editor} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>
