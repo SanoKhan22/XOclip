@@ -5,7 +5,8 @@ import { Loader2, Redo2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop } from "./edit-operations";
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, LAYOUTS } from "./edit-operations";
+import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABEL } from "./caption-style";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
 import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
@@ -27,6 +28,12 @@ export type Preview = { src: string; document: EditDocument; words: Word[];
                         // `videoWidth`/`videoHeight` from the element when it is absent, which is where the layout
                         // geometry comes from and therefore what makes "Full frame + blurred fill" look like itself.
                         sourceSize?: { w: number; h: number } | null };
+
+/** 3.93 -> "0:04". A creator reads a clock; a raw decimal is a developer's number. */
+function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
 
 const STATE_LABEL: Record<EditState, string> = {
   clean: "Saved",
@@ -239,24 +246,55 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       {error && <p role="alert">{error}</p>}
 
       {segment && (
-        <div className="clip-edit-pair">
-          <label>Start (seconds)
-            <input type="number" step="0.01" min="0" value={(segment.source_start_us / 1_000_000).toFixed(2)}
+        <fieldset className="clip-edit-length">
+          <legend>Clip length</legend>
+          {/* The owner's words: "the start seconds, end seconds ... this UI is scary". A creator does not know what
+              source second 3.93 is; they know "this clip is 15 seconds". So the control is a pair of sliders over the
+              clip's own range with the length spelled out, and the raw boundaries live behind a disclosure for the rare
+              case that needs them. */}
+          <label>
+            <span>Starts at <b>{formatClock(segment.source_start_us / 1_000_000)}</b></span>
+            <input type="range" min={0} max={(segment.source_end_us - 1_000_000) / 1_000_000} step="0.1"
+              value={segment.source_start_us / 1_000_000}
               onChange={(event) => {
                 const start = Math.round(event.currentTarget.valueAsNumber * 1_000_000);
                 try { update((document) => trim(document, start, segment.source_end_us)); setError(""); }
                 catch (failure) { setError(failure instanceof Error ? failure.message : "That trim isn’t valid."); }
               }} />
           </label>
-          <label>End (seconds)
-            <input type="number" step="0.01" min="0" value={(segment.source_end_us / 1_000_000).toFixed(2)}
+          <label>
+            <span>Ends at <b>{formatClock(segment.source_end_us / 1_000_000)}</b></span>
+            <input type="range" min={(segment.source_start_us + 1_000_000) / 1_000_000} max={segment.source_end_us / 1_000_000 + 120} step="0.1"
+              value={segment.source_end_us / 1_000_000}
               onChange={(event) => {
                 const end = Math.round(event.currentTarget.valueAsNumber * 1_000_000);
                 try { update((document) => trim(document, segment.source_start_us, end)); setError(""); }
                 catch (failure) { setError(failure instanceof Error ? failure.message : "That trim isn’t valid."); }
               }} />
           </label>
-        </div>
+          <p className="sub">This clip is <b>{formatClock((segment.source_end_us - segment.source_start_us) / 1_000_000)}</b> long.</p>
+          <details>
+            <summary>Exact times</summary>
+            <div className="clip-edit-pair">
+              <label>Start
+                <input type="number" step="0.01" min="0" value={(segment.source_start_us / 1_000_000).toFixed(2)}
+                  onChange={(event) => {
+                    const start = Math.round(event.currentTarget.valueAsNumber * 1_000_000);
+                    try { update((document) => trim(document, start, segment.source_end_us)); setError(""); }
+                    catch (failure) { setError(failure instanceof Error ? failure.message : "That trim isn’t valid."); }
+                  }} />
+              </label>
+              <label>End
+                <input type="number" step="0.01" min="0" value={(segment.source_end_us / 1_000_000).toFixed(2)}
+                  onChange={(event) => {
+                    const end = Math.round(event.currentTarget.valueAsNumber * 1_000_000);
+                    try { update((document) => trim(document, segment.source_start_us, end)); setError(""); }
+                    catch (failure) { setError(failure instanceof Error ? failure.message : "That trim isn’t valid."); }
+                  }} />
+              </label>
+            </div>
+          </details>
+        </fieldset>
       )}
 
       <label className="clip-option-check">
@@ -288,15 +326,41 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         })}
       </ul>
 
+      {/* The two looks a creator actually chooses, as choices rather than as a text box. The options come from the same
+          table the preview and the renderer draw from, so what is offered is exactly what can be produced. */}
       <div className="clip-edit-pair">
         <label>Caption style
-          <input defaultValue={(store.document.geometry.caption_style as string) ?? ""} key={String(store.document.geometry.caption_style)}
-            onBlur={(event) => update((document) => setCaptionStyle(document, event.currentTarget.value))} />
+          <select value={(store.document.geometry.caption_style as string) ?? "bounce"}
+            onChange={(event) => { update((document) => setCaptionStyle(document, event.currentTarget.value)); setError(""); }}>
+            {Object.values(CAPTION_STYLES).map((style) => (
+              <option key={style.key} value={style.key}>{style.label}</option>
+            ))}
+          </select>
         </label>
+        <label>Layout
+          <select value={(store.document.geometry.layout as string) ?? "blur"}
+            onChange={(event) => {
+              try { update((document) => setLayout(document, event.currentTarget.value)); setError(""); }
+              catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }
+            }}>
+            {LAYOUTS.map((layout) => <option key={layout} value={layout}>{LAYOUT_LABEL[layout]}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="clip-edit-pair">
         <Button type="button" variant="secondary" className="px-2" onClick={() => {
           try { update((document) => setCrop(document, { x: 0, y: 0, w: 0.8, h: 1 })); setError(""); }
           catch (failure) { setError(failure instanceof Error ? failure.message : "That crop isn’t valid."); }
         }}>Crop to 80%</Button>
+        {(store.document.geometry.crop as { w?: number } | undefined) !== undefined && (
+          <Button type="button" variant="secondary" className="px-2" onClick={() => {
+            try {
+              const next = { ...store.document };
+              delete (next.geometry as Record<string, unknown>).crop;
+              update(() => next); setError("");
+            } catch (failure) { setError(failure instanceof Error ? failure.message : "Couldn’t reset the crop."); }
+          }}>Reset crop</Button>
+        )}
       </div>
     </section>
   );

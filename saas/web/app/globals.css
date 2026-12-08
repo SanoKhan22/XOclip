@@ -576,6 +576,19 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-edit-fields label.clip-option-check { display: flex; align-items: center; gap: 5px; }
 .clip-edit-fields input:not([type="checkbox"]), .clip-edit-fields select, .clip-edit-fields textarea { width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--line-strong); border-radius: 7px; background: white; }
 .clip-edit-pair:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* Clip length, as a length rather than two decimal boxes. The owner called the old controls scary, and they were: a
+   creator does not know what source second 3.93 is. The sliders say "starts at 0:04" and "this clip is 0:15", and the
+   exact boundaries stay available behind "Exact times" for the rare case that needs them. */
+.clip-edit-length { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; }
+.clip-edit-length > legend { padding: 0 4px; font-size: 11.5px; color: var(--secondary); }
+.clip-edit-length > label { display: block; margin: 0 0 8px; font-size: 11.5px; }
+.clip-edit-length > label span { display: block; margin-bottom: 3px; color: var(--secondary); }
+.clip-edit-length > label b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.clip-edit-length input[type="range"] { width: 100%; accent-color: var(--orange); cursor: pointer; }
+.clip-edit-length details { margin-top: 6px; }
+.clip-edit-length summary { cursor: pointer; font-size: 11.5px; color: var(--secondary); }
+.clip-edit-length summary:hover { color: var(--ink); }
+.clip-edit-length .clip-edit-pair { margin-top: 8px; }
 .clip-account-picker { display: grid; gap: 5px; }
 .clip-account-picker label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .clip-account-picker small { margin-left: auto; color: var(--secondary); }

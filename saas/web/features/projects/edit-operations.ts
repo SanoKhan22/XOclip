@@ -94,3 +94,21 @@ export function setCaptionStyle(document: EditDocument, style: string): EditDocu
   next.geometry = geometry;
   return next;
 }
+
+/**
+ * The layout. Refused when it is not one the renderer can draw.
+ *
+ * Found while wiring the editor: the layout dropdown in the hosted dashboard had nothing to write to - there was no
+ * operation for it - so choosing "Full frame + blurred fill" changed a control and no document.
+ */
+export const LAYOUTS = ["blur", "zoom", "crop", "gameplay"] as const;
+export type LayoutName = (typeof LAYOUTS)[number];
+
+export function setLayout(document: EditDocument, layout: string): EditDocument {
+  if (!(LAYOUTS as readonly string[]).includes(layout)) {
+    throw new Error(`"${layout}" is not a layout the renderer can draw.`);
+  }
+  const next = clone(document);
+  next.geometry = { ...next.geometry, layout };
+  return next;
+}

@@ -7,7 +7,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trim, setHidden, correctWord, setCrop, setCaptionStyle, MIN_SECONDS, MAX_SECONDS } from "./edit-operations.ts";
+import { trim, setHidden, correctWord, setCrop, setCaptionStyle, setLayout, LAYOUTS,
+         MIN_SECONDS, MAX_SECONDS } from "./edit-operations.ts";
 
 function doc(overrides = {}) {
   return {
@@ -98,4 +99,20 @@ test("a caption style is stored and an empty one clears it", () => {
   const styled = setCaptionStyle(doc(), "bounce");
   assert.equal(styled.geometry.caption_style, "bounce");
   assert.equal(setCaptionStyle(styled, "").geometry.caption_style, undefined);
+});
+
+test("the layout is written to the document", () => {
+  // Found while wiring the editor: the layout dropdown had no operation behind it, so choosing
+  // "Full frame + blurred fill" changed a control and no document.
+  const next = setLayout(doc(), "zoom");
+  assert.equal(next.geometry.layout, "zoom");
+});
+
+test("a layout the renderer cannot draw is refused", () => {
+  assert.throws(() => setLayout(doc(), "sepia"), /not a layout/);
+});
+
+test("the offered layouts are exactly the ones the renderer has", () => {
+  // The dropdown is built from this list, so it can only ever offer something the engine can produce.
+  assert.deepEqual([...LAYOUTS].sort(), ["blur", "crop", "gameplay", "zoom"]);
 });
