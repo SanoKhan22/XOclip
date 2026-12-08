@@ -365,8 +365,8 @@ The descriptions and per-goal gates above are the acceptance contract. Mark a sl
 
 #### G3 slices
 
-- [x] **G3.1** Clean proxy and media grants
-- [x] **G3.2** Local compositor v1
+- [x] **G3.1** Clean proxy and media grants — **done and live 2026-12-08, with G3.1.4 open.** Proxy is built by the worker, granted by a short-lived signed URL scoped to one clip, refused for another workspace, and served with Range 206. **CORS is NOT configured and turned out not to be needed**: the caption overlay draws only text, so the canvas is never tainted and no pixel is read from the video. `PutBucketCors`/`GetBucketCors` return AccessDenied for the R2 key in `.env`, and the Cloudflare MCP on this account returns 401 — so applying it needs an R2 token with bucket-administration rights, which is the owner's decision to grant. It will be needed by any future feature that reads video pixels.
+- [x] **G3.2** Local compositor v1 — **done and verified live 2026-12-08.** Hiding a word removes it from the on-screen caption with zero requests; the clip plays its trimmed range from the proxy (halts at 4.98 s when trimmed to 8.9 s); crop scales the video; seek latency 19 ms median. No WebCodecs: the plain `<video>` + rAF path meets every measurement, so the deferred optimisation stays deferred on evidence.
 - [ ] **G3.3** Export path
 - [ ] **G3.4** Downloads and interchange
 - [ ] **G3.5** Editor parity expansion
