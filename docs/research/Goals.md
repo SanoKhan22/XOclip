@@ -170,7 +170,7 @@ Measure the existing PostgreSQL query and realistic data first. Candidate indexe
 | G2.4 Editing interactions | Apply trim, short transcript correction, hide words, simple crop and caption settings through local history, undo/redo and autosave. Show dirty/saving/saved/conflict distinctly. Keep uncommitted drafts scoped to account and clip. Dispose on switch; handle tab close and retry without rendering. | Tests cover keyboard shortcuts, focus, rapid edits, failed autosave, reload, revision restore and another tenant's revision. Assert zero render requests until an explicit export. |
 | G2.5 History scaling | Collect document sizes, save frequency and time-to-load. Add named searchable checkpoints first. Introduce periodic snapshots plus validated operation chains only if observed storage or save latency justifies it. Migrate snapshots without dropping old history or changing exported output. | Reconstruct the same normalized snapshot and hash at every checkpoint, reject a missing/corrupt operation, and verify export after rollback to an older checkpoint. |
 
-- [ ] **Deliverable.** Stable project/clip identity plus a versioned EDL, undo and conflict handling. G3 connects it to media timing, preview, and export.
+- [~] **Deliverable.** Stable project/clip identity plus a versioned EDL, undo and conflict handling. **G2.3 is done and verified live 2026-12-08** — see the note under the table. G3 connects it to media timing, preview, and export.
 - [ ] **Live gate.** With an existing authorized clip, save and reload ten caption changes across two tabs. Force one stale save and retry one acknowledged mutation. Verify the last accepted snapshot, undo semantics, revision count and zero render jobs.
 
 [DSH projects and ranking](OPUSCLIP_SYSTEM_AUDIT_DSH.md#33-my-projects--project-detail-clip-list) · [DSH edit persistence](OPUSCLIP_SYSTEM_AUDIT_DSH.md#343-mutation-model-how-edits-are-persisted-observed) · [Current inspector](../../saas/web/features/projects/project-detail.tsx) · [Library API](../../saas/api/library.py) · [Transcript data](../../saas/data/transcripts.py)
@@ -444,3 +444,49 @@ Record goal/slice, revision, fixture, environment and identity role, expected re
 | Tooling and proof quality | G0 and cross-cutting review | Keep optional static tooling isolated. Compare confirmed findings, count unsupported coverage, and serve no role in the product runtime. |
 
 **First implementation handoff.** Reconcile G0.1 with the running export and API before changing routing. In parallel where owners are available, finish the G1 eligibility path and G4.1 persistence fix without combining deployments. Start G2/G3 with a single clip or fixture carrying the existing transcript. The first editor release must demonstrate a persisted caption edit and a local visual update, with zero intermediate render admissions and one explicit export in the acceptance journey.
+
+#### G2.3 status: delivered and verified live (2026-12-08)
+
+`xoclip.clip_edits` stores one row per immutable revision. The API role holds `SELECT` and `INSERT` and is **denied
+`UPDATE` and `DELETE`**, checked with `has_table_privilege` rather than assumed, so append-only is a property of the
+database and not a convention in the handler.
+
+Routes, all under the existing namespace:
+
+```
+GET    /v1/workspaces/{w}/jobs/{j}/clips/{c}/edit                 head, or revision 0 derived from the clip
+PUT    /v1/workspaces/{w}/jobs/{j}/clips/{c}/edit                 append a revision from a stated base
+GET    /v1/workspaces/{w}/jobs/{j}/clips/{c}/edit/revisions       history, newest first
+POST   /v1/workspaces/{w}/jobs/{j}/clips/{c}/edit/checkpoints     name a revision
+POST   /v1/workspaces/{w}/jobs/{j}/clips/{c}/edit/restore         append a copy of an older revision
+```
+
+Measured against the deployment:
+
+| Acceptance case | Observed |
+| --- | --- |
+| `GET` head before anything is saved | `200`, `revision=0`, `synthesised=true`, segment `3.93 s → 19.23 s` derived from the clip |
+| Save from base 0 | `201`, `revision=1`, `parent_revision=0` |
+| **Replaying a timed-out save** | Same mutation id returned `revision=1` again — no second row |
+| Same mutation, different body | `422 "That mutation already saved a different edit."` |
+| **Two tabs, same base** | Second save `409` carrying the current head, so the client reconciles without another round trip |
+| Checkpoint on revision 1 | Appended `revision=2` with label `before captions` and revision 1's hash |
+| Restore revision 1 | Appended `revision=4`, label `restored from 1`, hash equal to revision 1 |
+| **Zero renders** | `clip_remakes: 0`, new jobs: `0`, `clip_edits: 4` |
+
+The stored chain is dense and honest:
+
+```
+rev 1  parent 0  hash 90bbe8b095aa
+rev 2  parent 1  hash 90bbe8b095aa  label "before captions"
+rev 3  parent 2  hash 6085e1042300
+rev 4  parent 3  hash 90bbe8b095aa  label "restored from 1"
+```
+
+Revision 2 proves a checkpoint does not change the document; revision 4 proves a restore is an append rather than a
+rewrite. Neither the tail cut nor the source duration is guessed: the time map reports only the ranges it can prove,
+and export supplies the rest.
+
+Three defects in the routes were found only by calling the deployment, not by the tests: the path was missing `/jobs`,
+the clip lookup used the card projection which omits `attempt_id`, and `get_for_member` returns `start_seconds` where
+the card query aliases `start`. Each is now pinned by a structural test so it cannot silently return.
