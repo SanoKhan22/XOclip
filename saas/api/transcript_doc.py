@@ -96,6 +96,20 @@ def window_words(words, start: float, end: float) -> list[Word]:
     return [w for w in words if w.e > start and w.s < end]
 
 
+def visible_words(words, hidden_ids) -> list[Word]:
+    """The words that still belong in the caption.
+
+    Hiding is a caption operation only. The audio is untouched and the surviving words keep their original start and end,
+    so nothing is retimed - a hidden word becomes a silence in the caption, not a removed interval in the timeline. That
+    is the difference from a cut, which changes both the audio and the image.
+
+    The hidden set is passed in rather than stored here: G2.2 keeps the source transcript immutable, and where the flags
+    live is the edit document's business (G2.3).
+    """
+    hidden = hidden_ids or set()
+    return [word for word in words if word.id not in hidden]
+
+
 def classify_coverage(coverage_start, coverage_end, window_start: float, window_end: float,
                       word_count: int | None = None) -> str:
     """Which of five states a requested window is in.

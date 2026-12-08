@@ -127,5 +127,47 @@ class UnicodeAndCorrectionTests(unittest.TestCase):
         self.assertEqual([w.text for w in d.words], ["ok"])
 
 
+class HideProjectionTests(unittest.TestCase):
+    """Hide/unhide is an acceptance case, and it needs no database to be provable.
+
+    Storing the flags is the edit document's job (G2.3), but the *semantics* — hidden words leave the caption and stay
+    in the audio — can be exercised now as a pure projection. That keeps the acceptance case honest without pretending
+    an edit was saved.
+    """
+
+    def test_a_hidden_word_leaves_the_caption(self):
+        from saas.api.transcript_doc import visible_words
+
+        words = [Word("w0", "hello", 0.0, 1.0), Word("w1", "um", 1.0, 1.2), Word("w2", "world", 1.2, 2.0)]
+        self.assertEqual([w.text for w in visible_words(words, {"w1"})], ["hello", "world"])
+
+    def test_a_hidden_word_keeps_its_place_in_time(self):
+        # The audio is unchanged, so the surviving words must not be retimed - hiding is a caption operation only.
+        from saas.api.transcript_doc import visible_words
+
+        words = [Word("w0", "a", 0.0, 1.0), Word("w1", "b", 1.0, 2.0), Word("w2", "c", 2.0, 3.0)]
+        kept = visible_words(words, {"w1"})
+        self.assertEqual([(w.s, w.e) for w in kept], [(0.0, 1.0), (2.0, 3.0)])
+
+    def test_unhiding_restores_the_word(self):
+        from saas.api.transcript_doc import visible_words
+
+        words = [Word("w0", "hello", 0.0, 1.0), Word("w1", "um", 1.0, 1.2)]
+        self.assertEqual(len(visible_words(words, {"w1"})), 1)
+        self.assertEqual(len(visible_words(words, set())), 2)
+
+    def test_hiding_an_unknown_id_changes_nothing(self):
+        from saas.api.transcript_doc import visible_words
+
+        words = [Word("w0", "hello", 0.0, 1.0)]
+        self.assertEqual(len(visible_words(words, {"w99"})), 1)
+
+    def test_hiding_every_word_leaves_an_empty_caption_not_an_error(self):
+        from saas.api.transcript_doc import visible_words
+
+        words = [Word("w0", "a", 0.0, 1.0)]
+        self.assertEqual(visible_words(words, {"w0"}), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
