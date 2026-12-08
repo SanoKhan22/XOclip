@@ -195,7 +195,7 @@ Eight subtasks, all verified live. `clip_remakes: 0` throughout.
 | G2.4.3 correction and hide | `correctWord()`, `setHidden()`; hiding never moves a segment, and an empty correction clears the override |
 | G2.4.4 crop and captions | `setCrop()` refuses an out-of-frame or zero-area crop; `setCaptionStyle()` clears on empty |
 | G2.4.5 four states | `clean` / `dirty` / `saving` / `saved` / `conflict`, each rendered distinctly |
-| G2.4.6 autosave | **not built** — see below |
+| G2.4.6 autosave | `Autosaver` — debounced, off by default, suspends on conflict and on failure |
 | G2.4.7 draft safety | keyed by account **and** clip, offered only when made against the loaded revision |
 | G2.4.8 zero renders | pinned by reading the editor's source, and measured: `clip_remakes 0`, `new_jobs 0` |
 
@@ -215,12 +215,12 @@ Neither was reachable by a unit test, and both are recorded here because they ar
 
 Both are now pinned structurally (`editor-wiring.test.mjs`, `editor-rerender.test.mjs`).
 
-### G2.4.6 autosave — deliberately not built in this pass
+### G2.4.6 autosave — built, after the explicit path was proven
 
-Autosave is the one subtask I am not claiming. The explicit-Save path is now proven end to end, which was the
-precondition agreed before starting. Autosave multiplies the writes and, more importantly, the conflict windows: with a
-debounce, two tabs collide every few seconds instead of only when someone presses Save, and the reconciliation UI has
-only been exercised once. I would rather watch the conflict path get used before making it the default.
+Built once Save was proven end to end, which was the agreed precondition. It is debounced (a burst of ten edits is one
+request), never doubles a save in flight, saves work that arrived mid-save rather than dropping it, suspends during an
+unresolved conflict, and suspends after a failure instead of retrying. It is **off by default** behind a checkbox:
+background writes are a preference, not something to impose.
 
 ## G2.5.1 — measurements
 
@@ -268,3 +268,25 @@ append-only full snapshot stays.
 The condition that would change this decision, stated now so it can be checked rather than re-argued: a clip whose
 document exceeds roughly **1 MiB**, or a head load above roughly **1 s** at p95. Neither is reachable with the fields
 this editor has — it would take on the order of 30,000 corrected words in a single clip.
+
+
+## Final live gate
+
+Run end to end against the deployment and the browser.
+
+| Gate | Result |
+| --- | --- |
+| Ten caption changes, then Save | `Unsaved changes` → `Saved`; **zero render requests** captured on `fetch` |
+| Stale tab saves | `409` with the head **at the top level** (`head=11`) |
+| Retry the same mutation with the new base | `201`, `revision=11` — one row, not two |
+| Browser conflict UI | state `Someone else saved this clip`, with `Keep my changes` and `Use theirs` |
+| `Keep my changes` | conflict cleared, work preserved, back to `Unsaved changes`, Save enabled |
+| Renders throughout | `clip_remakes: 0`; the 12 jobs in the last hour are the earlier duplicate batch, all cancelled, none created by editing |
+| Load latency | 0.22 s typical, 0.42 s for a 27.7 KiB document |
+
+### One defect the gate found
+
+The `409` head was **unreachable**: FastAPI wraps an `HTTPException` payload in its own `{"detail": ...}` envelope, so
+the head arrived as `detail.head` while the client read `body.head`. The conflict was detected and its remedy was not.
+Fixed with a `JSONResponse`, and pinned on both sides — the server must emit a top-level `head`, and the client must read
+`payload.head`.
