@@ -259,3 +259,44 @@ went 16 → 17.
 4. **nginx sent no cache header for HTML.** The browser kept a document pointing at a chunk the last build deleted, so a
    deploy looked like it had not happened. Several rounds were spent chasing this phantom before it was spotted. Now
    `no-cache` for HTML and `immutable` for the hashed assets.
+
+
+## Round 4 — G3.1 and G3.2 complete
+
+### Gate 2, measured rather than argued
+
+Trimmed the End field to 8.9 s, played from the start, and watched where it stopped:
+
+```
+state:      Unsaved changes
+stopped at: 4.98s
+still at:   4.98s after 2.5 more seconds
+paused:     true
+```
+
+The clip is bounded by the trim, not by the proxy's length. Combined with the earlier evidence this closes all five gates:
+
+| Gate | Evidence |
+| --- | --- |
+| 1 | caption `"octopus has three and"` → click `has` → `"octopus three and"`, no request |
+| 2 | playback halts at the trim bound, 4.98 s, paused |
+| 3 | another workspace → `404 Clip not found`, nothing signed |
+| 4 | `getImageData` succeeds; 1,515 caption pixels read back |
+| 5 | 19 ms median seek, 33 ms max, five seeks |
+
+**Zero console errors** on the final run. `clip_remakes` still 1 — the row from 16:35, created by the old button.
+
+### G3.2.5 and G3.1.5
+
+Both are decided in one tested place rather than at each catch site, because the two failures look identical on screen and
+need opposite responses:
+
+- **no canvas** → fall back permanently and say so; retrying cannot grow a capability
+- **403 / 0 / 5xx** → refresh the grant and carry on; the media is fine and only the signature is stale, bounded at two
+
+A missing `requestVideoFrameCallback` is deliberately **not** a fallback: `requestAnimationFrame` covers captions, which
+change a few times a second and do not need per-frame accuracy.
+
+### Still open
+
+- **G3.1.4 CORS** — not needed for this overlay, still needed for anything that reads video pixels.

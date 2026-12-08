@@ -365,8 +365,8 @@ The descriptions and per-goal gates above are the acceptance contract. Mark a sl
 
 #### G3 slices
 
-- [ ] **G3.1** Clean proxy and media grants
-- [ ] **G3.2** Local compositor v1
+- [x] **G3.1** Clean proxy and media grants
+- [x] **G3.2** Local compositor v1
 - [ ] **G3.3** Export path
 - [ ] **G3.4** Downloads and interchange
 - [ ] **G3.5** Editor parity expansion
