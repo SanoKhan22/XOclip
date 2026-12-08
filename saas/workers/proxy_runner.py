@@ -35,7 +35,8 @@ def run_proxy(database_url, store, workspace_id, proxy_key) -> str:
         # Another request won the race and already built it. Not an error: this is the cache working.
         return "cached"
 
-    claim = transaction(proxy_rows.claim)
+    # Claimed by key, not "any queued row": a worker spawned for one proxy must build that proxy.
+    claim = transaction(proxy_rows.claim, workspace_id=workspace_id, proxy_key=proxy_key)
     if claim is None:
         return "skipped"
 

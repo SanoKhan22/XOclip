@@ -60,7 +60,7 @@ def status(conn, workspace_id, proxy_key):
     ).fetchone()
 
 
-def claim(conn, *, lease_seconds=LEASE_SECONDS):
+def claim(conn, *, workspace_id=None, proxy_key=None, lease_seconds=LEASE_SECONDS):
     """Take one buildable row. Skip anything a live worker holds, and stop retrying a row that keeps failing.
 
     The row is selected in a CTE first. Postgres does not accept ORDER BY or LIMIT directly on an UPDATE ... FROM, which
@@ -72,6 +72,8 @@ def claim(conn, *, lease_seconds=LEASE_SECONDS):
                SELECT p.workspace_id, p.proxy_key
                FROM xoclip.clip_proxies AS p
                WHERE p.attempts < %s
+                 AND (%s::uuid IS NULL OR p.workspace_id = %s::uuid)
+                 AND (%s::text IS NULL OR p.proxy_key = %s::text)
                  AND (p.status = 'queued'
                       OR (p.status = 'running' AND p.lease_expires_at < clock_timestamp()))
                ORDER BY p.created_at
@@ -87,7 +89,7 @@ def claim(conn, *, lease_seconds=LEASE_SECONDS):
            WHERE p.workspace_id = c.workspace_id AND p.proxy_key = c.proxy_key
            RETURNING p.workspace_id, p.attempt_id, p.clip_id, p.proxy_key, p.start_us, p.end_us,
                      p.lease_token""",
-        (MAX_ATTEMPTS, lease_seconds),
+        (MAX_ATTEMPTS, workspace_id, workspace_id, proxy_key, proxy_key, lease_seconds),
     ).fetchone()
 
 

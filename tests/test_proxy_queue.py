@@ -63,6 +63,18 @@ class SourceSqlTests(unittest.TestCase):
     def test_failure_records_an_error_code(self):
         self.assertIn("error_code", self.source)
 
+    def test_claim_can_be_told_which_row_to_take(self):
+        # Found live: a worker spawned for the new key claimed and built the STALE row, because claim() ignored the key
+        # and took the oldest queued row. The proxy it produced was for a key the grant endpoint would never ask for.
+        self.assertIn("proxy_key", self.source)
+        self.assertIn("%s::text IS NULL OR p.proxy_key = %s::text", self.source)
+
+    def test_the_runner_claims_by_key(self):
+        from saas.workers import proxy_runner
+        source = open(proxy_runner.__file__).read()
+        self.assertIn("proxy_key=proxy_key", source,
+                      "claiming any queued row builds the wrong proxy")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
