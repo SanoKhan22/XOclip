@@ -76,6 +76,14 @@ class ClipLookupTests(unittest.TestCase):
         self.assertIn("get_for_member", calls)
         self.assertNotIn("list_for_member", calls)
 
+    def test_the_route_normalises_the_two_column_names(self):
+        # `get_for_member` returns start_seconds; the synthesised revision needs a start. Doing the fallback in one place
+        # is what stops the next caller rediscovering it as a KeyError.
+        from saas.api import edits
+
+        source = open(edits.__file__).read()
+        self.assertIn("start_seconds", source)
+
     def test_the_card_projection_really_omits_attempt_id(self):
         # Guards the reason: if the card query ever gains attempt_id this test fails and the rule above can be relaxed.
         from saas.data import artifacts

@@ -61,12 +61,17 @@ class RestoreBody(BaseModel):
 def _clip(conn, workspace_id, job_id, user_id, clip_id):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
-    # `get_for_member` selects clips.*, which includes the attempt_id. `list_for_member` projects the card columns and
-    # does not, so it cannot be used here - a distinction that only showed up as a KeyError on the deployed call.
-    clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
-    if clip is None:
+    # Two queries over the same rows disagree about names: `list_for_member` aliases `start_seconds` to `start` and
+    # omits `attempt_id`, while `get_for_member` returns the raw columns. Both mismatches showed up only as a KeyError on
+    # a deployed call, so the raw row is normalised here once rather than at each use.
+    row = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    if row is None:
         raise HTTPException(404, "Clip not found.")
-    return clip
+    return {
+        "attempt_id": row["attempt_id"],
+        "start": row.get("start", row.get("start_seconds")),
+        "end": row.get("end", row.get("end_seconds")),
+    }
 
 
 def _view(row, *, synthesised=False) -> dict:
