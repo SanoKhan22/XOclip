@@ -1,0 +1,131 @@
+# G2.3 / G2.4 / G2.5 — plan
+
+Written before any code. G2.1 and G2.2 are complete and verified live; this covers the three remaining G2 slices.
+
+## The problem this solves
+
+Today `POST /jobs/{job}/clips/{clip}/remakes` takes a flat `ClipEdit` and **immediately renders**. There is no stored
+document, so:
+
+- every visual change is a full Modal render (~$0.008 plus minutes),
+- nothing can be undone, compared or restored,
+- two tabs editing the same clip silently overwrite each other,
+- an unsaved edit is lost on reload.
+
+G2.3 stores the edit as a versioned document so **no render happens until an explicit export**.
+
+## What the research actually says — and where it disagrees with our own contract
+
+`OPUSCLIP_SYSTEM_AUDIT_DSH.md` §3.4.3 `[OBSERVED]`:
+
+> There is **no PATCH per caption word and no debounced autosave**. The editor holds the EDL in memory, marks a dirty
+> flag (`Save changes` becomes enabled), and on Save fires exactly two writes: `POST /editor-history-records` (diff
+> chain + `before` pre-image) and `POST /engine-clips/<id>/save-and-render`.
+
+Two consequences we must decide on, not paper over:
+
+1. **Their save triggers a render.** `save-and-render` is one call. So "save without rendering" is *our* design, not
+   a copy of theirs — Goals.md asks for it explicitly ("saved without rendering"), and it is the whole point of the
+   change. We keep our contract.
+2. **They do not autosave.** Goals.md G2.4 asks for autosave. Autosave is a product improvement over OpusClip, but it
+   multiplies writes and conflict windows. **Decision needed** (see Open questions).
+
+## Design decisions taken up front
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Storage unit | **Immutable full snapshot per revision** | Goals.md says so; diff chains only if G2.5 measures a need. A full snapshot is trivially auditable and impossible to corrupt partially. |
+| Time base | Integer **microseconds**, half-open `[start, end)` | Contract. Avoids duplicate boundary frames; v1 rejects overlap. |
+| Identity | `(workspace, attempt_id, clip_id, revision)` + `parent_revision` | Server-owned; a client cannot name a revision it does not own. |
+| Concurrency | Optimistic: `base_revision` on every write, `409` with current head | Contract: "two tabs with the same base yield one save and one 409". |
+| Idempotency | `mutation_id` (client UUID) unique per workspace | Contract: replaying a timed-out save returns the same revision; the same id with a different body is rejected. |
+| Rendering | **None** on save | The entire point. Export is G3.3. |
+
+## Subtasks
+
+### G2.3 — EDL and save
+
+**G2.3.1 — schema and migration.** `xoclip.clip_edits` (one row per revision): `workspace_id`, `attempt_id`, `clip_id`,
+`revision`, `parent_revision`, `document jsonb`, `mutation_id`, `created_by`, `created_at`, `label` (nullable named
+checkpoint), `content_hash`. Unique `(workspace, attempt_id, clip_id, revision)` and `(workspace, mutation_id)`.
+Grants for `xoclip_stage_api` — **remember a new table inherits none** (this bit us on `clip_shares`).
+
+**G2.3.2 — the document model.** A validated pydantic `EdlDocument`: `schema_version`, `source` (media/transcript
+revision refs), `segments[]` (`source_start_us`, `source_end_us`, `output_start_us`), `captions` (word ids, hidden
+flags, text overrides), `geometry` (canvas, crop, track order), `audio` (gain, mute), `overlays` (v1: one).
+Validation: no negative or zero-length segments, no overlap in v1, half-open intervals, word ids must resolve against
+the *same attempt's* transcript. **This is where "validated immutable snapshot" becomes real.**
+
+**G2.3.3 — the time map.** A single function `source_to_output(us)` built from the segments, used by captions and
+audio alike. The document's fixture proves it: `[2s,5s)` + `[8s,10s)` → 5 s output; source 8.5 s → output 3.5 s;
+source 6 s is cut. Unit-tested against that exact fixture.
+
+**G2.3.4 — GET head.** `GET /jobs/{j}/clips/{c}/edit` → the current head revision, or a synthesised **revision 0**
+built from the clip artifact when no edit exists. Revision 0 is not stored; it is derived, so a clip is editable
+before anyone has saved.
+
+**G2.3.5 — PUT a revision.** `PUT` with `base_revision` + `mutation_id` + document. Returns the new revision.
+Refuses (409) when `base_revision` is not the head, returning the current head so the client can reconcile.
+
+**G2.3.6 — idempotent replay.** Same `mutation_id` + same body → the **same** revision, no new row. Same
+`mutation_id` + different body → 422. This is the timed-out-save case.
+
+**G2.3.7 — named checkpoints and restore.** `POST .../edit/checkpoints {revision, label}`, `GET .../edit/revisions`,
+`POST .../edit/restore {revision}` → **creates a new revision** whose document equals the restored one. History is
+never rewritten.
+
+**G2.3.8 — reuse details PATCH.** Title and description already have a PATCH; the edit document must not duplicate
+them. Verified by a test that PATCHing the title leaves `content_hash` unchanged.
+
+### G2.4 — Editing interactions
+
+**G2.4.1 — the client document store.** In-memory document + undo/redo stack, scoped to `(account, clip)`, disposed on
+switch. No network on edit.
+
+**G2.4.2 — trim.** Move start/end; recompute segments; the time map re-derives. Reject below 3 s / above 180 s at the
+same limits the server enforces.
+
+**G2.4.3 — transcript correction and hide.** Short text replacement and hide/unhide through word ids (G2.2 already
+models hide as caption-only). A correction is stored in the EDL, never in the transcript.
+
+**G2.4.4 — crop and caption settings.** Simple crop + caption style/colour/size, stored as document fields.
+
+**G2.4.5 — dirty / saving / saved / conflict states.** Four distinct UI states. Conflict shows the head revision and
+offers "reload theirs" or "save mine as a new revision".
+
+**G2.4.6 — autosave with debounce.** Only if enabled by the decision below. Must be cancellable and must never
+overwrite a newer head.
+
+**G2.4.7 — draft safety.** Draft kept in `sessionStorage` per clip; restored on reload; discarded when the head
+matches. Handles tab close without a save.
+
+**G2.4.8 — zero renders.** A live assertion that editing, saving, reloading and restoring produce **no** render job
+and no Modal invocation.
+
+### G2.5 — History scaling
+
+**G2.5.1 — measure first.** Collect document size, revisions per clip, save frequency, time-to-load for the head.
+Record real numbers before building anything.
+
+**G2.5.2 — decide on evidence.** The contract is explicit that diff chains are **only** introduced "if observed
+storage or save latency justifies it". If the measurement does not justify it, G2.5 records that and stops. This is a
+deliberate anti-feature: do not build a diff engine on speculation.
+
+## Verification plan
+
+- Unit: document validation, the time-map fixture, idempotent replay, 409 on stale base.
+- Live API: save, reload, ten caption changes, one forced stale save, one replayed mutation.
+- Live browser: edit a caption, save, reload, confirm the change persisted and **revision count incremented while
+  render count did not**.
+- Supabase: revision rows and `content_hash` history.
+- The live gate from Goals.md, run end to end, including **zero render jobs**.
+
+## Open questions for the owner
+
+1. **Autosave (G2.4.6)?** Goals.md asks for it; OpusClip does not have it. Autosave makes the product better but
+   multiplies writes and conflict windows. My recommendation: **explicit Save by default, autosave as a separate
+   opt-in after the core works** — so the conflict semantics are proven before they are exercised every few seconds.
+2. **Does saving ever render?** OpusClip's save does. Ours must not (that is the whole saving). Confirm we keep
+   "save is free, export renders".
+3. **Path shape.** Goals.md says "under the current workspace/job/clip namespace" and "GET/PUT C/edit". I intend
+   `/v1/workspaces/{w}/jobs/{j}/clips/{c}/edit`. Confirm.
