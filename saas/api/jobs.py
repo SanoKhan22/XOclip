@@ -347,6 +347,20 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
+def delete_refusal(job) -> str | None:
+    """Why this job may not be deleted, or None if it may.
+
+    Extracted so the single delete and the bulk delete cannot drift. Measured live: deleting an already-deleted job
+    answered `ok: true`, which let a bulk UI report a success it did not achieve - the caller could not tell "this was
+    removed now" from "this was already gone". Both paths use this rule.
+    """
+    if job.get("deleted_at") is not None:
+        return "Already deleted."
+    if job.get("status") in ("queued", "running"):
+        return "Wait for processing to finish before deleting this video."
+    return None
+
+
 def project_state(status: str, outcome: str | None, clips: int) -> str:
     """One word a creator can act on, derived from the two facts the job already carries.
 
@@ -491,7 +505,10 @@ def delete_video(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Databa
     job = jobs.for_member(conn, workspace_id, job_id, user_id, lock=True, include_deleted=True)
     if job is None:
         raise HTTPException(404, "Video not found.")
-    if job["status"] in ("queued", "running") or remakes.active_for_job(conn, job_id):
+    refusal = delete_refusal(job)
+    if refusal is not None:
+        raise HTTPException(409 if refusal.startswith("Wait") else 404, refusal)
+    if remakes.active_for_job(conn, job_id):
         raise HTTPException(409, "Wait for processing to finish before deleting this video.")
     jobs.hide(conn, workspace_id, job_id)
     response.headers["Cache-Control"] = "no-store"
@@ -535,7 +552,10 @@ def bulk_delete(workspace_id: UUID, body: BulkDelete, user_id: UserId, conn: Dat
         job = jobs.for_member(conn, workspace_id, job_id, user_id, lock=True, include_deleted=True)
         if job is None:
             raise ValueError("Video not found.")
-        if job["status"] in ("queued", "running") or remakes.active_for_job(conn, job_id):
+        refusal = delete_refusal(job)
+        if refusal is not None:
+            raise ValueError(refusal)
+        if remakes.active_for_job(conn, job_id):
             raise ValueError("Wait for processing to finish before deleting this video.")
         jobs.hide(conn, workspace_id, job_id)
 

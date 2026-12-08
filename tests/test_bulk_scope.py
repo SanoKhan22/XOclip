@@ -77,6 +77,33 @@ class RunTests(unittest.TestCase):
         self.assertEqual(touched, [], "a rejected batch must not have touched anything")
 
 
+class DeletedResourceTests(unittest.TestCase):
+    """G2.1 names protected and deleted resources as acceptance cases."""
+
+    def test_a_second_delete_is_reported_rather_than_silently_succeeding(self):
+        # Measured live: deleting an already-deleted job answered `ok: true`, so a bulk UI that optimistically hid it
+        # could not tell "this was removed" from "this was never there". The caller is told instead.
+        from saas.api.jobs import delete_refusal
+
+        self.assertEqual(delete_refusal({"deleted_at": "2026-12-08T00:00:00Z", "status": "done"}),
+                         "Already deleted.")
+
+    def test_a_running_job_is_refused_with_a_wait_message(self):
+        from saas.api.jobs import delete_refusal
+
+        self.assertIn("Wait for processing", delete_refusal({"deleted_at": None, "status": "running"}))
+
+    def test_a_queued_job_is_refused(self):
+        from saas.api.jobs import delete_refusal
+
+        self.assertIn("Wait for processing", delete_refusal({"deleted_at": None, "status": "queued"}))
+
+    def test_a_finished_live_job_may_be_deleted(self):
+        from saas.api.jobs import delete_refusal
+
+        self.assertIsNone(delete_refusal({"deleted_at": None, "status": "done"}))
+
+
 class EndpointMappingTests(unittest.TestCase):
     def test_a_rejected_batch_is_a_client_error_not_a_500(self):
         # Measured live: an empty list and a duplicate both answered 500. A request the caller can fix must not look
