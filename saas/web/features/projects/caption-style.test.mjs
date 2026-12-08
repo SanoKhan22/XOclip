@@ -148,3 +148,16 @@ test("geometry gives a landscape source a centred foreground band, and captions 
 test("zoom uses the renderer's fixed 1000px foreground, not a computed one", () => {
   assert.equal(geometryOf(1920, 1080, "zoom").fgH, 1000);
 });
+
+test("gameplay without a webcam is drawn as a crop, as the renderer does", () => {
+  // render.py, after geometry(): `if layout == "gameplay" and not (face and len(face) == 4): layout = "crop"`.
+  // The preview had no such rule, so it would have drawn a layout the export would not produce.
+  assert.equal(geometryOf(1920, 1080, "gameplay", false).layout, "crop");
+  assert.equal(geometryOf(1920, 1080, "gameplay", true).layout, "gameplay");
+});
+
+test("the crop geometry a gameplay fallback lands on is the crop geometry", () => {
+  const fell = geometryOf(1920, 1080, "gameplay", false);
+  const cropped = geometryOf(1920, 1080, "crop");
+  assert.deepEqual(fell, cropped);
+});

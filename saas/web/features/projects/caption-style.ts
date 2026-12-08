@@ -130,9 +130,13 @@ export type Geometry = {
   capY: number;
 };
 
-export function geometryOf(srcW: number, srcH: number, layout: Layout): Geometry {
+export function geometryOf(srcW: number, srcH: number, layout: Layout, hasFacecam = false): Geometry {
   let used = layout;
   if (srcH >= srcW && layout !== "crop") used = "crop"; // already vertical or square: nothing to gain from a fill
+  // The renderer's second rule, applied after geometry() and before drawing: a gameplay layout with no webcam found is
+  // drawn as a crop, because the game filling the screen is still the right shape. Without this the preview would show a
+  // layout the export will not produce.
+  if (used === "gameplay" && !hasFacecam) used = "crop";
 
   let fgH: number;
   if (used === "blur") fgH = Math.min(FRAME_H, Math.round((FRAME_W * srcH) / srcW / 2) * 2);
