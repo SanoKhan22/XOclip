@@ -38,9 +38,10 @@ type Props = {
   onEnded?: () => void;
   /** Why the preview fell back to a rendered clip, when it did. */
   fallbackReason?: string;
+  revision: number;
 };
 
-export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason }: Props) {
+export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, revision }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
@@ -210,7 +211,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }
     catch { window_.current = { fromSeconds: 0, toSeconds: 0 }; }
-  }, [document, coverage]);
+  }, [document, coverage, revision]);
 
   return (
     <div className="clip-player" style={cropStyle}>

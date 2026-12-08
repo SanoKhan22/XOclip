@@ -465,7 +465,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 // The proxy, with captions drawn from the edit document. This is the surface an edit is visible on.
                 <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
                   coverage={localPreview.coverage}
-                  fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined} />
+                  fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
+                  revision={localPreview.revision} />
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline
                 poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={videoUrl ?? clipAsset(selected, "mp4")}
                 onError={hostedMedia ? () => {

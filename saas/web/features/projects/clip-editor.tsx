@@ -21,7 +21,8 @@ type Word = { id: string; w: string; s: number; e: number };
 
 /** What the stage needs to render the local preview. Exported so the inspector can hold it without redeclaring the shape. */
 export type Preview = { src: string; document: EditDocument; words: Word[];
-                        coverage: { startUs: number; endUs: number }; fallback: boolean };
+                        coverage: { startUs: number; endUs: number }; fallback: boolean;
+                        revision: number };
 
 const STATE_LABEL: Record<EditState, string> = {
   clean: "Saved",
@@ -132,7 +133,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     if (!onPreview) return;
     const current = storeRef.current;
     if (!proxy || !current || !coverage) { onPreview(null); return; }
-    onPreview({ src: proxy.url, document: current.document, words, coverage, fallback: proxy.kind === "source" });
+    onPreview({ src: proxy.url, document: current.document, words, coverage, fallback: proxy.kind === "source", revision: current.revision });
     // `renderTick` is deliberate: it changes on every edit, and the store itself is a ref whose identity never changes.
   }, [proxy, coverage, words, onPreview, renderTick]);
 
