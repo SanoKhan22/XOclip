@@ -39,7 +39,6 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const scheduler = useRef(new FrameScheduler());
   const window_ = useRef(playWindow(document, coverage));
   const [ready, setReady] = useState(false);
-  const [debug, setDebug] = useState({ text: "", t: 0, source: 0 });
   const [error, setError] = useState("");
 
   const draw = useCallback((atSeconds: number) => {
@@ -47,7 +46,6 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const canvasEl = canvas.current;
     if (!videoEl || !canvasEl) return;
     const line = captionLines(document, words, atSeconds);
-    setDebug({ text: line[0]?.text ?? "", t: atSeconds, source: atSeconds });
     const key = paintKey(document, words, atSeconds);
     if (!scheduler.current.due(key)) return;
 
@@ -165,8 +163,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           setReady(true);
         }}
         onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")} />
-      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true"
-        data-caption={debug.text} data-words={words.length} data-t={debug.t} data-source={debug.source} />
+      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
       {error && <p className="clip-player-note" role="alert">{error}</p>}
       {fallbackReason && <p className="clip-player-note">{fallbackReason}</p>}
     </div>
