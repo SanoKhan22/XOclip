@@ -34,5 +34,53 @@ class DuplicateTests(unittest.TestCase):
         self.assertIsNone(body["creator_id"])
 
 
+class DuplicateCostGuardTests(unittest.TestCase):
+    """A duplicate costs a render, so a batch of them costs a batch of renders.
+
+    Measured cause: pressing Duplicate once created 9 jobs at the same second, because the endpoint accepted any
+    selection with no cap and no confirmation. These tests pin the two guards that stop that being a surprise.
+    """
+
+    def test_a_duplicate_batch_is_capped_below_the_generic_bulk_limit(self):
+        # The generic limit is 50, which for renders is a 50x cost surprise. Duplicate has its own, smaller ceiling.
+        from saas.api.bulk import MAX_BULK
+        from saas.api.jobs import MAX_DUPLICATES
+
+        self.assertLess(MAX_DUPLICATES, MAX_BULK, "duplicating is far more expensive than favouriting")
+        self.assertGreater(MAX_DUPLICATES, 0)
+
+    def test_the_cap_is_enforced_with_a_message_that_names_the_cost(self):
+        from saas.api.jobs import MAX_DUPLICATES, duplicate_guard
+
+        with self.assertRaises(ValueError) as caught:
+            duplicate_guard([f"id{i}" for i in range(MAX_DUPLICATES + 1)])
+        self.assertIn("render", str(caught.exception).lower())
+
+    def test_a_confirmed_batch_within_the_cap_is_allowed(self):
+        # The cap and the confirmation are independent: being under the limit does not exempt a batch from confirming,
+        # because two renders is already more than the one press implies.
+        from saas.api.jobs import MAX_DUPLICATES, duplicate_guard
+
+        self.assertIsNone(duplicate_guard([f"id{i}" for i in range(MAX_DUPLICATES)], confirmed=True))
+
+    def test_a_single_duplicate_needs_no_confirmation(self):
+        # Confirming one deliberate action is noise; the prompt has to be about the batch.
+        from saas.api.jobs import duplicate_guard
+
+        self.assertIsNone(duplicate_guard(["one-id"]))
+
+    def test_a_large_batch_requires_an_explicit_confirmation(self):
+        from saas.api.jobs import duplicate_guard
+
+        with self.assertRaises(ValueError) as caught:
+            duplicate_guard(["a", "b", "c"], confirmed=False)
+        self.assertIn("confirm", str(caught.exception).lower())
+
+    def test_a_confirmed_batch_is_allowed(self):
+        from saas.api.jobs import duplicate_guard
+
+        self.assertIsNone(duplicate_guard(["a", "b", "c"], confirmed=True))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

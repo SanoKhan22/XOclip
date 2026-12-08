@@ -351,6 +351,27 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
 class BulkDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str]
+    # Duplicating a batch is a batch of renders, so it needs an explicit acknowledgement. Ignored by the other bulk
+    # actions, which cost nothing.
+    confirmed: bool = False
+
+
+# Duplicating is far more expensive than favouriting: each one is a full render. The generic bulk ceiling of 50 is
+# therefore a 50x cost surprise, so duplicate carries its own smaller limit and asks for confirmation above a single
+# item. Measured cause: one press produced 9 jobs at the same second with no cap and no prompt.
+MAX_DUPLICATES = 5
+
+
+def duplicate_guard(ids, *, confirmed: bool = False) -> None:
+    """Refuse a duplicate batch that is too large or unconfirmed.
+
+    Returns None when the batch may proceed and raises ValueError when it may not, so the route can turn the refusal into
+    a 422 that names the cost rather than a generic validation message.
+    """
+    if len(ids) > MAX_DUPLICATES:
+        raise ValueError(f"Duplicate at most {MAX_DUPLICATES} videos at once — each one is a full render.")
+    if len(ids) > 1 and not confirmed:
+        raise ValueError("Confirm that you want to duplicate these videos — each one is a full render.")
 
 
 def duplicate_request(original) -> dict:
@@ -577,8 +598,10 @@ def bulk_duplicate(workspace_id: UUID, body: BulkDelete, request: Request, backg
             background.add_task(_notify, dispatch, job["id"], job["attempt_id"])
 
     try:
+        # Checked before anything is created: a batch that fails halfway has already started renders.
+        duplicate_guard(body.ids, confirmed=body.confirmed)
         result = bulk_api.run(bulk_api.validate(body.ids), copy_one)
-    except bulk_api.BulkError as refusal:
+    except (bulk_api.BulkError, ValueError) as refusal:
         raise HTTPException(422, str(refusal)) from None
     result["created"] = created
     return result

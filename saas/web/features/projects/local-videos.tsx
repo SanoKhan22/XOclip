@@ -448,10 +448,15 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             // Re-runs the same source with the same recipe through the scoped endpoint (Goals.md G2.1).
             const ids = [...selection].filter((key) => key.startsWith("j:")).map((key) => key.slice(2));
             if (!ids.length) return;
+            // Each duplicate is a full render, so a batch costs a batch of renders. Measured cause: one press created
+            // 9 jobs at the same second. A single duplicate is deliberate and does not prompt; a batch does, and the
+            // prompt names the cost rather than asking a bare "are you sure".
+            if (ids.length > 1 && !window.confirm(
+              `Duplicate ${ids.length} videos? Each one starts a full render and uses credits.`)) return;
             setSelecting(false);
             setSelection(new Set());
             void request<{ created: string[]; failed: number }>(`${cloud.endpoint}/jobs/bulk/duplicate`, cloud.token, {
-              method: "POST", body: JSON.stringify({ ids }),
+              method: "POST", body: JSON.stringify({ ids, confirmed: true }),
             }).then((result) => {
               const made = result.created?.length ?? 0;
               setNotice(made === 1 ? "Duplicated 1 video" : `Duplicated ${made} videos`);
