@@ -103,7 +103,25 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   }
 
   const { creators } = useLocalCreators();
-  const [preferences, setPreferences] = useState(defaults);
+  // Filters and sort live in the URL too, so a reload or a shared link shows the list the creator was actually looking
+  // at (Goals.md G2.1). Only non-default values are written, so an ordinary URL stays clean.
+  const [preferences, setPreferences] = useState<Preferences>(() => {
+    const params = new URLSearchParams(location.search);
+    const sortParam = params.get("sort");
+    const filtersParam = params.get("filters");
+    let filters = defaultFilters;
+    if (filtersParam) {
+      try {
+        const parsed = JSON.parse(filtersParam);
+        // A hand-edited or stale value must not filter everything out: keep only the keys we know, fall back on junk.
+        if (parsed && typeof parsed === "object") {
+          filters = { ...defaultFilters, ...Object.fromEntries(
+            Object.entries(parsed).filter(([key, value]) => key in defaultFilters && typeof value === "string")) };
+        }
+      } catch { filters = defaultFilters; }
+    }
+    return { layout: defaults.layout, filters, sort: sortParam === "old" ? "old" : "new" };
+  });
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
   // The section is part of the view, so it belongs in the URL: returning from the inspector or reloading used to drop
   // a creator back into Videos (Goals.md G2.1 - preserve filter and selection across deep links).
@@ -115,6 +133,16 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const [saveError, setSaveError] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<Selection>(() => new Set());
+
+  useEffect(() => {
+    const url = new URL(location.href);
+    const active = Object.entries(preferences.filters).filter(([, value]) => value !== "");
+    if (active.length) url.searchParams.set("filters", JSON.stringify(Object.fromEntries(active)));
+    else url.searchParams.delete("filters");
+    if (preferences.sort === "new") url.searchParams.delete("sort");
+    else url.searchParams.set("sort", preferences.sort);
+    if (url.href !== location.href) window.history.replaceState(window.history.state, "", url);
+  }, [preferences]);
 
   useEffect(() => {
     const url = new URL(location.href);
