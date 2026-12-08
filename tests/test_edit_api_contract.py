@@ -68,9 +68,13 @@ class ClipLookupTests(unittest.TestCase):
     def test_the_route_uses_the_query_that_returns_attempt_id(self):
         from saas.api import edits
 
+        # Compare CALLS, not mentions: the module explains in a comment why the other query is wrong, and a naive
+        # substring check fails on its own documentation.
+        import re
         source = open(edits.__file__).read()
-        self.assertIn("get_for_member", source)
-        self.assertNotIn("list_for_member", source)
+        calls = re.findall(r"artifacts\.([a-z_]+)\(", source)
+        self.assertIn("get_for_member", calls)
+        self.assertNotIn("list_for_member", calls)
 
     def test_the_card_projection_really_omits_attempt_id(self):
         # Guards the reason: if the card query ever gains attempt_id this test fails and the rule above can be relaxed.
