@@ -105,11 +105,23 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   const { creators } = useLocalCreators();
   const [preferences, setPreferences] = useState(defaults);
   const [panel, setPanel] = useState<"filter" | "sort" | null>(null);
-  const [section, setSection] = useState<"videos" | "favourites" | "collections">("videos");
+  // The section is part of the view, so it belongs in the URL: returning from the inspector or reloading used to drop
+  // a creator back into Videos (Goals.md G2.1 - preserve filter and selection across deep links).
+  const [section, setSection] = useState<"videos" | "favourites" | "collections">(() => {
+    const wanted = new URLSearchParams(location.search).get("section");
+    return wanted === "favourites" || wanted === "collections" || wanted === "videos" ? wanted : "videos";
+  });
   const [selectedCollection, setSelectedCollection] = useState<string>();
   const [saveError, setSaveError] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<Selection>(() => new Set());
+
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (section === "videos") url.searchParams.delete("section");
+    else url.searchParams.set("section", section);
+    if (url.href !== location.href) window.history.replaceState(window.history.state, "", url);
+  }, [section]);
   const [notice, setNotice] = useState("");
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const undo = useUndoDelete();
