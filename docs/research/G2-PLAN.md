@@ -290,3 +290,25 @@ The `409` head was **unreachable**: FastAPI wraps an `HTTPException` payload in 
 the head arrived as `detail.head` while the client read `body.head`. The conflict was detected and its remedy was not.
 Fixed with a `JSONResponse`, and pinned on both sides — the server must emit a top-level `head`, and the client must read
 `payload.head`.
+
+
+## Reported defects, fixed (2026-12-08, after the owner's screenshots)
+
+Four separate problems, three of them mine and none of them caught by the tests that existed at the time.
+
+| What the owner saw | Cause | Evidence |
+| --- | --- | --- |
+| The page would not load | React error **#310**: `useRef` sat below `if (!store) return <Loading/>`, so the hook count differed between renders and React unmounted the tree | Console showed `Minified React error #310`; the page had no title and no content |
+| "Clip details completely mixed" | `clip-editor.tsx` used `clip-editor-bar`, `clip-editor-words`, `clip-editor-state`, `is-hidden` — **none existed in globals.css** | `getComputedStyle` returned browser defaults before the fix, and `max-height: 210px` / `overflow: auto` after |
+| "View script shows the whole script" | The transcript panel was mounted outside `ClipReview`, so it could not know the selected clip and always fetched the whole source | Request before: `/transcript` (299 words). After: `/transcript?start=3.93&end=19.23` (**44 words**) |
+| Intermittent 502s | The host's outbound connectivity was failing ~70% of attempts; the container sits in `host` network mode, so it inherited the fault | Gateway ping 0% loss / 2 ms, but `TCP :443` succeeded 3 of 10 times |
+
+The 502s were **not** an application fault. The host lost outbound connectivity intermittently; measured at 3 successes in
+10 attempts against 1.1.1.1 and against the Modal IP alike, while the local gateway was clean. It recovered on its own.
+
+Three rules are now pinned so the first three cannot return:
+
+- `editor-hook-order.test.mjs` — no hook may appear after an early return, proven both ways by reintroducing the bug.
+- `editor-styles.test.mjs` — every editor class the component uses must have a rule, proven both ways by deleting one.
+- `editor-wiring.test.mjs` and `editor-rerender.test.mjs` — the prop must actually be forwarded, and the mutable store must
+  not be React state.
