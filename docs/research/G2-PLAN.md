@@ -129,3 +129,53 @@ deliberate anti-feature: do not build a diff engine on speculation.
    "save is free, export renders".
 3. **Path shape.** Goals.md says "under the current workspace/job/clip namespace" and "GET/PUT C/edit". I intend
    `/v1/workspaces/{w}/jobs/{j}/clips/{c}/edit`. Confirm.
+
+## Addendum: measured from the real editor (2026-12-08)
+
+Signed in at `clip.opus.pro` with credits available and opened
+`/editor-ux/P3120719e5IN.LHwybYcV0w?clipId=…&clipRank=1&editType=normal`. The editor is a **separate route** from the
+clip page, and it is canvas/WASM: the accessibility tree is almost empty, so everything below was read from rendered
+text and `aria-label`s rather than from a DOM structure.
+
+### Confirmed: Save is disabled until the document is dirty
+
+`Save changes` reports `disabled: true` on a freshly loaded clip and only enables after an edit. That matches the
+research exactly — there is no background autosave firing while you read.
+
+### The editor's actual chrome (worth copying selectively)
+
+```
+Title                        | Undo  Redo  Keyboard  [Save changes]  [Export]   81
+─────────────────────────────────────────────────────────────────────────────────
+Speech cleanup   Extend a clip                                                │ AI enhance
+Search in script  Chapters                                                    │ Captions
+Filter deleted words  Subtitle export options                                 │ My library
+                                                                              │ Brand template
+  transcript words (.transcript-token) with per-line timings (0.39s)          │ B-roll   Hook
+                                                                              │ Transitions  Text
+  [canvas preview]  9:16   Layout: Fill   Color correction: OFF  Tracker: OFF  │ Graphics  Audio
+─────────────────────────────────────────────────────────────────────────────────
+Hide timeline  Merge clips  Snap Editing  Volume  ⏮ ▶ ⏭  Zoom  Add intro  Add outro   Exit
+```
+
+### What this changes in our plan
+
+- **The transcript is the primary editing surface**, not a side panel. Words are individually addressable
+  (`.transcript-token`) and each line shows its own duration. G2.4.3 should follow that: the script pane is where
+  correction and hide happen, not a separate modal.
+- **`Undo`/`Redo` are top-bar controls next to Save**, which confirms they are document-level, not per-field.
+- **`Filter deleted words`** exists — hidden words stay in the transcript and can be filtered, which is exactly the
+  hide semantics G2.2 modelled. Our UI should hide, not remove.
+- **`Layout: Fill`, `Color correction`, `Tracker`** are one-click toggles in the canvas chrome, not deep menus.
+- **`Exit` is explicit.** Leaving the editor is a deliberate action, which is what makes an unsaved state survivable —
+  and matches G2.4.7's draft requirement.
+- **Our scope stays smaller on purpose.** We are not building B-roll, Transitions, AI enhance, Text overlays, Graphics,
+  Audio beds, Chapters, Brand templates or Merge clips. G2.4 is trim, correction, hide, crop, captions, undo/redo,
+  dirty states and drafts.
+
+### Still not captured
+
+The Save payload itself never fired: the transcript token click did not dirty the document, so `Save changes` stayed
+disabled and no `editor-history-records` or `save-and-render` request was recorded. **The research document's account of
+those two calls therefore remains `[OBSERVED]` from the earlier capture, not re-confirmed by me.** Our own save
+contract (G2.3.5–G2.3.7) does not depend on their payload shape, so this does not block the work.
