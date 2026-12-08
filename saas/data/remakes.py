@@ -81,7 +81,14 @@ def claim(conn, remake_id, *, lease_seconds):
            WHERE r.id = %s AND r.status = 'queued' AND a.id = r.attempt_id AND c.clip_id = r.clip_id
              AND j.workspace_id = r.workspace_id AND j.status = 'done' AND a.status = 'done'
            RETURNING r.*, j.id AS job_id, u.status AS source_status, u.object_key AS source_key,
-                     u.object_etag AS source_etag, u.size_bytes AS source_size, to_jsonb(c) AS original""",
+                     u.object_etag AS source_etag, u.size_bytes AS source_size, to_jsonb(c) AS original,
+                     -- The saved edit document, so the export renders what the creator actually hid and retyped
+                     -- rather than the flat start/end/style/layout the remake request carried. Null is legitimate:
+                     -- an account that never opened the editor has no document, and the flat edit is then the truth.
+                     (SELECT e.document FROM xoclip.clip_edits e
+                       WHERE e.workspace_id = r.workspace_id AND e.attempt_id = r.attempt_id
+                         AND e.clip_id = r.clip_id
+                       ORDER BY e.revision DESC LIMIT 1) AS edit_document""",
         (lease_seconds, remake_id),
     ).fetchone()
 

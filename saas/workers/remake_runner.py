@@ -67,8 +67,12 @@ def run_remake(database_url, store, remake_id, *, renderer=render_edit):
             event("remake.source_staged", size_bytes=claim["source_size"])
             phase = "render"
             work = scratch / "edit"
+            # The saved edit document is the input when there is one, so hidden words and corrections reach the file.
+            # `transcripts.for_member` gives the words the document was written against; re-transcribing would produce
+            # different timings and drift the captions off the voice.
             clip = renderer(source, work, claim["original"], ClipEdit.model_validate(claim["edit"]),
-                            check_active=check_active)
+                            check_active=check_active,
+                            document=claim.get("edit_document"))
             phase = "delivery"
             prefix = (f"workspaces/{claim['workspace_id']}/jobs/{claim['job_id']}"
                       f"/remakes/{claim['id']}/{claim['lease_token']}")

@@ -46,14 +46,26 @@ class ClipEdit(BaseModel):
         return self
 
 
-def render_edit(source: Path, work: Path, original: dict, edit: ClipEdit, *, check_active=lambda: None) -> dict:
-    """Write the remake MP4 and cover to a new scratch directory."""
+def render_edit(source: Path, work: Path, original: dict, edit: ClipEdit, *, check_active=lambda: None,
+                document: dict | None = None, stored_words: list[dict] | None = None) -> dict:
+    """Write the remake MP4 and cover to a new scratch directory.
+
+    When `document` is supplied - the saved edit document - the render is derived from it through
+    `export.plan_export`, so hidden words and corrections actually reach the file. Without it the older flat path is
+    used unchanged, which is what an account that never opened the editor still has.
+
+    `stored_words` are the transcript's words in source time. They are preferred over transcribing again because a
+    second pass produces different timings and drifts the captions off the voice.
+    """
     from studio import media, recorded, render
 
     check_active()
     info = media.probe(source)
     if edit.end > Decimal(str(info["duration"])):
         raise ValueError("The clip extends past the end of the source.")
+    if document is not None:
+        return _render_document(source, work, original, edit, document, stored_words, info,
+                                check_active=check_active)
 
     work.mkdir(parents=True, exist_ok=False)
     clip = {key: original[key] for key in ("score", "reason", "hashtags", "title", "description", "hook", "facecam")
@@ -74,6 +86,49 @@ def render_edit(source: Path, work: Path, original: dict, edit: ClipEdit, *, che
                         clip_ready=lambda *_: None)
     if clip["status"] != "done":
         raise RuntimeError("Could not render the replacement clip.")
+    return clip
+
+
+def _render_document(source, work, original, edit, document, stored_words, info, *, check_active) -> dict:
+    """Render from the saved edit document, so the file matches what the editor showed."""
+    from studio import media, recorded, render
+
+    from .export import clip_from_plan, plan_export
+
+    # The words the document was written against. Stored ones are preferred; transcribing here is the fallback for a
+    # clip whose transcript was never published, and it runs over the source rather than the segment so the document's
+    # own time map still applies.
+    source_words = stored_words or _source_words(source, work / "words", {
+        "start": 0.0, "end": float(info["duration"])})
+    plan = plan_export(document, source_words, hook=edit.hook or "",
+                       settings={"captions": edit.captions if edit.captions is not None else True})
+    if not plan.words:
+        # Rendering captions from an empty word list would produce a silent, captionless clip with no error. Say so.
+        raise ValueError("This edit hides every word in the clip, so there is nothing to caption. Re-enable some words.")
+
+    work.mkdir(parents=True, exist_ok=False)
+    clip = clip_from_plan(plan, {key: original[key] for key in
+                                 ("score", "reason", "hashtags", "title", "description", "facecam")
+                                 if key in original and original[key] is not None})
+    clip = {"score": None, "hashtags": [], "title": "", "description": "", "hook": ""} | clip
+    # The document speaks for style, layout and captions; the flat edit still speaks for the facecam, which the document
+    # does not carry yet.
+    for key in ("facecam_mode", "facecam_corner", "facecam_side", "facecam_ratio"):
+        value = original.get(key)
+        clip[key] = recorded.DEFAULTS[key] if value is None else value
+        sent = getattr(edit, key, None)
+        if sent is not None:
+            clip[key] = sent
+    clip["id"] = "remake"
+
+    job = {**info, "dir": str(work), "source_path": str(source), "kind": "video"}
+    if clip["layout"] == "gameplay" and not clip.get("facecam"):
+        clip["facecam"] = recorded._facecam(job)
+    render.install_fonts()
+    recorded.render_one(job, clip, list(plan.words), checkpoint=lambda _: check_active(), log=lambda _: None,
+                        clip_ready=lambda *_: None)
+    if clip["status"] != "done":
+        raise RuntimeError("Could not render the edited clip.")
     return clip
 
 
