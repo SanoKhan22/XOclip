@@ -49,3 +49,10 @@ export function aspectBox(box: Size, aspect: string): Size {
   }
   return { width: box.width, height: Math.round(box.width / target) };
 }
+
+/** How far to scale the video so the crop region covers the box. max(), not min(): the region must overflow and be
+ *  trimmed, otherwise a partial crop shrinks inside the frame and appears to do nothing. */
+export function cropScale(crop: Crop): number {
+  if (!crop || crop.w <= 0 || crop.h <= 0) return 1;
+  return Math.max(1 / crop.w, 1 / crop.h);
+}

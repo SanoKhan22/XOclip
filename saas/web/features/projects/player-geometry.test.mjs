@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cropRect, scaledSize, aspectBox } from "./player-geometry.ts";
+import { cropRect, scaledSize, aspectBox, cropScale } from "./player-geometry.ts";
 
 // A portrait proxy, as a phone video produces.
 const frame = { width: 406, height: 720 };
@@ -59,6 +59,13 @@ test("a tall crop fits by height", () => {
   const d = scaledSize({ sx: 0, sy: 0, sw: 100, sh: 400 }, { width: 320, height: 568 });
   assert.equal(d.height, 568);
   assert.ok(d.width < 320);
+});
+
+test("crop scale covers the box rather than shrinking inside it", () => {
+  // With min() a crop of {w:.8,h:1} produced scale 1 and the picture did not change - the bug was caught live.
+  assert.equal(cropScale({ x: 0, y: 0, w: 0.8, h: 1 }), 1.25);
+  assert.equal(cropScale({ x: 0, y: 0, w: 1, h: 0.5 }), 2);
+  assert.equal(cropScale({ x: 0, y: 0, w: 1, h: 1 }), 1);
 });
 
 test("a requested aspect box is applied to the destination", () => {

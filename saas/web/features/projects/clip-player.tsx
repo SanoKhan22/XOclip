@@ -49,7 +49,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const cropStyle = crop && crop.w > 0 && crop.h > 0 ? {
     overflow: "hidden" as const,
     // Grow the video so the crop region fills the box, then shift it by the crop's origin.
-    ["--crop-scale" as string]: `${Math.min(1 / crop.w, 1 / crop.h)}`,
+    // max(), not min(): the crop region must COVER the box and be trimmed by overflow, not shrink inside it. With min(),
+    // a crop of {w:.8,h:1} produced scale 1 and changed nothing at all.
+    ["--crop-scale" as string]: `${Math.max(1 / crop.w, 1 / crop.h)}`,
     ["--crop-x" as string]: `${-crop.x / crop.w * 100}%`,
     ["--crop-y" as string]: `${-crop.y / crop.h * 100}%`,
   } : undefined;
