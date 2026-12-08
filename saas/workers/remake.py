@@ -93,15 +93,19 @@ def _render_document(source, work, original, edit, document, stored_words, info,
     """Render from the saved edit document, so the file matches what the editor showed."""
     from studio import media, recorded, render
 
-    from .export import clip_from_plan, plan_export
+    from .export import ExportError, clip_from_plan, plan_export
 
     # The words the document was written against. Stored ones are preferred; transcribing here is the fallback for a
     # clip whose transcript was never published, and it runs over the source rather than the segment so the document's
     # own time map still applies.
     source_words = stored_words or _source_words(source, work / "words", {
         "start": 0.0, "end": float(info["duration"])})
-    plan = plan_export(document, source_words, hook=edit.hook or "",
-                       settings={"captions": edit.captions if edit.captions is not None else True})
+    try:
+        plan = plan_export(document, source_words, hook=edit.hook or "",
+                           settings={"captions": edit.captions if edit.captions is not None else True})
+    except ExportError as refusal:
+        # Its message is written for a creator, so it is raised as-is rather than wrapped in a generic failure.
+        raise ValueError(str(refusal)) from None
     if not plan.words:
         # Rendering captions from an empty word list would produce a silent, captionless clip with no error. Say so.
         raise ValueError("This edit hides every word in the clip, so there is nothing to caption. Re-enable some words.")

@@ -87,18 +87,18 @@ class PlanTests(unittest.TestCase):
         self.assertAlmostEqual(plan.words[0]["s"], 0.01, places=3)
         self.assertGreater(plan.words[0]["e"], plan.words[0]["s"])
 
-    def test_two_segments_produce_a_continuous_caption_clock(self):
-        # Gap removal: source 4-6 s and 8-10 s, joined. The second piece starts at output 2 s.
+    def test_a_gap_removal_is_refused_rather_than_silently_re_included(self):
+        # Gap removal: source 4-6 s and 8-10 s joined with 6-8 s cut out. `render_clip` draws ONE contiguous range, so
+        # rendering the outer 4..10 would quietly put back the two seconds the creator removed. Refusing is the only
+        # honest answer until the renderer can join pieces.
         segments = [
             {"source_start_us": 4_000_000, "source_end_us": 6_000_000, "output_start_us": 0},
             {"source_start_us": 8_000_000, "source_end_us": 10_000_000, "output_start_us": 2_000_000},
         ]
-        words = [{"id": "a", "w": "first", "s": 5.0, "e": 5.3},
-                 {"id": "b", "w": "second", "s": 9.0, "e": 9.3}]
-        plan = plan_export(doc(segments), words)
-        self.assertEqual(plan.duration, 4.0)
-        self.assertAlmostEqual(plan.words[0]["s"], 1.0, places=3)
-        self.assertAlmostEqual(plan.words[1]["s"], 3.0, places=3, msg="output time, not source time")
+        with self.assertRaises(ExportError) as caught:
+            plan_export(doc(segments), [])
+        self.assertIn("gap", str(caught.exception))
+        self.assertIn("4.0s", str(caught.exception), "the message says how much would be exported")
 
     def test_the_document_beats_the_stored_settings(self):
         # The saved document is the input. A stale `style` on the clip must not override what was saved.

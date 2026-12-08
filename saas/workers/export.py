@@ -57,6 +57,17 @@ def _ordered_segments(document: dict) -> list[dict]:
     for index, segment in enumerate(ordered):
         if segment["source_end_us"] <= segment["source_start_us"]:
             raise ExportError(f"Segment {index + 1} ends before it starts.")
+    # The renderer draws ONE contiguous source range per clip (`render_clip` takes a single src and start/end). It has no
+    # notion of joining disconnected pieces, so a document with two segments - a gap removed from the middle - cannot be
+    # exported correctly yet. Refusing is deliberate: the alternative is rendering the outer start..end, which quietly
+    # re-includes the footage the creator cut out. The time-map code below already handles several segments, so enabling
+    # this is a renderer change, not a rewrite of this module.
+    if len(ordered) > 1:
+        span = sum(s["source_end_us"] - s["source_start_us"] for s in ordered) / US
+        raise ExportError(
+            f"This edit removes a gap, leaving {len(ordered)} pieces totalling {span:.1f}s. Exporting joined pieces is "
+            "not supported yet - the renderer draws one continuous range. Make the edit a single range to export it."
+        )
     return ordered
 
 
