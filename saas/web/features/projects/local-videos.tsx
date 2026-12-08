@@ -395,7 +395,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             onClick={() => update({ ...preferences, layout: "list" })}><List size={16} aria-hidden="true" /></button>
         </div>
         <span className="text-sm">{jobs ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
-        <SelectionBar selectable={!hosted} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
+        <SelectionBar selectable mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
           canDownload={data ? selectedClips(selection, data.jobs).length > 0 : false}
           canDelete={selection.size > 0}
           onSelect={() => { setSelecting(true); setPanel(null); }}
@@ -406,6 +406,30 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             setNotice(startZip(selectedClips(selection, data.jobs)));
           }}
           onDelete={() => {
+            if (hosted) {
+              // Exact ids, one result each. A video still processing answers with its own reason instead of failing
+              // the whole batch (Goals.md G2.1).
+              const ids = [...selection].filter((key) => key.startsWith("j:")).map((key) => key.slice(2));
+              if (!ids.length) return;
+              setSelecting(false);
+              setSelection(new Set());
+              // Hide optimistically, then roll back exactly the ids that failed. `hidden` is the local optimistic
+              // layer; `hostedUndo.hidden` is read-only and belongs to the single-item undo flow.
+              const optimistic = new Set([...hidden, ...ids.map((id) => `j:${id}`)]);
+              setHidden(optimistic);
+              void request<{ failed: number; results: { id: string; ok: boolean }[] }>(
+                `${cloud.endpoint}/jobs/bulk/delete`, cloud.token,
+                { method: "POST", body: JSON.stringify({ ids }) },
+              ).then((result) => {
+                const refused = new Set((result.results ?? []).filter((r) => !r.ok).map((r) => `j:${r.id}`));
+                if (refused.size) setNotice(`${refused.size} could not be deleted.`);
+                setHidden(new Set([...optimistic].filter((key) => !refused.has(key))));
+              }).catch(() => {
+                setHidden(new Set([...hidden]));
+                setSaveError("Couldn’t delete those videos. Try again.");
+              });
+              return;
+            }
             if (!data) return;
             const { videos: pickedVideos, clips: pickedClips } = selectedForDelete(selection, data.jobs);
             const clipsInVideos = data.jobs.filter((job) => pickedVideos.includes(job.id))
