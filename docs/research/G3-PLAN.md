@@ -199,3 +199,33 @@ code — it needs an R2 API token with bucket-administration rights, which is th
 **Consequence for the plan:** G3.2.1's caption painter can be written and unit-tested, but the gate "canvas pixels are
 readable, proven by reading a pixel" cannot pass until CORS is configured. G3.2 can proceed on everything that does not
 require reading pixels back; drawing works on a tainted canvas, only `getImageData` fails.
+
+
+## Round 2 result
+
+| Subtask | State |
+| --- | --- |
+| G3.1.1 probe | done |
+| G3.1.2 proxy generate | **done and live** — built by the worker, 2,041,629 bytes, `status=ready` |
+| G3.1.3 grant | **done and live** — `kind=proxy fallback=false`, Range 206 |
+| G3.1.4 CORS | **open, and no longer blocks G3.2** — see G3-CORS-DECISION.md |
+| G3.1.5 expiry/refresh | not started |
+| G3.2.1 caption painter logic | **done** — 13 tests, the hide rule proven without a canvas |
+| G3.2.2 onwards | not started |
+
+### The CORS reversal, which is the important thing this round
+
+I assumed the compositor needed R2 CORS, failed to configure it, and called it a blocker. Then I measured the actual
+architecture: a canvas is tainted by what is **drawn into it**, not by what is on the page. The `<video>` shows the media
+and the canvas holds only captions, so no cross-origin pixel ever enters it.
+
+| | canvas drawing video | canvas drawing only captions |
+| --- | --- | --- |
+| `getImageData` | `SecurityError: tainted` | **READABLE**, 5,267 pixels |
+
+The overlay is the architecture the plan already specified. The CORS requirement was carried over from the
+flatten-everything design a WASM compositor needs, which we are not building.
+
+**A false pass nearly hid this.** My first readback said "READABLE" on a canvas that had nothing drawn on it — a blank
+canvas reads fine even when tainted. Only after seeking to a real frame and forcing a draw did the
+`SecurityError` appear, and only after testing the overlay did the opposite result become real evidence rather than luck.
