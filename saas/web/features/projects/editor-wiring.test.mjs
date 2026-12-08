@@ -18,7 +18,23 @@ test("ProjectView forwards the editor to ClipReview", () => {
 });
 
 test("ClipReview renders the editor for the selected clip", () => {
-  assert.match(source, /editor && selected\.id \? editor\(selected\.id\)/);
+  // The editor now also receives a callback to publish its preview, so the stage can show the compositor rather than the
+  // rendered clip with captions already in the pixels.
+  assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview\)/);
+});
+
+test("the stage prefers the local compositor over the rendered clip", () => {
+  // Found live: the compositor was mounted in the 170px sidebar while a 477px rendered MP4 - captions burned in - played
+  // on the stage. Hiding a word appeared to do nothing because the big video was not the composited one.
+  assert.match(source, /: localPreview \? \(/);
+  assert.match(source, /<ClipPlayer src=\{localPreview\.src\}/);
+});
+
+test("the construction site forwards the preview callback", () => {
+  // Found live: the slot's type gained a second argument and the construction site ignored it, so the stage never learned
+  // about the preview and kept playing the rendered MP4.
+  assert.match(source, /editor=\{\(clipId, onPreview\) =>/);
+  assert.match(source, /onPreview=\{onPreview\}/);
 });
 
 test("CloudProject supplies the editor", () => {

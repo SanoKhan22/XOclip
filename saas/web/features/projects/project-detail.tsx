@@ -12,7 +12,8 @@ import { request, type ClipChoice, type Links, type TrackChoices } from "@/featu
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { RecordedTranscript } from "./recorded-transcript";
-import { ClipEditor } from "./clip-editor";
+import { ClipEditor, type Preview } from "./clip-editor";
+import { ClipPlayer } from "./clip-player";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
@@ -41,8 +42,12 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
   // Rendered for the selected clip. Supplied by the cloud page, which knows the endpoint and the session.
-  editor?: (clipId: string) => ReactNode;
+  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void) => ReactNode;
 }) {
+  // The local preview, published by the editor. When present it REPLACES the rendered clip on the stage: the rendered
+  // MP4 has captions burned into its pixels, so showing it next to the editor means the creator watches a video that
+  // ignores every edit they make.
+  const [localPreview, setLocalPreview] = useState<Preview | null>(null);
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
 
@@ -456,6 +461,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
                   : <p className="clip-stage-state" role="status">Loading clip…</p>
+              ) : localPreview ? (
+                // The proxy, with captions drawn from the edit document. This is the surface an edit is visible on.
+                <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
+                  coverage={localPreview.coverage}
+                  fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined} />
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline
                 poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={videoUrl ?? clipAsset(selected, "mp4")}
                 onError={hostedMedia ? () => {
@@ -486,7 +496,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 </Button>
               </div>}
               {hostedMedia && selected.local && transcript ? transcript(selected) : null}
-              {editor && selected.id ? editor(selected.id) : null}
+              {editor && selected.id ? editor(selected.id, setLocalPreview) : null}
               {(localId || hostedMedia) && selected.local ? (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
               ) : (
@@ -648,9 +658,9 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
-          editor={(clipId) => (
+          editor={(clipId, onPreview) => (
             <ClipEditor key={clipId} endpoint={endpoint} token={token} jobId={id} clipId={clipId}
-              userId={account.user ?? ""} words={words} />
+              userId={account.user ?? ""} words={words} onPreview={onPreview} />
           )}
           hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />
@@ -692,7 +702,7 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
 
 function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
   transcript?: (clip: Clip) => ReactNode;
-  editor?: (clipId: string) => ReactNode;
+  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void) => ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;

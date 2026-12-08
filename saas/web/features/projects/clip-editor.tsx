@@ -19,6 +19,10 @@ import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from 
 
 type Word = { id: string; w: string; s: number; e: number };
 
+/** What the stage needs to render the local preview. Exported so the inspector can hold it without redeclaring the shape. */
+export type Preview = { src: string; document: EditDocument; words: Word[];
+                        coverage: { startUs: number; endUs: number }; fallback: boolean };
+
 const STATE_LABEL: Record<EditState, string> = {
   clean: "Saved",
   dirty: "Unsaved changes",
@@ -27,14 +31,16 @@ const STATE_LABEL: Record<EditState, string> = {
   conflict: "Someone else saved this clip",
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
+  /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
+  onPreview?: (preview: Preview | null) => void;
 }) {
   // The store is mutated in place for undo/redo, so it cannot be React state: `setStore` with an identical reference
   // makes React bail out of the re-render, and the UI silently stops updating. It lives in a ref, and a tick drives
   // rendering. This was found by saving and watching the status stay "Unsaved changes".
   const storeRef = useRef<EditStore | null>(null);
-  const [, tick] = useState(0);
+  const [renderTick, tick] = useState(0);
   const rerender = useCallback(() => tick((n) => n + 1), []);
   const [error, setError] = useState("");
   const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
@@ -122,6 +128,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     return () => saver.current?.cancel();
   }, []);
 
+  useEffect(() => {
+    if (!onPreview) return;
+    const current = storeRef.current;
+    if (!proxy || !current || !coverage) { onPreview(null); return; }
+    onPreview({ src: proxy.url, document: current.document, words, coverage, fallback: proxy.kind === "source" });
+    // `renderTick` is deliberate: it changes on every edit, and the store itself is a ref whose identity never changes.
+  }, [proxy, coverage, words, onPreview, renderTick]);
+
   // Changes are mirrored to the draft so a closed tab does not discard work (G2.4.7).
   useEffect(() => {
     const current = storeRef.current;
@@ -189,11 +203,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
 
   return (
     <section className="clip-editor" aria-label="Edit clip">
-      {/* The preview lives here rather than in the stage, because only this component has the document. */}
-      {proxy && store && coverage && (
-        <ClipPlayer src={proxy.url} document={store.document} words={words} coverage={coverage}
-          fallbackReason={proxy.kind === "source" ? "Previewing the original video while the clip proxy is prepared." : undefined} />
-      )}
+
       <div className="clip-editor-bar">
         <span role="status" className={`clip-editor-state clip-editor-state--${store.state}`}>
           {store.state === "saving" && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
