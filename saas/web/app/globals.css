@@ -243,6 +243,13 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-player video { display: block; width: 100%; height: auto; }
 .clip-player-captions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .clip-player-note { padding: 6px 8px; font-size: 11.5px; color: var(--secondary); background: var(--surface); }
+/* Crop (G3.2.3): scale the video up so the crop region fills the box, then offset it by the crop's origin. Doing this with a
+   transform rather than by drawing the video into a canvas keeps the caption canvas free of cross-origin pixels. */
+.clip-player[style*="--crop-scale"] video {
+  transform: scale(var(--crop-scale)) translate(var(--crop-x), var(--crop-y));
+  transform-origin: 0 0;
+}
+
 
 .clip-editor-word.is-hidden { opacity: .55; }
 

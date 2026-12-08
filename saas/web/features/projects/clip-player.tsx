@@ -43,6 +43,17 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const [error, setError] = useState("");
 
   // A browser without canvas cannot composite at all. Checked once: the capability does not appear later.
+  // The crop is fractions of the oriented frame. Scaling and offsetting the video shows exactly the cropped region, with
+  // the caption canvas untouched above it - so the canvas still only ever holds text and is never tainted.
+  const crop = (document.geometry as { crop?: { x: number; y: number; w: number; h: number } }).crop;
+  const cropStyle = crop && crop.w > 0 && crop.h > 0 ? {
+    overflow: "hidden" as const,
+    // Grow the video so the crop region fills the box, then shift it by the crop's origin.
+    ["--crop-scale" as string]: `${Math.min(1 / crop.w, 1 / crop.h)}`,
+    ["--crop-x" as string]: `${-crop.x / crop.w * 100}%`,
+    ["--crop-y" as string]: `${-crop.y / crop.h * 100}%`,
+  } : undefined;
+
   const [capability] = useState(() => capabilityOf({
     // `globalThis.document`: the prop named `document` shadows the DOM one inside this component.
     hasCanvas: typeof globalThis.document !== "undefined"
@@ -162,7 +173,8 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   }, [document, coverage]);
 
   return (
-    <div className="clip-player">
+    <div className="clip-player" style={cropStyle}>
+
       <video ref={video} src={src} playsInline preload="auto" controls={false}
         onLoadedMetadata={() => {
           const target = window_.current.fromSeconds;
