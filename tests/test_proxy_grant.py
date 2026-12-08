@@ -20,8 +20,8 @@ class FakeStore:
         self.existing = set(existing)
         self.signed = []
 
-    def head_object(self, key):
-        return {"ContentLength": 1} if key in self.existing else None
+    def head_object_size(self, key):
+        return 1 if key in self.existing else None
 
     def sign_proxy(self, key, expires):
         self.signed.append(key)
@@ -77,10 +77,19 @@ class GrantTests(unittest.TestCase):
                                  expected_prefix="workspaces/ws-1/proxies/")
         self.assertEqual(refused.state, GrantState.REFUSED)
 
+    def test_the_guard_calls_a_method_the_store_actually_has(self):
+        # Found live: grant_for_clip called store.head_object(), which does not exist. The broad `except` turned the
+        # AttributeError into a permanent fallback, so a built proxy was never served and nothing looked wrong.
+        from saas.api import proxy as api_proxy
+        from saas.storage.r2 import R2Store
+        source = open(api_proxy.__file__).read()
+        self.assertIn("head_object_size(", source)
+        self.assertTrue(hasattr(R2Store, "head_object_size"))
+
     def test_a_storage_failure_does_not_grant_blindly(self):
         # If the head check raises we cannot know the object exists, so we must not hand out a signed URL to nothing.
         class Broken(FakeStore):
-            def head_object(self, key):
+            def head_object_size(self, key):
                 raise RuntimeError("r2 down")
         grant = grant_for_clip(Broken(), self.key, "https://r2/source?x", expires=300)
         self.assertEqual(grant.state, GrantState.PENDING)

@@ -46,7 +46,9 @@ def grant_for_clip(store, key: str, fallback_url: str, *, expires: int = PROXY_U
             return Grant(GrantState.REFUSED, None, False, 0)
 
     try:
-        head = store.head_object(key)
+        # head_object_size, not head_object: the store exposes the former, and calling a missing method was caught by the
+        # `except` below and turned into a permanent PENDING - the proxy existed and was never served.
+        head = store.head_object_size(key)
     except Exception:
         # We cannot prove the object exists, so signing it would hand out a URL that 404s. The source is a safe answer.
         return Grant(GrantState.PENDING, fallback_url, True, expires)
