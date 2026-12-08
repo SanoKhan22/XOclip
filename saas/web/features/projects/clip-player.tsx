@@ -5,6 +5,12 @@ import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
 import { playWindow, proxyToSource, shouldStop, type ProxyCoverage } from "./player-time";
 
+/** Clock text for the transport. */
+function formatTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 /** Source time in SECONDS, which is what the caption painter works in. */
 function sourceSeconds(proxySeconds: number, coverage: ProxyCoverage): number {
   return proxyToSource(proxySeconds, coverage) / 1_000_000;
@@ -41,6 +47,10 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const window_ = useRef(playWindow(document, coverage));
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
+  // The transport. Without this the preview is a still picture: no play button, no scrubber, nothing to press. That is
+  // exactly what the owner reported - a small box with a thumbnail and no way to watch the edit.
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
 
   // A browser without canvas cannot composite at all. Checked once: the capability does not appear later.
   // The crop is fractions of the oriented frame. Scaling and offsetting the video shows exactly the cropped region, with
@@ -63,6 +73,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     hasFrameCallback: typeof HTMLVideoElement !== "undefined"
       && "requestVideoFrameCallback" in HTMLVideoElement.prototype,
   }));
+
+  const bounds = window_.current;
+  const duration = Math.max(0, bounds.toSeconds - bounds.fromSeconds);
 
   const draw = useCallback((atSeconds: number) => {
     const videoEl = video.current;
@@ -100,6 +113,28 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const y = height - size * 1.3;
     ctxText(context, line[0].text, width / 2, y, width - size);
   }, [document, words]);
+
+  const toggle = useCallback(() => {
+    const videoEl = video.current;
+    if (!videoEl) return;
+    if (videoEl.paused) {
+      // Resuming at or past the end restarts, so the button is never a no-op.
+      if (videoEl.currentTime >= bounds.toSeconds - 0.02) videoEl.currentTime = bounds.fromSeconds;
+      void videoEl.play().catch(() => setError("Couldn’t play the preview."));
+    } else {
+      videoEl.pause();
+    }
+  }, [bounds.fromSeconds, bounds.toSeconds]);
+
+  const seekTo = useCallback((absolute: number) => {
+    const videoEl = video.current;
+    if (!videoEl) return;
+    const clamped = Math.min(Math.max(absolute, bounds.fromSeconds), bounds.toSeconds);
+    videoEl.currentTime = clamped;
+    setPosition(clamped);
+    scheduler.current.reset();
+    draw(sourceSeconds(clamped, coverage));
+  }, [bounds.fromSeconds, bounds.toSeconds, coverage, draw]);
 
   // The paint loop. requestVideoFrameCallback fires per decoded frame; requestAnimationFrame is the fallback when it does
   // not exist, at the cost of painting on ticks rather than frames.
@@ -177,7 +212,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   return (
     <div className="clip-player" style={cropStyle}>
 
-      <video ref={video} src={src} playsInline preload="auto" controls={false}
+      <video ref={video} src={src} playsInline preload="auto" controls={false} onClick={toggle}
         onLoadedMetadata={() => {
           const target = window_.current.fromSeconds;
           // Seek to the trim's start before the first paint, so the preview never shows a frame the trim excluded.
@@ -186,8 +221,25 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           }
           setReady(true);
         }}
-        onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")} />
+        onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={() => {
+          const t = video.current?.currentTime;
+          if (t !== undefined) setPosition(t);
+        }}
+        onEnded={() => { setPlaying(false); onEnded?.(); }} />
       <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
+      <div className="clip-player-transport">
+        <button type="button" className="clip-player-play" onClick={toggle}
+          aria-label={playing ? "Pause" : "Play"} data-playing={playing ? "true" : "false"}>
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <input className="clip-player-scrub" type="range" min={0} max={duration || 0} step={0.01}
+          value={position} aria-label="Position in clip"
+          onChange={(event) => seekTo(Number(event.target.value))} />
+        <span className="clip-player-time">{formatTime(position)}</span>
+      </div>
       {error && <p className="clip-player-note" role="alert">{error}</p>}
       {capability === "fallback" && <p className="clip-player-note">{FALLBACK_NOTE}</p>}
       {fallbackReason && <p className="clip-player-note">{fallbackReason}</p>}

@@ -40,3 +40,15 @@ test("the construction site forwards the preview callback", () => {
 test("CloudProject supplies the editor", () => {
   assert.match(source, /<ClipEditor/, "the editor must actually be constructed somewhere");
 });
+
+
+test("the preview has a transport, not just a paused video", () => {
+  // Found live: the owner said "there is nothing to see, only a small box with a thumbnail and nothing else". The player
+  // rendered a <video> with controls={false} and no buttons, so it was impossible to play. A preview you cannot play is
+  // not a preview.
+  const player = readFileSync(new URL("./clip-player.tsx", import.meta.url), "utf8");
+  assert.match(player, /className="clip-player-play"/, "no play button");
+  assert.match(player, /type="range"/, "no scrubber");
+  assert.match(player, /onClick=\{toggle\}/, "the video itself is not clickable");
+  assert.match(player, /onPlay=\{|\(onPlay\)/, "play state never updates");
+});
