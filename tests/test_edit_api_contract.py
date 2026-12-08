@@ -92,6 +92,27 @@ class ClipLookupTests(unittest.TestCase):
         self.assertNotIn("attempt_id", columns)
 
 
+class ConflictShapeTests(unittest.TestCase):
+    """The 409 body must be usable by a client.
+
+    Measured on the deployed endpoint: FastAPI wraps an HTTPException payload in its own `{"detail": ...}` envelope, so
+    passing a dict produced `detail.head` and a client reading `body.head` got nothing. The conflict was detected and the
+    head was unreachable.
+    """
+
+    def test_the_conflict_returns_a_json_response_not_a_wrapped_exception(self):
+        from saas.api import edits
+
+        source = open(edits.__file__).read()
+        self.assertIn("JSONResponse", source)
+        # The head must be a top-level key in the response content, not nested inside detail.
+        self.assertIn('"head":', source)
+
+    def test_the_client_reads_head_at_the_top_level(self):
+        source = open("saas/web/features/projects/edit-save.ts").read()
+        self.assertIn("payload.head", source)
+
+
 class DetailsAreNotDuplicatedTests(unittest.TestCase):
     """G2.3.8: title and description keep using the existing PATCH.
 

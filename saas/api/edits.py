@@ -22,6 +22,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from saas.data import artifacts, edits, jobs, workspaces
@@ -132,7 +133,11 @@ def save_edit(workspace_id: UUID, job_id: UUID, clip_id: str, body: RevisionBody
     head_revision = head["revision"] if head is not None else 0
     if body.base_revision != head_revision:
         # 409 with the current head, so the client can reconcile without a second round trip.
-        raise HTTPException(409, {
+        #
+        # FastAPI wraps whatever is passed to HTTPException in its own {"detail": ...} envelope, so passing a dict here
+        # produced detail.head and left a client reading body.head with nothing - measured on the deployed endpoint.
+        # A JSONResponse keeps `head` at the top level where the client looks.
+        return JSONResponse(status_code=409, content={
             "detail": "This clip changed since you opened it.",
             "head": _view(head) if head is not None else None,
         })
