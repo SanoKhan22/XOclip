@@ -61,10 +61,11 @@ def grant_for_clip(store, key: str, fallback_url: str, *, expires: int = PROXY_U
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from saas.data import artifacts
+from saas.data import proxies as proxy_rows
 from saas.api.dependencies import Database, UserId
 from saas.api.uploads import Storage
 from saas.events import emit
@@ -85,7 +86,7 @@ class ClipProxy(BaseModel):
 
 @router.get("/{job_id}/clips/{clip_id}/proxy", response_model=ClipProxy)
 def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Response,
-               user_id: UserId, conn: Database, store: Storage):
+               user_id: UserId, conn: Database, store: Storage, request: Request):
     """Where the editor should load this clip's video from."""
     clip = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
     if clip is None:
@@ -105,6 +106,12 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     if grant.state is GrantState.REFUSED:
         raise HTTPException(404, "Clip not found.")
     if grant.state is GrantState.PENDING:
+        # Queue the build so the next request finds it ready. Enqueue is idempotent, so two editors opening the same clip
+        # produce one row rather than two encodes racing to write the same key.
+        queued = proxy_rows.enqueue(conn, workspace_id, clip["attempt_id"], clip_id, key, start_us, end_us)
+        spawn = getattr(request.app.state, "proxy_dispatch", None)
+        if queued is not None and spawn is not None:
+            spawn(str(workspace_id), key)
         # Not an error: a fresh clip has no proxy for a few seconds and the editor should still open.
         response.headers["Cache-Control"] = "no-store"
         emit("clip.proxy_pending", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)

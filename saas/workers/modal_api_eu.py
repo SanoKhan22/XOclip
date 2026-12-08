@@ -46,11 +46,14 @@ def api():
     ai_check = modal.Function.from_name(worker_app, "check_recorded_ai")
     # Acquisition is its own function so a long download cannot hold a render slot (Goals.md G1.3 step 2).
     acquire_source = modal.Function.from_name(worker_app, "acquire_source")
+    # Its own lane, so building a proxy never waits behind a render.
+    build_proxy = modal.Function.from_name(worker_app, "build_clip_proxy")
 
     def dispatch(job_id, attempt_id):
         dispatch_recorded(settings.database_url, lambda job, attempt: render.spawn(str(job), str(attempt)),
                           job_id, attempt_id)
 
     return create_app(settings, job_dispatch=dispatch, remake_dispatch=lambda rid: remake.spawn(str(rid)),
+                      proxy_dispatch=lambda ws, key: build_proxy.spawn(str(ws), str(key)),
                       recorded_ai=ai_check.remote,
                       acquire_dispatch=lambda source_id: acquire_source.spawn(str(source_id)))

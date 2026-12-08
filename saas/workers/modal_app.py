@@ -140,6 +140,22 @@ def render_remake(remake_id: str) -> str:
         store.close()
 
 
+@app.function(image=render_image, secrets=[database_secret, storage_secret],
+              cpu=1, memory=2048, timeout=900, max_containers=4)
+def build_clip_proxy(workspace_id: str, proxy_key: str) -> str:
+    """Build one queued proxy. Its own function and lane so a proxy never waits behind a render."""
+    from saas.storage.r2 import R2Store
+    from saas.workers.proxy_runner import run_proxy
+
+    store = R2Store.from_env()
+    if store is None:
+        raise RuntimeError("The worker R2 secret is incomplete.")
+    try:
+        return run_proxy(os.environ[DATABASE_KEY], store, workspace_id, proxy_key)
+    finally:
+        store.close()
+
+
 def spawn_recorded(job_id, attempt_id):
     render_attempt.spawn(str(job_id), str(attempt_id))
 
