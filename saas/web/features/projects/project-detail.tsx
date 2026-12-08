@@ -471,16 +471,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               ))}</ol>
             </nav>}
             {localPreview && (
-              <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
-                <button type="button" aria-pressed={surface === "clip"}
-                  className={surface === "clip" ? "is-on" : undefined} onClick={() => setSurface("clip")}>
-                  Final clip
-                </button>
-                <button type="button" aria-pressed={surface === "edit"}
-                  className={surface === "edit" ? "is-on" : undefined} onClick={() => setSurface("edit")}>
-                  Your edits
-                </button>
-              </div>
+              <SurfaceSwitch surface={surface} onChange={setSurface} />
             )}
             <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
               {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
@@ -551,12 +542,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           <div className="studio-inspector-header">
             <h2 id={fullTitleId}>{selected.title}</h2>
             <div className="studio-inspector-header-actions">
-              <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
-                <button type="button" aria-pressed={surface === "clip"} className={surface === "clip" ? "is-on" : undefined}
-                  onClick={() => setSurface("clip")}>Final clip</button>
-                <button type="button" aria-pressed={surface === "edit"} className={surface === "edit" ? "is-on" : undefined}
-                  onClick={() => setSurface("edit")}>Your edits</button>
-              </div>
+              <SurfaceSwitch surface={surface} onChange={setSurface} />
               {playable(selected) && downloadClip(selected, true)}
               <Button variant="quiet" type="button" aria-label="Close the editor" className="shrink-0 px-3"
                 onClick={() => fullEditor.current?.close()}><X size={20} aria-hidden="true" /></Button>
@@ -585,6 +571,24 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           </div>
         </dialog>
       </>)}
+    </div>
+  );
+}
+
+/**
+ * The finished clip, or the edit being made (Goals.md G3.2).
+ *
+ * Written once because it is rendered in two places - the quick dialog and the full editor - and a second copy is how
+ * the two views quietly stop agreeing. The owner asked for both by name: "the default video which is already generated"
+ * and "the edits applied".
+ */
+function SurfaceSwitch({ surface, onChange }: { surface: "clip" | "edit"; onChange: (next: "clip" | "edit") => void }) {
+  return (
+    <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
+      <button type="button" aria-pressed={surface === "clip"} className={surface === "clip" ? "is-on" : undefined}
+        onClick={() => onChange("clip")}>Final clip</button>
+      <button type="button" aria-pressed={surface === "edit"} className={surface === "edit" ? "is-on" : undefined}
+        onClick={() => onChange("edit")}>Your edits</button>
     </div>
   );
 }

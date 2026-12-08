@@ -40,8 +40,10 @@ test("the finished clip is still reachable, and is what the stage opens on", () 
   assert.match(source, /useState<"clip" \| "edit">\("clip"\)/, "opens on the finished clip");
   assert.match(source, /Final clip/);
   assert.match(source, /Your edits/);
-  // The switch must only appear when there is actually an edit to show.
-  assert.match(source, /localPreview && \(\s*<div className="clip-stage-switch"/);
+  // The switch must only appear when there is actually an edit to show, and lives in one component now that it is
+  // rendered by both the quick dialog and the full editor.
+  assert.match(source, /localPreview && \(\s*<SurfaceSwitch/);
+  assert.match(source, /function SurfaceSwitch\(/, "one definition, not two that can drift");
 });
 
 test("the construction site forwards the preview callback", () => {
