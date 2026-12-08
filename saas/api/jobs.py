@@ -347,6 +347,25 @@ def cancel(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Database):
     return _view(job)
 
 
+class BulkDelete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str]
+
+
+def duplicate_request(original) -> dict:
+    """The submission body that reproduces a project.
+
+    A duplicate is defined by the source and the recipe, not by copying the clips: those are the inputs that decide the
+    output, and the worker is deterministic given them. The idempotency key is deliberately NOT carried over — reusing
+    it would return the original job through `by_key` and the duplicate would silently never happen.
+    """
+    return {
+        "source_id": str(original["source_id"]),
+        "options": dict(original.get("clip_options") or {}),
+        "creator_id": original.get("creator_id"),
+    }
+
+
 def delete_refusal(job) -> str | None:
     """Why this job may not be deleted, or None if it may.
 
@@ -515,17 +534,53 @@ def delete_video(workspace_id: UUID, job_id: UUID, user_id: UserId, conn: Databa
     return {"deleted": True}
 
 
-class BulkDelete(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    ids: list[str]
-
-
 def jobs_api_validate(ids):
     """Refuse a malformed batch before anything is deleted."""
     try:
         return bulk_api.validate(ids)
     except bulk_api.BulkError as refusal:
         raise HTTPException(422, str(refusal)) from None
+
+
+@router.post("/bulk/duplicate", response_model=dict)
+def bulk_duplicate(workspace_id: UUID, body: BulkDelete, request: Request, background: BackgroundTasks,
+                   user_id: UserId, conn: Database, response: Response):
+    """Re-run exactly the project ids given, with their original recipe.
+
+    Scoped to exact ids like the other bulk actions: a duplicate must never widen to "everything the current filter
+    matches", because each one costs real render work.
+    """
+    member = workspaces.get_for_user(conn, workspace_id, user_id)
+    if member is None:
+        raise HTTPException(404, "Video not found.")
+    response.headers["Cache-Control"] = "no-store"
+    created: list[str] = []
+
+    def copy_one(item: str):
+        try:
+            job_id = UUID(item)
+        except ValueError:
+            raise ValueError("Not an id.") from None
+        original = jobs.for_member(conn, workspace_id, job_id, user_id)
+        if original is None:
+            raise ValueError("Video not found.")
+        if original["status"] in ("queued", "running"):
+            raise ValueError("Wait for processing to finish before duplicating this video.")
+        submission = duplicate_request(original)
+        job = jobs.create(conn, workspace_id, UUID(submission["source_id"]), user_id,
+                          str(uuid4()), original["source_seconds"],
+                          creator_id=submission["creator_id"], clip_options=submission["options"])
+        created.append(str(job["id"]))
+        dispatch = getattr(request.app.state, "acquire_dispatch", None)
+        if dispatch is not None:
+            background.add_task(_notify, dispatch, job["id"], job["attempt_id"])
+
+    try:
+        result = bulk_api.run(bulk_api.validate(body.ids), copy_one)
+    except bulk_api.BulkError as refusal:
+        raise HTTPException(422, str(refusal)) from None
+    result["created"] = created
+    return result
 
 
 @router.post("/bulk/delete", response_model=dict)
