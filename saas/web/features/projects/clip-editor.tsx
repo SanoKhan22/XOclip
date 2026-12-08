@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { trim, setHidden, correctWord, setCaptionStyle, setCrop } from "./edit-operations";
+import { Autosaver } from "./edit-autosave";
 
 /**
  * The clip editor (Goals.md G2.4).
@@ -36,6 +37,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState(false);
   const [hiddenOnly, setHiddenOnly] = useState(false);
+  const [autosave, setAutosave] = useState(false);
+  const saver = useRef<Autosaver | null>(null);
   const draft = useRef(draftKey(userId, clipId));
 
   const path = `/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/edit`;
@@ -62,6 +65,11 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    saver.current = new Autosaver({ save: async () => { await saveRef.current("auto"); } });
+    return () => saver.current?.cancel();
+  }, []);
+
   // Changes are mirrored to the draft so a closed tab does not discard work (G2.4.7).
   useEffect(() => {
     const current = storeRef.current;
@@ -81,9 +89,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     // authoritative rather than editing around it.
     store!.apply(change(store!.document));
     rerender();
+    if (autosave) saver.current?.touch();
   }
 
-  async function save() {
+  const saveRef = useRef<(mode: "manual" | "auto") => Promise<void>>(async () => {});
+  saveRef.current = save;
+
+  async function save(mode: "manual" | "auto" = "manual") {
     const current = store!;
     current.markSaving();
     rerender();
@@ -100,13 +112,18 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
       if (outcome.kind === "saved") {
         current.markSaved(outcome.revision, outcome.document);
         clearDraft(window.sessionStorage, draft.current);
+        saver.current?.cancel();
       } else if (outcome.kind === "conflict") {
         current.markConflict(outcome.head ?? { revision: current.revision, document: current.document });
+        // Autosaving through a conflict would overwrite the other tab without anyone choosing to.
+        saver.current?.suspend();
       } else {
         setError(outcome.message);
+        if (mode === "auto") saver.current?.suspend();
       }
     } catch {
       setError("Couldn’t save. Check your connection and try again.");
+      if (mode === "auto") saver.current?.suspend();
     }
     rerender();
   }
@@ -140,7 +157,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
         <div className="storage-note" role="alert">
           <p>Another tab or person saved this clip first. Nothing has been overwritten.</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button type="button" onClick={() => { store.resolveKeepingMine(); rerender(); }}>
+            <Button type="button" onClick={() => { store.resolveKeepingMine(); saver.current?.resume(); rerender(); }}>
               Keep my changes
             </Button>
             <Button type="button" variant="secondary" onClick={() => void reloadHead()}>Use theirs</Button>
@@ -174,6 +191,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
       <label className="clip-option-check">
         <input type="checkbox" checked={hiddenOnly} onChange={(event) => setHiddenOnly(event.target.checked)} />
         Filter hidden words
+      </label>
+      <label className="clip-option-check">
+        <input type="checkbox" checked={autosave} onChange={(event) => {
+          setAutosave(event.target.checked);
+          // Turning it on must not immediately save work the creator has not finished; turning it off stops the timer.
+          if (event.target.checked) { saver.current?.resume(); } else { saver.current?.cancel(); }
+        }} />
+        Save automatically when I pause
       </label>
 
       <ul className="clip-editor-words">
