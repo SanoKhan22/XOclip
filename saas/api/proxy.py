@@ -98,7 +98,18 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     end_us = int(clip.get("end", clip.get("end_seconds", 0)) * 1_000_000)
     key = proxy_key(str(workspace_id), str(clip["attempt_id"]), clip_id, start_us, end_us,
                     str(clip.get("source_etag") or ""))
-    fallback = store.sign_source_preview(clip["source_key"], PROXY_URL_SECONDS)
+    source = conn.execute(
+        """SELECT u.object_key
+           FROM xoclip.job_attempts AS a
+           JOIN xoclip.jobs AS j ON j.id = a.job_id
+           JOIN xoclip.upload_sessions AS u ON u.workspace_id = j.workspace_id AND u.id = j.source_id
+           WHERE a.id = %s AND j.workspace_id = %s""",
+        (clip["attempt_id"], workspace_id),
+    ).fetchone()
+    if source is None:
+        # The artifact outlived its source row; there is nothing to fall back to, so say so rather than 500.
+        raise HTTPException(404, "Clip media is unavailable.")
+    fallback = store.sign_source_preview(source["object_key"], PROXY_URL_SECONDS)
 
     grant = grant_for_clip(store, key, fallback, expires=PROXY_URL_SECONDS,
                            workspace_id=str(workspace_id),
