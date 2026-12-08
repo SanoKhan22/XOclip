@@ -34,7 +34,8 @@ function useClipView() {
 }
 
 export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript, editor }: {
-  transcript?: ReactNode;
+  // A renderer, not a node: the panel needs the selected clip's range, and only ClipReview knows it.
+  transcript?: (clip: Clip) => ReactNode;
   trackChoices?: TrackChoices;
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
@@ -484,7 +485,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   <X size={18} aria-hidden="true" />
                 </Button>
               </div>}
-              {hostedMedia && transcript}
+              {hostedMedia && selected.local && transcript ? transcript(selected) : null}
               {editor && selected.id ? editor(selected.id) : null}
               {(localId || hostedMedia) && selected.local ? (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
@@ -640,7 +641,10 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
       project ? <>
         <CloudProjectBack onBack={onBack} />
         <ProjectView project={project}
-          transcript={project.status === "ready" ? <RecordedTranscript key={path} path={path} token={token} /> : undefined}
+          transcript={project.status === "ready" ? (clip: Clip) => (
+            <RecordedTranscript key={`${path}:${clip.id}`} path={path} token={token}
+              start={clip.local?.start} end={clip.local?.end} />
+          ) : undefined}
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
@@ -687,7 +691,7 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
 }
 
 function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
-  transcript?: ReactNode;
+  transcript?: (clip: Clip) => ReactNode;
   editor?: (clipId: string) => ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;

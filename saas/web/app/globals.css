@@ -195,6 +195,50 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-editor-score { display: inline-block; margin-bottom: 6px; padding: 2px 7px; border-radius: 7px; background: var(--orange); font-size: 12px; font-weight: 650; }
 .clip-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
 
+/* The clip editor (G2.4). These classes were used by clip-editor.tsx before they existed here, so the panel rendered as
+   unstyled flow content and every control landed on top of the next - which is what "completely mixed" looked like. */
+.clip-editor-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line);
+}
+.clip-editor-state {
+  margin-right: auto; padding: 3px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 650; background: var(--surface); color: var(--secondary);
+}
+.clip-editor-state--dirty { background: #fff3e7; color: #97400d; }
+.clip-editor-state--saving { background: #fff3e7; color: #97400d; }
+.clip-editor-state--saved { background: #eef7ee; color: #2f6b34; }
+.clip-editor-state--conflict { background: #fdf3f2; color: #b3261e; }
+
+/* The word list is the transcript surface: a bounded scroll area, so 900 words cannot push the controls off screen. */
+.clip-editor-words {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  max-height: 210px; overflow-y: auto; padding: 8px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
+  list-style: none; margin: 0;
+}
+.clip-editor-word { display: inline-flex; align-items: center; gap: 2px; }
+.clip-editor-word button {
+  border: 1px solid transparent; background: #fff; border-radius: 6px;
+  padding: 2px 6px; font-size: 12.5px; line-height: 1.4; color: var(--ink); cursor: pointer;
+}
+.clip-editor-word button:hover { border-color: var(--line-strong); }
+.clip-editor-word button[aria-pressed="true"] {
+  background: var(--surface); color: var(--secondary); text-decoration: line-through;
+  border-color: var(--line);
+}
+.clip-editor-word input {
+  width: 0; opacity: 0; padding: 0; border: 0; font-size: 12.5px;
+}
+/* The correction box only appears for the word being corrected, so the list does not become a wall of inputs. */
+.clip-editor-word:focus-within input {
+  width: 90px; opacity: 1; padding: 2px 5px;
+  border: 1px solid var(--line-strong); border-radius: 6px; background: #fff;
+}
+.clip-editor-word .sub { font-size: 10.5px; color: var(--secondary); }
+.clip-editor-word.is-hidden { opacity: .55; }
+
+
 @media (max-width: 900px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .rail { flex-direction: row; align-items: center; padding: 9px 16px; gap: 10px; }

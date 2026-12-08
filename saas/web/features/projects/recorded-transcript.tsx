@@ -8,19 +8,26 @@ import { formatTime } from "./local-project";
 type Word = { w: string; s: number; e: number };
 type Transcript = { words: Word[]; source_preview_url: string };
 
-export function RecordedTranscript({ path, token }: { path: string; token: string }) {
+export function RecordedTranscript({ path, token, start, end }: {
+  path: string; token: string;
+  // The selected clip's source range. Without it the panel shows the entire source video, which is not what a creator
+  // means by "view script" while looking at one 15-second clip.
+  start?: number; end?: number;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <section className="my-4" aria-label="Source transcript">
       <Button variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Hide transcript" : "View transcript"}
       </Button>
-      {open && <TranscriptPanel path={path} token={token} />}
+      {open && <TranscriptPanel path={path} token={token} start={start} end={end} />}
     </section>
   );
 }
 
-function TranscriptPanel({ path, token }: { path: string; token: string }) {
+function TranscriptPanel({ path, token, start, end }: {
+  path: string; token: string; start?: number; end?: number;
+}) {
   const [transcript, setTranscript] = useState<Transcript>();
   const [error, setError] = useState("");
   const [missing, setMissing] = useState(false);
@@ -30,7 +37,8 @@ function TranscriptPanel({ path, token }: { path: string; token: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<Transcript>(`${path}/transcript`, token, { signal: controller.signal }).then((result) => {
+    const query = start !== undefined && end !== undefined ? `?start=${start}&end=${end}` : "";
+    request<Transcript>(`${path}/transcript${query}`, token, { signal: controller.signal }).then((result) => {
       if (!controller.signal.aborted) setTranscript(result);
     }, (failure) => {
       if (controller.signal.aborted) return;
@@ -38,7 +46,7 @@ function TranscriptPanel({ path, token }: { path: string; token: string }) {
       else setError("Couldn’t load the transcript.");
     });
     return () => controller.abort();
-  }, [path, token, retry]);
+  }, [path, token, retry, start, end]);
 
   const lines = useMemo(() => {
     const groups: { start: number; text: string }[] = [];
