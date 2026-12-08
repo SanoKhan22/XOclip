@@ -18,3 +18,10 @@ CREATE TABLE IF NOT EXISTS xoclip.clip_shares (
 
 -- Redeeming looks up by hash; listing a clip's shares looks up by clip.
 CREATE INDEX IF NOT EXISTS clip_shares_clip ON xoclip.clip_shares (workspace_id, job_id, clip_id);
+
+-- A new table does NOT inherit the schema's grants, which is why the first live call answered
+-- `InsufficientPrivilege: permission denied for table clip_shares` while every query syntactically succeeded. The API
+-- role needs SELECT/INSERT/UPDATE (issue, redeem, revoke) and never DELETE: a share is revoked, not removed, so the
+-- audit of what was shared stays intact.
+GRANT SELECT, INSERT, UPDATE ON xoclip.clip_shares TO xoclip_stage_api;
+GRANT SELECT ON xoclip.clip_shares TO xoclip_stage_worker;
