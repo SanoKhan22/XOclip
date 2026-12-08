@@ -1,0 +1,111 @@
+# G3.1 + G3.2 — plan
+
+Written before any code. G2.1–G2.5 are complete; this covers the two slices that make an edit **visible**.
+
+## The problem this solves
+
+G2.4 shipped an editor that stores edits and changes nothing on screen. Hiding a word saves to `xoclip.clip_edits`
+and the player keeps streaming an already-rendered MP4 whose captions are burned into the pixels. The owner
+reported exactly this: *"when I save it, when I play a video, it has no effect."*
+
+That is not a bug in G2.4 — it is G3.2 missing. Until the compositor exists, the editor is a form over a database.
+
+## What exists today, measured
+
+| Thing | State |
+| --- | --- |
+| `sign_source_preview()` | Signs **the original uploaded file**. There is no proxy. |
+| Proxy generation in the worker | **None.** `grep -r 'resize\|proxy' saas/workers/` returns nothing. |
+| `ffprobe` | Exists (`probe_mp4`), used only by the Drive ingest path. Uploads are never probed. |
+| CORS on R2 | Not configured anywhere. |
+| Byte ranges | Used server-side (`Range: bytes=0-63` for etag checks), not granted to the browser. |
+
+So G3.1 is not a refinement — the derivative genuinely does not exist, and we currently hand the browser the raw upload.
+
+## What the research says, and where we deliberately differ
+
+`OPUSCLIP_TECH_STACK.md` §3, `OPUSCLIP_DEEP_ARCHITECTURE.md` §3.7 `[CONFIRMED: Network]`:
+
+- A **720p mezzanine**, a separate audio track, a WAV variant and a **peaks binary**, so the editor never touches the
+  original.
+- A **C++→WASM compositor** (`AVEditorEngine`) with `WebCodecs`, `OffscreenCanvas`, Web Workers, and an ONNX
+  speaker-matting model in a worker.
+- Their live gate shows `SeekEditorEngine ms: 0`, `OnDiffRenderPlan end cost time:1387` — a render-plan architecture,
+  not a `<video>` wrapper.
+
+We adopt the **idea** (proxy + local compositing driven by the edit map) and not the **engineering**. A WASM
+compositor is their largest single investment and buys frame-accurate compositing we do not need to ship a working
+editor. The contract agrees: *"Move composition off-thread or adopt WebCodecs only after comparing seek/drag latency,
+dropped frames, device memory and support."*
+
+## Decisions taken
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Preview approach | HTML `<video>` + Canvas2D overlay; **measure before WebCodecs** | The contract requires the comparison first. Adopting WebCodecs up front is speculative work. |
+| Audio | The proxy's own AAC track | No waveform until G3.5, so a separate audio file and a peaks binary would be an encode we cannot use yet. |
+| Legacy remake path | Kept, but behind a flag | Contract: *"Keep the legacy remake path behind the compatibility gate until parity passes."* A creator must not be able to press a button that spends credits by accident. |
+| Proxy scope | The edit window, not the whole source | A 40-minute VOD where the clip is 15 seconds should not transfer 40 minutes. |
+| Rendering | Still none on save | Export remains G3.3. This is the property that makes editing free. |
+
+## Subtasks
+
+### G3.1 — Clean proxy and media grants
+
+**G3.1.1 — probe the source properly.** `ffprobe` every accepted source: duration, dimensions, **rotation**, VFR,
+frame rate, audio streams. Stored on `upload_sessions`. Rotation and VFR are the traps: a 90° phone video crops
+wrongly and a VFR source drifts against the time map that G2.3.3 already relies on.
+
+**G3.1.2 — generate the proxy on the worker.** ffmpeg → 720p max, H.264, `+faststart`, AAC, ~1 s keyframe interval
+(seek granularity), for the edit window only. Attempt-scoped, content-addressed R2 key, so a repeat request is a cache
+hit rather than a second encode.
+
+**G3.1.3 — the grant endpoint.** `GET .../clips/{id}/proxy` → short-lived signed URL for that derivative only, after
+authorization. Refuses another tenant's clip. Quiet fallback to the source preview while the proxy is missing or
+building, so a fresh clip stays usable.
+
+**G3.1.4 — CORS and byte ranges on R2.** Allow the dashboard origin, `GET`, and `Range`. Without CORS the canvas is
+**tainted and unreadable**, which silently kills caption compositing — the failure looks like "captions don't render"
+rather than "CORS". Verify 206/416, the allow-origin header, and a `Max-Age` (OpusClip sends none; preflights are
+49 % of their traffic and we can avoid that entirely).
+
+**G3.1.5 — expiry and refresh.** Sign for minutes. A 403 mid-session refreshes the URL without losing the edit.
+
+### G3.2 — Local compositor v1
+
+**G3.2.1 — the caption painter.** Canvas2D over the video, reading the G2 document: hidden words, corrections,
+caption style. Word visibility comes from the **time map G2.3.3 built** — this is the slice that makes hiding
+"swimming" actually remove it from the screen.
+
+**G3.2.2 — trim playback.** Play only `[source_start, source_end)`. Seek on entry, hard-stop at the end, and respect
+the half-open bound so the last frame is not shown twice.
+
+**G3.2.3 — crop and ratio.** Geometry from the document as a canvas/CSS transform, normalised to the **oriented**
+source — so rotation is handled here rather than patched later.
+
+**G3.2.4 — the frame loop.** `requestVideoFrameCallback` where available, `requestAnimationFrame` otherwise. Repaint
+only when the word index or the document changes, not every frame, or the fan becomes the review.
+
+**G3.2.5 — the fallback.** No canvas or no `requestVideoFrameCallback` → fall back to the server-rendered MP4 with a
+stated limitation. OpusClip does the same (`"speaker cutout unavailable; drawing unoccluded"`).
+
+**G3.2.6 — measure before optimising.** Record edit-to-paint, seek latency, dropped frames and device memory.
+**No WebCodecs and no worker offload unless the numbers demand it.**
+
+## Verification plan
+
+- Unit: probe parsing (rotation, VFR), the proxy key's content addressing, the caption painter's word selection at
+  a given timestamp, trim bounds.
+- Live API: proxy grant returns a signed URL; another tenant's clip is refused; missing proxy falls back.
+- Live browser: hide a word → it disappears from the caption **without a reload and without a render**; trim changes
+  what plays; crop changes the frame.
+- Supabase: `clip_remakes` unchanged throughout.
+- The G3 live gate is **not** in scope here — it needs G3.3's export. G3.1/G3.2 have their own gates below.
+
+### Gate for this goal
+
+1. Hiding a word removes it from the on-screen caption immediately, with `clip_remakes` still 0.
+2. The clip plays its trimmed range only, from a proxy, not the raw upload.
+3. The proxy URL is scoped to one clip and refused for another workspace.
+4. Canvas pixels are readable (CORS proven by reading a pixel, not by inspecting headers).
+5. Seeking inside the clip is under a stated latency, measured rather than felt.
