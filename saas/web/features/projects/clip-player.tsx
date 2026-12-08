@@ -1,0 +1,158 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { EditDocument } from "./edit-document";
+import { captionLines, type Word } from "./caption-painter";
+import { playWindow, shouldStop, type ProxyCoverage } from "./player-time";
+import { FrameScheduler, paintKey } from "./frame-loop";
+
+/**
+ * The local preview (Goals.md G3.2).
+ *
+ * The video element shows the PROXY - the source window with no burned-in captions - and a transparent canvas above it
+ * draws the captions from the edit document. Because the canvas only ever holds text, it is never tainted and needs no
+ * CORS grant; the video is displayed, not read.
+ *
+ * This is why an edit is visible immediately and costs nothing: hiding a word changes what the canvas draws, so the next
+ * frame is different. No render, no upload, no request.
+ */
+
+type Props = {
+  src: string;
+  document: EditDocument;
+  words: Word[];
+  coverage: ProxyCoverage;
+  /** Called when playback reaches the trim's end, so the parent can stop the transport. */
+  onEnded?: () => void;
+  /** Why the preview fell back to a rendered clip, when it did. */
+  fallbackReason?: string;
+};
+
+export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason }: Props) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const scheduler = useRef(new FrameScheduler());
+  const window_ = useRef(playWindow(document, coverage));
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+
+  const draw = useCallback((atSeconds: number) => {
+    const videoEl = video.current;
+    const canvasEl = canvas.current;
+    if (!videoEl || !canvasEl) return;
+    const line = captionLines(document, words, atSeconds);
+    const key = paintKey(document, words, atSeconds);
+    if (!scheduler.current.due(key)) return;
+
+    // Size the backing store to the element, so text is not blurry on a high-density display.
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvasEl.clientWidth || 1;
+    const height = canvasEl.clientHeight || 1;
+    if (canvasEl.width !== Math.round(width * ratio) || canvasEl.height !== Math.round(height * ratio)) {
+      canvasEl.width = Math.round(width * ratio);
+      canvasEl.height = Math.round(height * ratio);
+      scheduler.current.reset();
+    }
+    const context = canvasEl.getContext("2d");
+    if (!context) return;
+
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
+    if (line.length === 0) return;
+
+    const size = Math.max(14, Math.round(width / 16));
+    context.font = `700 ${size}px system-ui, sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "alphabetic";
+    context.lineJoin = "round";
+    // A stroke behind the fill is what keeps a caption readable over both a bright sky and a dark room.
+    context.lineWidth = Math.max(3, size / 7);
+    context.strokeStyle = "rgba(0,0,0,.82)";
+    context.fillStyle = "#fff";
+    const y = height - size * 1.3;
+    ctxText(context, line[0].text, width / 2, y, width - size);
+  }, [document, words]);
+
+  // The paint loop. requestVideoFrameCallback fires per decoded frame; requestAnimationFrame is the fallback when it does
+  // not exist, at the cost of painting on ticks rather than frames.
+  useEffect(() => {
+    const videoEl = video.current;
+    if (!videoEl) return;
+    let cancelled = false;
+    let handle: number | undefined;
+
+    const tick = () => {
+      if (cancelled) return;
+      const now = videoEl.currentTime;
+      if (shouldStop(now, window_.current)) {
+        videoEl.pause();
+        onEnded?.();
+        return;
+      }
+      draw(now + (playWindow(document, coverage).fromSeconds));
+      schedule();
+    };
+
+    const schedule = () => {
+      if (cancelled) return;
+      if (typeof videoEl.requestVideoFrameCallback === "function") {
+        handle = videoEl.requestVideoFrameCallback(tick);
+      } else {
+        handle = requestAnimationFrame(tick);
+      }
+    };
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (handle !== undefined) {
+        if (typeof videoEl.cancelVideoFrameCallback === "function") videoEl.cancelVideoFrameCallback(handle);
+        else cancelAnimationFrame(handle);
+      }
+    };
+  }, [draw, document, coverage, onEnded]);
+
+  // Redraw once on mount and whenever the document changes, even if the video is paused: an edit made while paused must be
+  // visible immediately, which is the entire point of the slice.
+  useEffect(() => {
+    const videoEl = video.current;
+    if (!videoEl || !ready) return;
+    const from = window_.current.fromSeconds;
+    draw(videoEl.currentTime > 0 ? videoEl.currentTime : from);
+  }, [draw, ready]);
+
+  useEffect(() => {
+    try { window_.current = playWindow(document, coverage); }
+    catch { window_.current = { fromSeconds: 0, toSeconds: 0 }; }
+  }, [document, coverage]);
+
+  return (
+    <div className="clip-player">
+      <video ref={video} src={src} playsInline preload="auto" controls={false}
+        onLoadedMetadata={() => {
+          const target = window_.current.fromSeconds;
+          // Seek to the trim's start before the first paint, so the preview never shows a frame the trim excluded.
+          if (video.current && Math.abs(video.current.currentTime - target) > 0.05) {
+            video.current.currentTime = target;
+          }
+          setReady(true);
+        }}
+        onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")} />
+      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
+      {error && <p className="clip-player-note" role="alert">{error}</p>}
+      {fallbackReason && <p className="clip-player-note">{fallbackReason}</p>}
+    </div>
+  );
+}
+
+/** Draw text, shrinking the font until it fits, so a long line is not clipped off the edges. */
+function ctxText(context: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number) {
+  let size = parseFloat(/(\d+(?:\.\d+)?)px/.exec(context.font)?.[1] ?? "24");
+  const family = context.font.replace(/^\d+(?:\.\d+)?px\s*/, "");
+  while (context.measureText(text).width > maxWidth && size > 10) {
+    size -= 1;
+    context.font = `700 ${size}px ${family}`;
+  }
+  context.strokeText(text, x, y);
+  context.fillText(text, x, y);
+}

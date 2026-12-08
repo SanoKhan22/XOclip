@@ -236,6 +236,14 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   border: 1px solid var(--line-strong); border-radius: 6px; background: #fff;
 }
 .clip-editor-word .sub { font-size: 10.5px; color: var(--secondary); }
+
+/* The local preview (G3.2). The canvas sits ON TOP of the video and holds only captions, which is why it is never
+   tainted and needs no CORS grant. Without positioning here the canvas renders below the video and captions look absent. */
+.clip-player { position: relative; width: 100%; max-width: 360px; margin: 0 auto; background: #000; border-radius: 10px; overflow: hidden; }
+.clip-player video { display: block; width: 100%; height: auto; }
+.clip-player-captions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.clip-player-note { padding: 6px 8px; font-size: 11.5px; color: var(--secondary); background: var(--surface); }
+
 .clip-editor-word.is-hidden { opacity: .55; }
 
 

@@ -7,6 +7,7 @@ import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { trim, setHidden, correctWord, setCaptionStyle, setCrop } from "./edit-operations";
 import { Autosaver } from "./edit-autosave";
+import { ClipPlayer } from "./clip-player";
 import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
 
 /**
@@ -40,6 +41,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   const attempts = useRef(0);
   const [hiddenOnly, setHiddenOnly] = useState(false);
   const [autosave, setAutosave] = useState(false);
+  const [proxy, setProxy] = useState<{ url: string; kind: string; fallback: boolean } | null>(null);
   const saver = useRef<Autosaver | null>(null);
   const draft = useRef(draftKey(userId, clipId));
   // Declared with the other hooks, NOT after the early returns below: a hook reached only on some renders changes the
@@ -92,6 +94,17 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   }, [endpoint, path, token]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // The proxy is what the overlay draws over: the source window, no burned-in captions.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/proxy`,
+      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => { if (!controller.signal.aborted && body) setProxy(body); })
+      .catch(() => { /* the rendered clip stays as the fallback */ });
+    return () => controller.abort();
+  }, [endpoint, jobId, clipId, token]);
 
   useEffect(() => {
     saver.current = new Autosaver({ save: async () => { await saveRef.current("auto"); } });
@@ -165,6 +178,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
 
   return (
     <section className="clip-editor" aria-label="Edit clip">
+      {/* The preview lives here rather than in the stage, because only this component has the document. */}
+      {proxy && store && (
+        <ClipPlayer src={proxy.url} document={store.document} words={words}
+          coverage={{ startUs: store.document.segments[0].source_start_us,
+                      endUs: store.document.segments[store.document.segments.length - 1].source_end_us }}
+          fallbackReason={proxy.kind === "source" ? "Previewing the original video while the clip proxy is prepared." : undefined} />
+      )}
       <div className="clip-editor-bar">
         <span role="status" className={`clip-editor-state clip-editor-state--${store.state}`}>
           {store.state === "saving" && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
