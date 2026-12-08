@@ -58,3 +58,42 @@ def proxy_command(source: str, output: str, start_us: int, end_us: int,
         "-movflags", "+faststart",
         output,
     ]
+
+
+from enum import Enum
+
+
+class ProxyOutcome(str, Enum):
+    CACHED = "cached"
+    BUILT = "built"
+
+
+def build_proxy(store, key: str, source: str, start_us: int, end_us: int, scratch,
+                *, runner=None) -> ProxyOutcome:
+    """Encode the proxy if it is not already there, and publish it only if the encode produced something.
+
+    Idempotent by design: the head check is the cache. A creator opening the same clip repeatedly, or seeking, must not
+    pay for a second encode - that is the whole point of the content-addressed key.
+
+    Publishing happens only after a non-empty output exists, because a stored empty object would be served by a later
+    grant as a video that cannot play, which looks like corruption rather than a failed build.
+    """
+    from pathlib import Path
+
+    if store.head_object_size(key):
+        return ProxyOutcome.CACHED
+
+    if runner is None:
+        from studio.media import run as runner
+
+    scratch = Path(scratch)
+    output = scratch / (Path(key).name + ".proxy.mp4")
+    try:
+        runner(proxy_command(source, str(output), start_us, end_us), timeout=900)
+        if not output.exists() or output.stat().st_size == 0:
+            raise RuntimeError("The proxy encode produced no output.")
+        store.put_artifact(key, output)
+        return ProxyOutcome.BUILT
+    finally:
+        # A 40-minute source proxied repeatedly would otherwise fill the worker's disk.
+        output.unlink(missing_ok=True)

@@ -64,6 +64,15 @@ def main() -> int:
                 ("reusing the words of a video", ["tests/test_transcript_cache.py"]),
                 ("connecting YouTube, Instagram, Facebook and TikTok", ["tests/test_connect.py"]),
                 ("the new-version notice", ["tests/test_updates.py"]),
+                # G2.3-G2.5 and G3.1. These were written as runnable unittest files but never registered here, so the
+                # aggregating runner silently skipped them and only a direct invocation exercised them.
+                ("the edit document and its time map", ["tests/test_edl_document.py"]),
+                ("mapping source time to output time", ["tests/test_edl_timemap.py"]),
+                ("the edit API contract", ["tests/test_edit_api_contract.py"]),
+                ("probing a source for rotation and frame rate", ["tests/test_media_probe.py"]),
+                ("naming and encoding a proxy", ["tests/test_proxy_key.py"]),
+                ("building a proxy once and reusing it", ["tests/test_proxy_build.py"]),
+                ("granting a proxy URL without leaking the source", ["tests/test_proxy_grant.py"]),
                 ("no limits by default", ["tests/test_limits.py"]),
                 ("captions never overlap, stuck clips, sentence endings", ["tests/test_stuck.py"]),
                 ("ad breaks and frozen screens", ["tests/test_static.py"]),
