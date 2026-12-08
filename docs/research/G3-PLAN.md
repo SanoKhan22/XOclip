@@ -109,3 +109,32 @@ stated limitation. OpusClip does the same (`"speaker cutout unavailable; drawing
 3. The proxy URL is scoped to one clip and refused for another workspace.
 4. Canvas pixels are readable (CORS proven by reading a pixel, not by inspecting headers).
 5. Seeking inside the clip is under a stated latency, measured rather than felt.
+
+## Progress — round 1
+
+| Subtask | State |
+| --- | --- |
+| G3.1.1 probe | **done** — `MediaProbe` with rotation, VFR, oriented dimensions; 13 tests plus real-media validation |
+| G3.1.2 proxy generate | **partly done** — `proxy_key`, `proxy_command`, `build_proxy` all verified against real ffmpeg; queue table applied; **not yet wired to a dispatch**, so nothing calls it in production |
+| G3.1.3 grant | **done** — route registered, refusal and quiet fallback verified by test; returns the source preview until a proxy exists |
+| G3.1.4 CORS | **not started** |
+| G3.1.5 expiry/refresh | **not started** |
+| G3.2.1–G3.2.6 | **not started** |
+
+### What real media caught that fixtures did not
+
+Every one of these failed **silently as rotation = 0**, which is exactly the wrong-axis crop the probe exists to prevent:
+
+1. `stream_side_data=rotation` is not a valid `-show_entries` selector — ffprobe answers with an empty document and exit 0.
+2. Naming fields inside `stream=...` collapses `side_data_list` to `[{}]`.
+3. ffmpeg **auto-rotates on transcode**, so a file encoded without `-noautorotate` has the rotation baked into pixels and
+   reads as 0. The test fixture had to be built with `-noautorotate -display_rotation 90` to reproduce what a phone
+   actually uploads.
+
+Also found: a fabricated "VFR" file was not VFR at all (identical nominal and average rates). A genuinely irregular PTS
+was needed before the flag could be trusted.
+
+### Verification gap closed
+
+`tests/run.py` never listed the G2.3–G2.5 or G3.1 suites. The aggregating run reported green while seven suites were
+never executed. Now registered; the full run is 36 suites, failing only the pre-existing `the new-version notice`.
