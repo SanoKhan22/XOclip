@@ -23,11 +23,25 @@ test("ClipReview renders the editor for the selected clip", () => {
   assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview\)/);
 });
 
-test("the stage prefers the local compositor over the rendered clip", () => {
+test("the stage shows the local compositor when the creator asks for it", () => {
   // Found live: the compositor was mounted in the 170px sidebar while a 477px rendered MP4 - captions burned in - played
   // on the stage. Hiding a word appeared to do nothing because the big video was not the composited one.
-  assert.match(source, /: localPreview \? \(/);
+  //
+  // Then the owner asked for the OPPOSITE of a replacement: "there will be two videos. First, the default video which is
+  // already generated... and then we will have the edits applied, and we can see those edits in real time." Replacing the
+  // finished clip outright had meant the only way to see what was actually made was to download it, so the stage now
+  // switches between the two and the finished clip is what it opens on.
+  assert.match(source, /: localPreview && surface === "edit" \? \(/);
   assert.match(source, /<ClipPlayer src=\{localPreview\.src\}/);
+});
+
+test("the finished clip is still reachable, and is what the stage opens on", () => {
+  // Two videos, not one. Without this a creator cannot tell a rendering problem from an edit.
+  assert.match(source, /useState<"clip" \| "edit">\("clip"\)/, "opens on the finished clip");
+  assert.match(source, /Final clip/);
+  assert.match(source, /Your edits/);
+  // The switch must only appear when there is actually an edit to show.
+  assert.match(source, /localPreview && \(\s*<div className="clip-stage-switch"/);
 });
 
 test("the construction site forwards the preview callback", () => {

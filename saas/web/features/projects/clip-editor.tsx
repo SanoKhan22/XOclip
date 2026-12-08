@@ -22,7 +22,11 @@ type Word = { id: string; w: string; s: number; e: number };
 /** What the stage needs to render the local preview. Exported so the inspector can hold it without redeclaring the shape. */
 export type Preview = { src: string; document: EditDocument; words: Word[];
                         coverage: { startUs: number; endUs: number }; fallback: boolean;
-                        revision: number };
+                        revision: number;
+                        // The source's intrinsic size, when the caller already knows it. Optional: the player reads
+                        // `videoWidth`/`videoHeight` from the element when it is absent, which is where the layout
+                        // geometry comes from and therefore what makes "Full frame + blurred fill" look like itself.
+                        sourceSize?: { w: number; h: number } | null };
 
 const STATE_LABEL: Record<EditState, string> = {
   clean: "Saved",

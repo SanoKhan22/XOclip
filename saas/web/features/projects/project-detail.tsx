@@ -48,6 +48,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // MP4 has captions burned into its pixels, so showing it next to the editor means the creator watches a video that
   // ignores every edit they make.
   const [localPreview, setLocalPreview] = useState<Preview | null>(null);
+  // Which picture the stage shows. The owner asked for both, explicitly: "the default video which is already
+  // generated" and "the edits applied", so a creator can compare the clip that exists against the one they are
+  // shaping. Without the switch the editor silently replaced the finished clip, and the only way to see what was
+  // actually made was to download it.
+  const [surface, setSurface] = useState<"clip" | "edit">("clip");
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
 
@@ -456,15 +461,29 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 </button></li>
               ))}</ol>
             </nav>}
+            {localPreview && (
+              <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
+                <button type="button" aria-pressed={surface === "clip"}
+                  className={surface === "clip" ? "is-on" : undefined} onClick={() => setSurface("clip")}>
+                  Final clip
+                </button>
+                <button type="button" aria-pressed={surface === "edit"}
+                  className={surface === "edit" ? "is-on" : undefined} onClick={() => setSurface("edit")}>
+                  Your edits
+                </button>
+              </div>
+            )}
             <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
               {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
                   : <p className="clip-stage-state" role="status">Loading clip…</p>
-              ) : localPreview ? (
-                // The proxy, with captions drawn from the edit document. This is the surface an edit is visible on.
+              ) : localPreview && surface === "edit" ? (
+                // The proxy, with captions drawn from the edit document. This is the surface an edit is visible on, and it
+                // mirrors the renderer: the same fonts, sizes, grouping and pop, checked by caption-style.test.mjs.
                 <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
                   coverage={localPreview.coverage}
+                  sourceSize={localPreview.sourceSize}
                   fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
                   revision={localPreview.revision} />
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline

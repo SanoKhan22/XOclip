@@ -1,5 +1,27 @@
 @import "tailwindcss";
 
+/* The renderer's own caption fonts (G3.2.1). The engine burns captions with these exact files, so the preview must draw
+   with them too: a fallback face measures differently, which moves every word and makes the preview look unlike the
+   export even when the sizes are right. The family names match `FONT_FILES` in studio/render.py. */
+@font-face {
+  font-family: "Poppins ExtraBold";
+  src: url("/fonts/Poppins-ExtraBold.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: block; /* never draw a caption in a fallback face and then swap: block waits instead */
+}
+@font-face {
+  font-family: "Anton";
+  src: url("/fonts/Anton-Regular.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Archivo Black";
+  src: url("/fonts/ArchivoBlack-Regular.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: block;
+}
+
 /* Tailwind reads these, so a screen writes bg-surface or text-ink instead of an arbitrary value. */
 @theme inline {
   --color-ink: var(--ink);
@@ -187,6 +209,18 @@ a, button { cursor: pointer; }
 .clip-dialog::backdrop { background: rgb(30 22 18 / 68%); }
 body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-editor { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 450px); }
+/* Two videos, not one: the finished clip and the edit in progress. The owner asked for both by name - "the default
+   video which is already generated" and "the edits applied" - so a creator can see what was made against what they are
+   shaping. Hover changes colour only, per the house style. */
+.clip-stage-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--surface);
+  border: 1px solid var(--line); margin: 0 auto 8px; }
+.clip-stage-switch button { border: 0; background: transparent; color: var(--secondary); font-size: 11.5px;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer; }
+.clip-stage-switch button:hover { color: var(--ink); }
+.clip-stage-switch button.is-on { background: var(--espresso); color: #fff; }
+.clip-stage-switch button:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+.clip-stage-switch + .clip-stage { margin-top: 0; }
+
 .clip-stage { display: grid; place-items: center; background: var(--espresso); }
 .clip-stage video { width: 100%; max-height: calc(100dvh - 38px); aspect-ratio: 9/16; object-fit: contain; }
 .clip-editor-panel { display: flex; flex-direction: column; gap: 12px; padding: 22px; font-size: 14px; overflow-wrap: anywhere; }
@@ -256,7 +290,20 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-player-time { flex: 0 0 auto; font-size: 11.5px; color: #fff; font-variant-numeric: tabular-nums; }
 
 .clip-player video { display: block; width: 100%; height: auto; }
+/* The sharp foreground band. The renderer composites a blurred copy of the whole frame behind a scaled-down sharp band;
+   the browser does the same thing in CSS, so the layout a creator picks looks the way the export will look. */
+.clip-player-band, .clip-player-band-full { position: relative; width: 100%; }
+.clip-player-band-full { display: block; }
+.clip-player-band { display: block; }
+.clip-player-fill { display: block; pointer-events: none; }
+/* The aspect box: a 9:16 frame whatever the source, exactly as the renderer always writes 1080x1920. */
+.clip-player-band-full > video, .clip-player-band > video { display: block; width: 100%; height: 100%; }
+.clip-player:not(:has(.clip-player-fill)) .clip-player-band-full { aspect-ratio: 9 / 16; background: #000; }
+.clip-player { aspect-ratio: 9 / 16; }
+.clip-player:has(.clip-player-band-full) { aspect-ratio: 9 / 16; }
 .clip-player-captions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.clip-player-layout { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 999px;
+  background: rgba(0,0,0,.55); color: #fff; font-size: 10.5px; letter-spacing: .01em; pointer-events: none; }
 .clip-player-note { padding: 6px 8px; font-size: 11.5px; color: var(--secondary); background: var(--surface); }
 /* Crop (G3.2.3): scale the video up so the crop region fills the box, then offset it by the crop's origin. Doing this with a
    transform rather than by drawing the video into a canvas keeps the caption canvas free of cross-origin pixels. */
