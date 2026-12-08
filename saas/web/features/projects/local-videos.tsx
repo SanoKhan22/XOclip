@@ -86,11 +86,22 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
   }, [selectedJob]);
   const cloud = useHostedDashboard(hosted, "/videos/", listOpened || !selectedJob, undefined, selectedJob);
 
+  // Scroll is restored by hand because this page returns from the inspector through its own handler rather than a
+  // browser back navigation, so the native restoration does not run (Goals.md G2.1: return to the same selection and
+  // scroll state).
+  const listScroll = useRef(0);
+  useEffect(() => {
+    if (selectedJob) return;
+    // On returning to the list, put the creator back where they were rather than at the top.
+    if (listScroll.current > 0) window.scrollTo({ top: listScroll.current });
+  }, [selectedJob]);
+
   function openHostedJob(id: string, clip?: string) {
     if (selectedJob === id && !clip) {
       document.querySelector<HTMLElement>('[aria-label="Clip job"]')?.focus();
       return;
     }
+    listScroll.current = window.scrollY;
     const url = new URL(location.href);
     url.searchParams.set("job", id);
     if (clip) url.searchParams.set("clip", clip);
