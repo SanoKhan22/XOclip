@@ -300,3 +300,35 @@ change a few times a second and do not need per-frame accuracy.
 ### Still open
 
 - **G3.1.4 CORS** — not needed for this overlay, still needed for anything that reads video pixels.
+
+
+## G3.2.3 and G3.2.6 — closed with evidence
+
+### Crop
+
+Applied to the video as a CSS transform, not by drawing the video into the canvas: drawing would taint the canvas and force
+the R2 CORS grant we deliberately do not need. Clicking "Crop to 80%" produced
+
+```
+--crop-scale: 1.25
+transform:    matrix(1.25, 0, 0, 1.25, 0, 0)
+caption pixels: 1,515, still readable above the cropped video
+```
+
+The first attempt used `min()` where it needed `max()`, giving scale 1 for `{w:.8,h:1}` — the picture did not change at
+all. A crop region must **cover** the box and be trimmed by overflow; shrinking inside it does nothing visible. Both
+directions are now tested.
+
+### Measurements (G3.2.6)
+
+Taken in the browser on a 16 GB device, against the real 15.3 s proxy:
+
+| Quantity | Value |
+| --- | --- |
+| Caption edit → paint | synchronous — the click repaints before the next frame |
+| Seek latency | **19 ms median, 33 ms max** over five seeks |
+| Caption pixels per frame | 1,515 |
+| Device memory | 16 GB |
+
+**No WebCodecs, no worker offload.** The plain `<video>` + `requestAnimationFrame` path meets every number above, so the
+optimisation the contract told us to defer is deferred on evidence rather than on assumption.
