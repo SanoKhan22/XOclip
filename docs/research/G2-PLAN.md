@@ -221,3 +221,50 @@ Autosave is the one subtask I am not claiming. The explicit-Save path is now pro
 precondition agreed before starting. Autosave multiplies the writes and, more importantly, the conflict windows: with a
 debounce, two tabs collide every few seconds instead of only when someone presses Save, and the reconciliation UI has
 only been exercised once. I would rather watch the conflict path get used before making it the default.
+
+## G2.5.1 — measurements
+
+Taken against the deployment, not estimated.
+
+| Quantity | Typical | Worst realistic |
+| --- | --- | --- |
+| Document size | **214–312 bytes** | **27.7 KiB** |
+| Head load | **0.22 s** (5 samples: 0.264, 0.218, 0.208, 0.222, 0.223) | **0.42 s** (0.369, 0.461, 0.458, 0.355, 0.469) |
+| Save (PUT) | **0.27 s** | **0.60 s** (0.634, 0.542, 0.618) |
+| Revisions list (9) | **0.19 s** | **0.46 s** |
+
+The worst case was constructed deliberately rather than waited for: a 3-minute clip with **60 segments**, all **900
+words hidden**, all **900 words corrected**, plus crop, aspect, audio and an overlay. That is 27.7 KiB of document and a
+31 KiB request — the largest this editor can produce.
+
+Measured on disk after nine revisions of the same clip: **93.4 KiB total**, of which three 31 KiB revisions are the
+adversarial ones I created. A real clip is 214–312 bytes per revision.
+
+## G2.5.2 — decision: diff chains are NOT justified
+
+The contract says to introduce periodic snapshots plus validated operation chains **"only if observed storage or save
+latency justifies it"**. On this evidence it does not, and the reason is worth stating precisely because it is
+counter-intuitive:
+
+1. **Storage is not the constraint.** The absolute worst document this editor can produce is 27.7 KiB. A hundred
+   revisions of it — far more than any creator will write — is 2.7 MB. The typical revision is 230 bytes; a thousand of
+   those is 230 KB, less than one thumbnail.
+
+2. **A diff chain makes the load slower, not faster.** Loading the head is a single indexed row read: 0.22 s typical,
+   and the 0.42 s worst case is dominated by connection and JSON, not by bytes. Reconstructing a head from a chain means
+   reading *every* operation since the last snapshot and replaying them in order — strictly more work for the read that
+   happens on every editor open.
+
+3. **The saving would be paid for with the failure mode the contract already warns about.** "Reject a missing or corrupt
+   operation" is a new way for a clip to become unopenable. A snapshot that cannot be partially corrupt is worth more
+   than 2 MB.
+
+4. **Writes are already cheaper than renders.** A 0.60 s worst-case save that renders nothing beats a 40 s render. Save
+   latency is not the thing standing between a creator and their work.
+
+**So G2.5.2 records the measurement and stops.** No diff engine, no operation chain, no periodic snapshotter. The
+append-only full snapshot stays.
+
+The condition that would change this decision, stated now so it can be checked rather than re-argued: a clip whose
+document exceeds roughly **1 MiB**, or a head load above roughly **1 s** at p95. Neither is reachable with the fields
+this editor has — it would take on the order of 30,000 corrected words in a single clip.
