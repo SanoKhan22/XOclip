@@ -175,8 +175,16 @@ queued could never be retried by any later request. The spawn now depends on the
 
 ### G3.1.4 CORS — blocked, and this blocks G3.2
 
-`Access-Control-Allow-Origin` is **absent** from the proxy response. Without it the canvas is tainted and
-`getImageData` throws, so the compositor cannot read a pixel.
+Proven in Chromium, not inferred: loading the granted proxy into a `<video>`, seeking to a real frame and calling
+`getImageData` throws
+
+```
+SecurityError: Failed to execute 'getImageData' on 'CanvasRenderingContext2D':
+The canvas has been tainted by cross-origin data.
+```
+
+An early test returned "READABLE" and was wrong: the pixel came back `[0,0,0,0]` because nothing had been drawn yet.
+A blank canvas reads fine even when tainted — the check only means something once a real frame is painted.
 
 `scripts/configure_r2_cors.py` is written and its policy is tested (6/6). Applying it fails:
 
