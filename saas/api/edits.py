@@ -29,7 +29,7 @@ from saas.data import artifacts, edits, jobs, workspaces
 from .dependencies import Database, UserId
 from .edl import EdlDocument, EdlError, from_clip, hash_document
 
-CLIP_EDIT = "/{job_id}/clips/{clip_id}/edit"
+CLIP_EDIT = "/jobs/{job_id}/clips/{clip_id}/edit"
 
 router = APIRouter(prefix="/v1/workspaces/{workspace_id}", tags=["Edits"])
 
