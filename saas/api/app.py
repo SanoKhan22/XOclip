@@ -26,6 +26,7 @@ from .library import router as library_router
 from .ops import router as ops_router
 from .public_sources import router as public_sources_router
 from .edits import router as edits_router
+from .proxy import router as proxy_router
 from .remakes import router as remakes_router
 from .settings import Settings
 from .timing import RequestTiming
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None, *, auth_transport: httpx.BaseTr
     app.include_router(ops_router)
     app.include_router(remakes_router)
     app.include_router(edits_router)
+    app.include_router(proxy_router)
     # Public, session-free routes for the signed-out Home composer (roadmap 03a).
     app.include_router(public_sources_router)
 

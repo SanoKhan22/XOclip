@@ -149,6 +149,20 @@ class R2Store:
                           ResponseContentDisposition=f'{disposition}; filename="xoclip-{clip_id}.mp4"',
                           ResponseCacheControl="private, no-store")
 
+    def sign_proxy(self, key, expires):
+        # A proxy is fetched by a <video> element, so it must be an inline GET with ranges allowed. `no-store` keeps it out
+        # of shared caches: this is one creator's footage behind a short-lived signature.
+        return self._sign("get_object", key, expires, ResponseContentType="video/mp4",
+                          ResponseContentDisposition="inline", ResponseCacheControl="private, no-store")
+
+    def head_object_size(self, key):
+        """Size in bytes, or None when the object is absent. Used to decide whether a proxy has been built yet."""
+        try:
+            head = self._call("head_object", key, missing=("404", "NotFound", "NoSuchKey"))
+        except StorageUnavailable:
+            return None
+        return int(head["ContentLength"]) if head else None
+
     def sign_source_preview(self, key, expires):
         return self._sign("get_object", key, expires, ResponseContentType="video/mp4",
                           ResponseContentDisposition="inline", ResponseCacheControl="private, no-store")
