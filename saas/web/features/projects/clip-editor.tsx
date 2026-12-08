@@ -7,6 +7,7 @@ import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { trim, setHidden, correctWord, setCaptionStyle, setCrop } from "./edit-operations";
 import { Autosaver } from "./edit-autosave";
+import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
 
 /**
  * The clip editor (Goals.md G2.4).
@@ -35,7 +36,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   const [, tick] = useState(0);
   const rerender = useCallback(() => tick((n) => n + 1), []);
   const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState(false);
+  const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
+  const attempts = useRef(0);
   const [hiddenOnly, setHiddenOnly] = useState(false);
   const [autosave, setAutosave] = useState(false);
   const saver = useRef<Autosaver | null>(null);
@@ -47,12 +49,28 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
   const path = `/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/edit`;
 
   const load = useCallback(async () => {
-    setLoadError(false);
+    setLoadFailure(null);
+    let status = 0;
     try {
       const response = await fetch(`${endpoint}${path}`, {
         headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
       });
-      if (!response.ok) throw new Error("load");
+      status = response.status;
+      if (!response.ok) {
+        const kind = classifyLoadFailure(status);
+        // A transient failure retries a few times with a backoff before it is shown: a network blip is not a broken
+        // clip, and making a creator press "try again" for something that would have recovered is a worse experience
+        // than waiting a second. Bounded, so a real outage still surfaces instead of spinning forever.
+        if (shouldRetry(status) && attempts.current < 3) {
+          attempts.current += 1;
+          setLoadFailure(kind);
+          setTimeout(() => { void load(); }, 400 * 2 ** (attempts.current - 1));
+          return;
+        }
+        setLoadFailure(kind);
+        return;
+      }
+      attempts.current = 0;
       const head = await response.json();
       // A draft is only offered when it was made against the revision we just loaded; otherwise it would silently
       // overwrite someone else's save the moment it is restored.
@@ -62,7 +80,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
       rerender();
       setError("");
     } catch {
-      setLoadError(true);
+      // No response at all - a dropped connection, which is transient by nature.
+      if (attempts.current < 3) {
+        attempts.current += 1;
+        setLoadFailure("transient");
+        setTimeout(() => { void load(); }, 400 * 2 ** (attempts.current - 1));
+        return;
+      }
+      setLoadFailure("transient");
     }
   }, [endpoint, path, token]);
 
@@ -80,9 +105,11 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words }: {
     if (current.dirty) writeDraft(window.sessionStorage, draft.current, current.document, current.revision);
   });
 
-  if (loadError) {
-    return <div><p role="alert">Couldn’t load this clip’s edit.</p>
-      <Button type="button" className="mt-2" onClick={() => void load()}>Try again</Button></div>;
+  if (loadFailure) {
+    return <div>
+      <p role="alert">{loadMessage(loadFailure)}</p>
+      <Button type="button" className="mt-2" onClick={() => { attempts.current = 0; void load(); }}>Try again</Button>
+    </div>;
   }
   const store = storeRef.current;
   if (!store) return <p role="status">Loading the edit…</p>;
