@@ -251,7 +251,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   const visible = words.filter((word) => !hiddenOnly || store.document.captions.hidden.includes(word.id));
 
   return (
-    <section className="clip-editor" aria-label="Edit clip">
+    <section className="clip-edit-body" aria-label="Edit clip">
 
       <div className="clip-editor-bar">
         <span role="status" className={`clip-editor-state clip-editor-state--${store.state}`}>

@@ -227,7 +227,10 @@ a, button { cursor: pointer; }
 .clip-dialog { position: fixed; margin: auto; width: min(790px, calc(100% - 32px)); max-height: calc(100dvh - 32px); border: 1px solid var(--line); border-radius: 12px; background: white; color: var(--ink); }
 .clip-dialog::backdrop { background: rgb(30 22 18 / 68%); }
 body:has(.clip-dialog[open]) { overflow: hidden; }
-.clip-editor { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 450px); }
+/* `.clip-editor` is the DIALOG's three-panel grid and nothing else. It used to be the editor component's own class as
+   well, so this rule turned the editor's internal sections into a two-column grid - the panel the owner screenshotted as
+   broken. The component now has its own name, `.clip-edit-body`. */
+.clip-dialog .clip-editor { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 450px); }
 /* Two videos, not one: the finished clip and the edit in progress. The owner asked for both by name - "the default
    video which is already generated" and "the edits applied" - so a creator can see what was made against what they are
    shaping. Hover changes colour only, per the house style. */
