@@ -47,10 +47,11 @@ test("no trailing chip after the last word", () => {
   assert.deepEqual(flow.map((i) => i.kind), ["word"]);
 });
 
-test("the chip records where the pause happened, for a future trim", () => {
+test("the chip carries both edges of the silence, so it can be cut", () => {
   const flow = transcriptFlow([W("a", "one", 1, 1.5), W("b", "two", 2.09, 2.5)]);
   const pause = flow.find((i) => i.kind === "pause");
-  assert.ok(Math.abs(pause.at - 1.5) < 1e-9, "the pause starts where the word ended");
+  assert.ok(Math.abs(pause.at - 1.5) < 1e-9, "starts where the word ended");
+  assert.ok(Math.abs(pause.until - 2.09) < 1e-9, "ends where the next word starts");
 });
 
 test("a word is spoken once the playhead reaches its end", () => {

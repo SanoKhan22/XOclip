@@ -112,3 +112,50 @@ export function setLayout(document: EditDocument, layout: string): EditDocument 
   next.geometry = { ...next.geometry, layout };
   return next;
 }
+
+/**
+ * Remove the silence between two words, by splitting the clip there.
+ *
+ * This is what the transcript's pause chip does. The document becomes two segments - before the gap and after it - and the
+ * renderer joins them (`studio/render.py::_join`), so the cut is real in the exported file rather than only on screen.
+ *
+ * Refused when the gap touches either edge, because "removing" a silence at the start or the end is just a trim and there
+ * would be nothing left to join. Refused when neither side survives the minimum length, since a clip whose only content was
+ * the gap is not a clip.
+ */
+export function cutGap(document: EditDocument, gapStartUs: number, gapEndUs: number): EditDocument {
+  if (!Number.isInteger(gapStartUs) || !Number.isInteger(gapEndUs)) {
+    throw new Error("Pause times must be whole microseconds.");
+  }
+  if (gapEndUs <= gapStartUs) throw new Error("That pause has no length.");
+
+  const next = clone(document);
+  const pieces: { source_start_us: number; source_end_us: number }[] = [];
+  for (const segment of next.segments) {
+    // Keep the part before the gap...
+    const beforeEnd = Math.min(segment.source_end_us, gapStartUs);
+    if (beforeEnd > segment.source_start_us) {
+      pieces.push({ source_start_us: segment.source_start_us, source_end_us: beforeEnd });
+    }
+    // ...and the part after it.
+    const afterStart = Math.max(segment.source_start_us, gapEndUs);
+    if (segment.source_end_us > afterStart) {
+      pieces.push({ source_start_us: afterStart, source_end_us: segment.source_end_us });
+    }
+  }
+
+  if (pieces.length < 2) {
+    throw new Error("That pause is at the edge of the clip, so there is nothing to join. Use the trim handles instead.");
+  }
+
+  let cursor = 0;
+  next.segments = pieces.map((piece) => {
+    const placed = { ...piece, output_start_us: cursor };
+    cursor += piece.source_end_us - piece.source_start_us;
+    return placed;
+  });
+  if (cursor / US < MIN_SECONDS) {
+    throw new Error(`A clip must be at least ${MIN_SECONDS} seconds long.`);
+  }
+  return next;
+}

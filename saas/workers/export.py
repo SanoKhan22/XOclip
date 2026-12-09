@@ -47,6 +47,8 @@ class ExportPlan:
     corrected_count: int
     # How long the exported clip will be, summed from the segments rather than taken as end - start.
     duration: float
+    # The source ranges to join, in output order, as (start, end) in seconds. One entry means a plain trim.
+    pieces: tuple[tuple[float, float], ...] = ()
 
 
 def _ordered_segments(document: dict) -> list[dict]:
@@ -57,17 +59,6 @@ def _ordered_segments(document: dict) -> list[dict]:
     for index, segment in enumerate(ordered):
         if segment["source_end_us"] <= segment["source_start_us"]:
             raise ExportError(f"Segment {index + 1} ends before it starts.")
-    # The renderer draws ONE contiguous source range per clip (`render_clip` takes a single src and start/end). It has no
-    # notion of joining disconnected pieces, so a document with two segments - a gap removed from the middle - cannot be
-    # exported correctly yet. Refusing is deliberate: the alternative is rendering the outer start..end, which quietly
-    # re-includes the footage the creator cut out. The time-map code below already handles several segments, so enabling
-    # this is a renderer change, not a rewrite of this module.
-    if len(ordered) > 1:
-        span = sum(s["source_end_us"] - s["source_start_us"] for s in ordered) / US
-        raise ExportError(
-            f"This edit removes a gap, leaving {len(ordered)} pieces totalling {span:.1f}s. Exporting joined pieces is "
-            "not supported yet - the renderer draws one continuous range. Make the edit a single range to export it."
-        )
     return ordered
 
 
@@ -153,6 +144,7 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
         hidden_count=len(hidden),
         corrected_count=len(corrections),
         duration=round(time_map.output_duration_us / US, 3),
+        pieces=tuple((round(s["source_start_us"] / US, 3), round(s["source_end_us"] / US, 3)) for s in segments),
     )
 
 
@@ -166,4 +158,7 @@ def clip_from_plan(plan: ExportPlan, base: dict | None = None) -> dict:
     clip.update(start=plan.start, end=plan.end, style=plan.style, layout=plan.layout,
                 captions=plan.captions, hook=plan.hook,
                 highlight_words=list(plan.highlight_words))
+    # Only multi-piece clips carry this; a plain trim keeps using start/end, so the common path is untouched.
+    if len(plan.pieces) > 1:
+        clip["pieces"] = [list(piece) for piece in plan.pieces]
     return clip

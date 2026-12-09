@@ -5,7 +5,7 @@ import { Clapperboard, Loader2, Redo2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, LAYOUTS } from "./edit-operations";
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, LAYOUTS } from "./edit-operations";
 import { isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABEL } from "./caption-style";
 import { Autosaver } from "./edit-autosave";
@@ -445,9 +445,17 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           word still hides or shows it in the captions, which is the existing behaviour - only the shape changed. */}
       <div className="clip-transcript" role="group" aria-label="Transcript">
         {flow.map((item) => item.kind === "pause" ? (
-          <span key={`pause-${item.at}`} className="clip-transcript-pause" title={`${pauseLabel(item.seconds)} of silence`}>
-            {pauseLabel(item.seconds)}
-          </span>
+          <button key={`pause-${item.at}`} type="button" className="clip-transcript-pause"
+            title={`Cut this ${pauseLabel(item.seconds)} of silence out of the clip`}
+            aria-label={`Cut the ${pauseLabel(item.seconds)} of silence`}
+            onClick={() => {
+              try {
+                update((document) => cutGap(document, Math.round(item.at * 1_000_000), Math.round(item.until * 1_000_000)));
+                setError("");
+              } catch (failure) {
+                setError(failure instanceof Error ? failure.message : "That pause can’t be cut.");
+              }
+            }}>{pauseLabel(item.seconds)}</button>
         ) : (() => {
           const word = item.word;
           const hidden = store.document.captions.hidden.includes(word.id);

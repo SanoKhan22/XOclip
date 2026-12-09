@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trim, setHidden, correctWord, setCrop, setCaptionStyle, setLayout, LAYOUTS,
+import { trim, setHidden, correctWord, setCrop, setCaptionStyle, setLayout, cutGap, LAYOUTS,
          MIN_SECONDS, MAX_SECONDS } from "./edit-operations.ts";
 
 function doc(overrides = {}) {
@@ -115,4 +115,35 @@ test("a layout the renderer cannot draw is refused", () => {
 test("the offered layouts are exactly the ones the renderer has", () => {
   // The dropdown is built from this list, so it can only ever offer something the engine can produce.
   assert.deepEqual([...LAYOUTS].sort(), ["blur", "crop", "gameplay", "zoom"]);
+});
+
+test("cutting a pause splits the clip into two pieces", () => {
+  // This is what makes the transcript's pause chip real: the document carries two ranges and the renderer joins them.
+  const next = cutGap(doc(), 13_000_000, 15_000_000);   // a 2 s silence in the middle of 10 - 20
+  assert.equal(next.segments.length, 2);
+  assert.deepEqual(next.segments.map((s) => [s.source_start_us, s.source_end_us]),
+    [[10_000_000, 13_000_000], [15_000_000, 20_000_000]]);
+});
+
+test("the joined pieces are contiguous in output time", () => {
+  const next = cutGap(doc(), 13_000_000, 15_000_000);
+  assert.equal(next.segments[0].output_start_us, 0);
+  assert.equal(next.segments[1].output_start_us,
+    next.segments[0].source_end_us - next.segments[0].source_start_us);
+});
+
+test("cutting a pause removes exactly its length", () => {
+  const before = 20_000_000 - 10_000_000;
+  const next = cutGap(doc(), 13_000_000, 15_000_000);
+  const after = next.segments.reduce((sum, s) => sum + (s.source_end_us - s.source_start_us), 0);
+  assert.equal(before - after, 2_000_000);
+});
+
+test("a pause at the edge is refused, because that is a trim not a cut", () => {
+  assert.throws(() => cutGap(doc(), 10_000_000, 12_000_000), /edge of the clip/);
+  assert.throws(() => cutGap(doc(), 18_000_000, 20_000_000), /edge of the clip/);
+});
+
+test("a gap that would leave a clip too short is refused", () => {
+  assert.throws(() => cutGap(doc(), 12_000_000, 19_800_000), /at least/);
 });

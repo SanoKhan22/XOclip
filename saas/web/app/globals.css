@@ -288,11 +288,14 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   border-radius: 4px; font: inherit; font-size: 12.5px; background: #fff; color: var(--ink);
 }
 .clip-transcript-fix:focus-visible { outline: 2px solid var(--orange); outline-offset: 0; }
+/* The pause chip is a button: pressing it cuts that silence out of the clip, and the export joins the two pieces. */
 .clip-transcript-pause {
-  display: inline-block; margin: 0 3px; padding: 1px 5px; border-radius: 5px;
+  display: inline-block; margin: 0 3px; padding: 1px 5px; border: 1px solid transparent; border-radius: 5px;
   background: #e8e0d8; color: var(--secondary); font-size: 10.5px; font-variant-numeric: tabular-nums;
-  vertical-align: middle; cursor: default;
+  vertical-align: middle; font-family: inherit; cursor: pointer;
 }
+.clip-transcript-pause:hover { background: #ffeddb; border-color: var(--orange); color: #813c0e; }
+.clip-transcript-pause:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
 .clip-editor-words {
   display: flex; flex-wrap: wrap; gap: 4px;
   max-height: 210px; overflow-y: auto; padding: 8px;

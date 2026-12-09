@@ -8,10 +8,9 @@
  * This module only decides the shape - which items are words and which are pauses - so it can be tested without a DOM.
  * The component that renders it stays a thin map.
  *
- * On clicking a pause: it is **informational only** here. Removing a silence from the middle of a clip means the export has
- * to join two pieces of the source, and `saas/workers/export.py` refuses exactly that (a document with two segments raises
- * "This edit removes a gap..."), because the renderer draws one continuous range. A chip that looked clickable and did
- * nothing would be worse than a chip that reports the gap, so it reports the gap.
+ * Clicking a pause splits the clip there, so the silence is cut out. That is a real edit: the export joins the two pieces
+ * of source (`studio/render.py::_join`, measured at 4.00 s for two 2-second pieces with 2 seconds removed), so the chip no
+ * longer has to be passive.
  */
 import type { Word } from "./caption-painter.ts";
 
@@ -20,7 +19,8 @@ export const PAUSE_THRESHOLD = 0.35;
 
 export type FlowItem =
   | { kind: "word"; word: Word }
-  | { kind: "pause"; seconds: number; at: number };
+  // `at` is where the silence starts, `until` where it ends: both are needed to cut it out.
+  | { kind: "pause"; seconds: number; at: number; until: number };
 
 /** Shape a run of words into words-with-pauses, in time order. */
 export function transcriptFlow(words: Word[], threshold = PAUSE_THRESHOLD): FlowItem[] {
@@ -32,7 +32,7 @@ export function transcriptFlow(words: Word[], threshold = PAUSE_THRESHOLD): Flow
     const next = ordered[i + 1];
     if (!next) continue;
     const gap = next.s - word.e;
-    if (gap >= threshold) out.push({ kind: "pause", seconds: gap, at: word.e });
+    if (gap >= threshold) out.push({ kind: "pause", seconds: gap, at: word.e, until: next.s });
   }
   return out;
 }

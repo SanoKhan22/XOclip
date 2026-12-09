@@ -237,14 +237,16 @@ def _split_face_height(ratio):
 
 
 def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="top-right",
-            facecam_side="top", facecam_ratio=30):
+            facecam_side="top", facecam_ratio=30, src="0:v"):
+    """The layout chain. `src` is the ffmpeg label to read, so a clip joined from several pieces is filtered like any other."""
+    head = f"[{src}]"
     if layout == "gameplay" and facecam and len(facecam) == 4:
         fx, fy, fw, fh = (int(v) for v in facecam)
         if fw > 8 and fh > 8 and facecam_mode == "split":
             face_h = _split_face_height(facecam_ratio)
             game_h = H - face_h
             stack = "[p][g]" if facecam_side == "top" else "[g][p]"
-            return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
+            return (f"{head}fps={config.OUT_FPS},split=2[base][fc];"
                     f"[base]scale={W}:{game_h}:force_original_aspect_ratio=increase,crop={W}:{game_h},setsar=1[g];"
                     f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={W}:{face_h}:force_original_aspect_ratio=increase,"
                     f"crop={W}:{face_h},setsar=1[p];"
@@ -254,13 +256,13 @@ def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="
             pip_h = max(2, int(round(PIP_W * fh / fw)))
             x = PIP_MARGIN if facecam_corner.endswith("left") else W - PIP_W - PIP_MARGIN
             y = PIP_MARGIN if facecam_corner.startswith("top") else H - pip_h - PIP_MARGIN
-            return (f"[0:v]fps={config.OUT_FPS},split=2[base][fc];"
+            return (f"{head}fps={config.OUT_FPS},split=2[base][fc];"
                     f"[base]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[b];"
                     f"[fc]crop={fw}:{fh}:{fx}:{fy},scale={PIP_W}:{pip_h},setsar=1[p];"
                     f"[b][p]overlay={x}:{y}[v0];")
     if layout == "crop" or (layout == "gameplay" and not facecam):
-        return f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v0];"
-    return (f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
+        return f"{head}fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[v0];"
+    return (f"{head}fps={config.OUT_FPS},split=2[a][b];"
             f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=6:2,"
             f"scale={W}:{H},eq=brightness=-0.14:saturation=1.15[bg];"
             f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg];"
@@ -339,8 +341,15 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     if band and words and clip.get("captions", True):
         cap_y = _clear_source_captions(band, src_w, src_h, layout, fg_h, hook_y, cap_y, face,
                                        facecam_mode, facecam_corner, facecam_side, facecam_ratio)
-    ass = build_ass(words if clip.get("captions", True) else [], start, end, clip.get("hook", ""), clip.get("style", "bounce"),
-                    clip.get("highlight_words", []), hook_y, cap_y)
+    # Captions are timed against the OUTPUT clock. A clip joined from several pieces is captioned `0..duration`, because
+    # that is the clock the words were mapped into (`saas/workers/export.py`); a single range is captioned `start..end`,
+    # which is the same thing offset by the seek that ffmpeg does on the input.
+    pieces = clip.get("pieces")
+    joined = bool(pieces) and len(pieces) > 1
+    cap_from = 0.0 if joined else start
+    cap_to = sum(b - a for a, b in pieces) if joined else end
+    ass = build_ass(words if clip.get("captions", True) else [], cap_from, cap_to, clip.get("hook", ""),
+                    clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y, cap_y)
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other
     # folders easily reaches. Inside the work folder every name is short and relative (a drive colon would also
@@ -349,22 +358,57 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     try:
         return _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, face=face,
                           facecam_mode=facecam_mode, facecam_corner=facecam_corner,
-                          facecam_side=facecam_side, facecam_ratio=facecam_ratio)
+                          facecam_side=facecam_side, facecam_ratio=facecam_ratio,
+                          pieces=pieces if joined else None)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _join(pieces):
+    """Trim each piece out of the one input and concatenate them, producing `[vsrc]` and `[asrc]`.
+
+    This is what makes "remove the gap" possible: the clip becomes several ranges of the source, and a consumer of the
+    filter graph only sees one continuous stream. Video and audio are trimmed with the same boundaries and joined with the
+    same order, so the two stay in step - if they drifted, captions would slide off the speech.
+
+    `pieces` are `(start_seconds, end_seconds)` in source time, in output order.
+    """
+    video, audio = [], []
+    for index, (a, b) in enumerate(pieces):
+        video.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[pv{index}]")
+        audio.append(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[pa{index}]")
+    labels = "".join(f"[pv{i}][pa{i}]" for i in range(len(pieces)))
+    return (";".join(video) + ";" + ";".join(audio) + ";" +
+            f"{labels}concat=n={len(pieces)}:v=1:a=1[vsrc][asrc];")
+
+
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None,
-               facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30) -> dict:
+               facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30,
+               pieces=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
     for f in config.FONTS_DIR.glob("*.ttf"):
         shutil.copyfile(f, work / "f" / f.name)
-    fc = _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio) + f"[v0]ass={name}.ass:fontsdir=f[v]"
-    base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
-            "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+    joined = pieces is not None and len(pieces) > 1
+    if joined:
+        # Several ranges of the source: join them first, then treat the result as one input. No -ss/-t on the input,
+        # because every boundary is inside the graph.
+        # The audio comes out of the complex graph, so loudnorm has to be IN the graph too: ffmpeg refuses -af for a
+        # stream fed by -filter_complex ("Simple and complex filtering cannot be used together for the same stream").
+        fc = (_join(pieces) +
+              "[asrc]loudnorm=I=-14:TP=-1.5:LRA=11[aud];" +
+              _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, src="vsrc")
+              + f"[v0]ass={name}.ass:fontsdir=f[v]")
+        base = ["ffmpeg", "-y", "-v", "error", "-i", str(src),
+                "-filter_complex", fc, "-map", "[v]", "-map", "[aud]",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", "-pix_fmt"]
+    else:
+        fc = (_filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio)
+              + f"[v0]ass={name}.ass:fontsdir=f[v]")
+        base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
+                "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", "-pix_fmt"]
     encoders = []
     if _qsv_ok is not False:
         encoders.append(("qsv", ["nv12", "-c:v", "h264_qsv", "-global_quality", "23", "-preset", "fast"]))
@@ -382,7 +426,8 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             _qsv_ok = False
     else:
         raise RuntimeError(f"Render failed: {err}")
-    cover_t = min(1.2, (end - start) / 2)
+    # The cover comes from the finished file, so it is in output time for both paths.
+    cover_t = min(1.2, ((sum(b - a for a, b in pieces) if joined else (end - start))) / 2)
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{cover_t:.2f}", "-i", f"{name}.mp4", "-frames:v", "1",
          "-q:v", "3", f"{name}.jpg"], cwd=work)
     for ext in ("mp4", "jpg", "ass"):

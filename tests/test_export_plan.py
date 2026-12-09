@@ -87,18 +87,23 @@ class PlanTests(unittest.TestCase):
         self.assertAlmostEqual(plan.words[0]["s"], 0.01, places=3)
         self.assertGreater(plan.words[0]["e"], plan.words[0]["s"])
 
-    def test_a_gap_removal_is_refused_rather_than_silently_re_included(self):
-        # Gap removal: source 4-6 s and 8-10 s joined with 6-8 s cut out. `render_clip` draws ONE contiguous range, so
-        # rendering the outer 4..10 would quietly put back the two seconds the creator removed. Refusing is the only
-        # honest answer until the renderer can join pieces.
+    def test_a_gap_removal_exports_the_joined_pieces(self):
+        # Gap removal: source 4-6 s and 8-10 s joined with 6-8 s cut out. The renderer joins the pieces, so the output is
+        # 4 seconds and the cut two seconds are absent - not the outer 4..10 run, which would put them back.
         segments = [
             {"source_start_us": 4_000_000, "source_end_us": 6_000_000, "output_start_us": 0},
             {"source_start_us": 8_000_000, "source_end_us": 10_000_000, "output_start_us": 2_000_000},
         ]
-        with self.assertRaises(ExportError) as caught:
-            plan_export(doc(segments), [])
-        self.assertIn("gap", str(caught.exception))
-        self.assertIn("4.0s", str(caught.exception), "the message says how much would be exported")
+        plan = plan_export(doc(segments), [])
+        self.assertEqual(plan.pieces, ((4.0, 6.0), (8.0, 10.0)))
+        self.assertEqual(plan.duration, 4.0, "the cut two seconds are not counted")
+        self.assertEqual((plan.start, plan.end), (4.0, 10.0), "the source span still brackets both pieces")
+
+    def test_a_single_piece_carries_no_pieces_key(self):
+        # The common path must stay untouched: one range renders with start/end exactly as before.
+        plan = plan_export(doc(ONE_SEGMENT), WORDS)
+        self.assertEqual(plan.pieces, ((4.0, 10.0),))
+        self.assertNotIn("pieces", clip_from_plan(plan, {}))
 
     def test_the_document_beats_the_stored_settings(self):
         # The saved document is the input. A stale `style` on the clip must not override what was saved.
