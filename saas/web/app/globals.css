@@ -173,8 +173,13 @@ a, button { cursor: pointer; }
 .source-cover img { width: 100%; height: 100%; object-fit: cover; }
 .source-cover span { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; color: white; background: var(--espresso); font-size: 11px; font-weight: 600; }
 
-.clip-heading { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 12px; margin-bottom: 16px; }
+/* Left to right, as the reference has it: the view toggle, then the section name, then the actions at the far right. The
+   old rule was `row-reverse` with `flex-end`, which visually flipped the row and left nothing anchored to the right edge. */
+.clip-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .clip-heading h2 { font-size: 14px; font-weight: 600; }
+/* `margin-left: auto` is what actually pushes the actions to the right edge, whatever else is in the row. */
+.clip-heading-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.clip-heading-tools .selection-tools, .clip-heading-tools .selection-group { flex-wrap: nowrap; }
 .clip-switch { display: flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
 .clip-switch button { display: grid; place-items: center; width: 33px; height: 32px; border-radius: 7px; color: var(--secondary); }
 .clip-switch button:hover, .clip-switch button[aria-pressed=true] { background: #ffeddb; color: #813c0e; }
@@ -184,23 +189,36 @@ a, button { cursor: pointer; }
 .clip-cover { display: block; position: relative; width: 100%; overflow: hidden; text-align: left; background: var(--espresso); }
 .clip-cover:focus-visible { outline-offset: -4px; outline-color: var(--orange); }
 .clip-cover img { width: 100%; aspect-ratio: 9/16; object-fit: cover; }
-.clip-score, .clip-duration, .clip-play { position: absolute; font-size: 12px; font-weight: 650; }
-.clip-score, .clip-duration { top: 10px; padding: 2px 7px; border-radius: 7px; color: var(--ink); }
-.clip-score { left: 10px; background: var(--orange); }
-.clip-duration { right: 10px; background: white; }
-.clip-play { display: grid; place-items: center; left: 10px; bottom: 10px; width: 34px; height: 34px; border-radius: 50%; color: var(--ink); background: var(--orange); }
-.clip-cover:hover .clip-play { background: var(--orange-hover); }
-.clip-description { display: flex; flex: 1; flex-direction: column; gap: 5px; padding: 12px 14px 8px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+.clip-duration, .clip-play { position: absolute; font-size: 12px; font-weight: 650; }
+.clip-duration { right: 10px; bottom: 10px; padding: 2px 7px; border-radius: 7px; color: var(--ink); background: white; }
+.clip-play { display: grid; place-items: center; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; color: #fff; background: rgb(0 0 0 / 52%); }
+.clip-cover:hover .clip-play { background: rgb(0 0 0 / 70%); }
+
+/* The marks over the picture: like and add-to-collection, stacked down the left edge as in the reference. They sit
+   outside the cover button, so pressing one does not also open the clip. */
+.clip-marks { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 6px; z-index: 1; }
+.clip-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #fff;
+  background: rgb(0 0 0 / 48%); cursor: pointer; }
+.clip-mark:hover { background: rgb(0 0 0 / 70%); }
+.clip-mark[aria-pressed=true] { color: #ff5d5d; }
+.clip-mark:disabled { opacity: .5; cursor: default; }
+.clip-mark:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* The row the reference puts under the picture: score, then the actions as icons. */
+.clip-bar { display: flex; align-items: center; gap: 4px; padding: 9px 10px 0; }
+.clip-bar .clip-score { font-size: 15px; font-weight: 750; color: #5fae3f; font-variant-numeric: tabular-nums; }
+.clip-bar .clip-actions { margin: 0 0 0 auto; display: flex; align-items: center; gap: 2px; }
+.clip-description { display: flex; flex: 1; flex-direction: column; gap: 3px; padding: 6px 10px 10px; overflow-wrap: anywhere; font-size: 13px; line-height: 1.4; }
 .clip-title { color: var(--secondary); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.clip-actions { display: flex; flex-wrap: wrap; gap: 1px; align-items: center; margin: auto -6px 0; padding-top: 5px; }
-.clip-action { display: grid; place-items: center; width: 33px; height: 34px; color: var(--secondary); border-radius: 7px; }
+.clip-actions { display: flex; gap: 1px; align-items: center; }
+.clip-action { display: grid; place-items: center; width: 29px; height: 29px; color: var(--secondary); border-radius: 7px; }
 .clip-action:hover { background: var(--surface); color: var(--ink); }
+.clip-action-danger:hover { color: #b4342a; }
 .clip-list { display: grid; gap: 8px; }
 .clip-list .clip-card { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; }
 .clip-list .clip-description { padding-block: 4px; }
 .clip-list .clip-cover img { aspect-ratio: 1; }
-.clip-list .clip-cover :is(.clip-score, .clip-duration) { top: 3px; padding-inline: 5px; }
-.clip-list .clip-score { left: 3px; }
+.clip-list .clip-cover .clip-duration { padding-inline: 5px; }
 .clip-list .clip-duration { right: 3px; }
 .clip-list .clip-play { width: 28px; height: 28px; left: 5px; bottom: 5px; }
 

@@ -18,7 +18,7 @@ import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
 import { eligibleClipKeys, clipKey, isAllPicked, selectedClips, withClip, type Selection, type SelKey } from "@/features/library/selection";
-import { ClipCardActions } from "@/features/library/card-actions";
+import { ClipCardActions, ClipOverlayMarks } from "@/features/library/card-actions";
 import { useHostedUndoDelete } from "@/features/library/hosted-undo-delete";
 import { deleteNow, skippedMessage, useUndoDelete } from "@/features/library/undo-delete";
 import { startZip } from "@/features/library/zip";
@@ -276,6 +276,25 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
     }
   }
 
+  /** Perform the download. Separate from `downloadClip` so a plain button can call it without receiving JSX. */
+  async function startDownload(clip: Clip) {
+    try {
+      if (hostedMedia) {
+        const links = await hostedMedia(clip.id, new AbortController().signal);
+        const anchor = document.createElement("a");
+        anchor.href = links.download;
+        anchor.download = `xoclip-${clip.id}.mp4`;
+        anchor.click();
+      } else {
+        const anchor = document.createElement("a");
+        anchor.href = selectedMedia?.download ?? clip.assets?.download ?? clipAsset(clip, "mp4");
+        anchor.download = clip.assets ? "" : `xoclip-${clip.id}.mp4`;
+        anchor.click();
+      }
+      trackDownload(clip, view);
+    } catch { setMessage("Couldn’t download the clip. Try again."); }
+  }
+
   function downloadClip(clip: Clip, inDialog = false) {
     if (hostedMedia && (!inDialog || inlinePreview)) return (
       <button type="button" className={inDialog ? buttonClass("secondary") : "clip-action"} aria-label="Download clip" title="Download" onClick={async () => {
@@ -323,7 +342,19 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
       <section className="clip-library" aria-label="Project clips">
         {hostedMarks?.error && <p role="alert">{hostedMarks.error} <Button onClick={hostedMarks.retry}>Retry saved library</Button></p>}
         <div className="clip-heading">
+          {/* The reference's order, left to right: the view toggle, the section name, then the actions pushed to the far
+              right. It used to be reversed with `row-reverse`, which put the name on the right and the toggle on the
+              left with the actions wedged between them. */}
+          <div className="clip-switch" role="group" aria-label="Clip layout">
+            <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
+              <LayoutGrid size={18} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="List view" title="List view" aria-pressed={view === "list"} onClick={() => changeView("list")}>
+              <List size={18} aria-hidden="true" />
+            </button>
+          </div>
           <h2>Clips of this video</h2>
+          <div className="clip-heading-tools">
           <SelectionBar selectable={!hostedMedia} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
             canDownload={selection.size > 0}
             canDelete={selection.size > 0}
@@ -341,13 +372,6 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             onFilter={() => setPanel(panel === "filter" ? null : "filter")}
             onSort={() => setPanel(panel === "sort" ? null : "sort")}
             filterCount={activeClipFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
-          <div className="clip-switch" role="group" aria-label="Clip layout">
-            <button type="button" aria-label="Grid view" title="Grid view" aria-pressed={view === "grid"} onClick={() => changeView("grid")}>
-              <LayoutGrid size={18} aria-hidden="true" />
-            </button>
-            <button type="button" aria-label="List view" title="List view" aria-pressed={view === "list"} onClick={() => changeView("list")}>
-              <List size={18} aria-hidden="true" />
-            </button>
           </div>
         </div>
         {panel === "filter" && <div id="video-filters" className="library-panel">
@@ -379,24 +403,35 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                     : playable(clip) ? <img alt="" src={clipAsset(clip, "jpg")} loading="lazy" /> :
                     <span className="clip-card-state">{clip.local?.status === "error" ? "Could not make this clip" : "Making this clip…"}</span>}
                   <span className="clip-duration">{clip.duration}</span>
-                  {(!hostedMedia || clip.score !== undefined) && <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
-                    {clip.score ?? "Hand"}
-                  </span>}
                   {playable(clip) && <span className="clip-play"><Play size={15} aria-hidden="true" /></span>}
                 </button>
-                <div className="clip-description">
-                  <strong>{clip.hook || clip.title}</strong>
-                  {clip.hook && <span className="clip-title">{clip.title}</span>}
+                {/* The marks float on the picture, as they do in the reference. They are outside the button so pressing
+                    one does not also open the clip. */}
+                {(localId || hostedMedia) && clip.local && marked(clip.id) && (
+                  <ClipOverlayMarks cloudPending={Boolean(hostedMedia)}
+                    marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
+                    clipKey={clipKey(hostedId ?? localId ?? "", clip.id)}
+                    favourites={(hostedMarks?.library ?? library).favourites}
+                    collections={(hostedMarks?.library ?? library).collections}
+                    onFavourite={(add) => hostedMedia ? void saveHostedMark(clip.id, add) : void saveMark("/api/library/favourite", add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })}
+                    onCollect={(collectionId, add) => hostedMedia ? void saveHostedMark(clip.id, add, collectionId) : void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
+                      add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })} />
+                )}
+                {/* The row the reference puts under the picture: score on the left, actions as icons on the right. It sits
+                    ABOVE the title so a creator scanning a grid reads "how good, what can I do" before the words. */}
+                <div className="clip-bar">
+                  {(!hostedMedia || clip.score !== undefined) && (
+                    <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
+                      {clip.score ?? "Hand"}
+                    </span>
+                  )}
                   {(localId || hostedMedia) && clip.local && marked(clip.id) ? (
-                    <ClipCardActions cloudPending={Boolean(hostedMedia)} deleteDisabled={Boolean(hostedMedia && !hostedRemake)} marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
-                      clipKey={clipKey(hostedId ?? localId ?? "", clip.id)}
-                      favourites={(hostedMarks?.library ?? library).favourites} collections={(hostedMarks?.library ?? library).collections}
-                      leading={<>
-                        {playable(clip) && downloadClip(clip)}
-                        <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
-                          onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
-                      </>}
+                    <ClipCardActions cloudPending={Boolean(hostedMedia)}
+                      deleteDisabled={Boolean(hostedMedia && !hostedRemake)}
                       onPost={() => openClip(clip)}
+                      onDownload={playable(clip) ? () => void startDownload(clip) : undefined}
+                      onEdit={() => openClip(clip)}
+                      onCopy={() => void copyPost(clip)}
                       onDelete={() => {
                         if (hostedRemake) {
                           if (window.confirm("Delete this clip? It will be removed from this project, favourites and collections.")) {
@@ -417,17 +452,17 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                           next.delete(clipId);
                           return next;
                         }));
-                      }}
-                      onFavourite={(add) => hostedMedia ? void saveHostedMark(clip.id, add) : void saveMark("/api/library/favourite", add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })}
-                      onCollect={(collectionId, add) => hostedMedia ? void saveHostedMark(clip.id, add, collectionId) : void saveMark(`/api/collections/${encodeURIComponent(collectionId)}/clips`,
-                        add ? { add: [clipKey(localId ?? "", clip.id)] } : { remove: [clipKey(localId ?? "", clip.id)] })} />
+                      }} />
                   ) : (
                     <div className="clip-actions">
-                      {playable(clip) && downloadClip(clip)}
                       <button className="clip-action" type="button" title="Copy post text" aria-label="Copy post text"
-                        onClick={() => void copyPost(clip)}><Copy size={15} aria-hidden="true" /></button>
+                        onClick={() => void copyPost(clip)}><Copy size={16} aria-hidden="true" /></button>
                     </div>
                   )}
+                </div>
+                <div className="clip-description">
+                  <strong>{clip.hook || clip.title}</strong>
+                  {clip.hook && <span className="clip-title">{clip.title}</span>}
                 </div>
               </article>
             </li>

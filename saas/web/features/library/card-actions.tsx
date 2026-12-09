@@ -1,45 +1,49 @@
 "use client";
 
-import { Download, Film, Folder, Heart, MoreHorizontal, Send, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Copy, Download, Film, Folder, Heart, MoreHorizontal, Scissors, Send, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 // The controls the built-in page draws on every card, copied from `clipHtml` and `markBtns` in
 // web/dashboard.js: strip and marks are separate because a clip card shows both, a video card only the marks.
 export type Collection = { id: string; name: string; clips: string[] };
 
-export function ClipCardActions({ clipKey, favourites, collections, onDelete, onPost, onFavourite, onCollect, onUncollect, inCollection, leading, cloudPending = false, marksDisabled = cloudPending, deleteDisabled = cloudPending }: {
+/**
+ * The marks that float over a clip's picture (the shape OpusClip uses).
+ *
+ * They used to sit under the video in the same row as download and delete, which buried the two actions a creator reaches
+ * for most while scanning a grid. Lifting them onto the picture means the video itself is the place to like or file a clip,
+ * and the row underneath is free for the actions that open something.
+ *
+ * The owner asked for three: like, dislike and add-to-collection. Two exist - favourite and collection. **A dislike is
+ * deliberately not drawn**: nothing in the document, the API or the database records one, so a thumb that lit up and
+ * changed nothing would be a lie. It belongs with the ranking work, where a rejection has somewhere to go.
+ */
+export function ClipOverlayMarks({ clipKey, favourites, collections, onFavourite, onCollect, cloudPending = false, marksDisabled = cloudPending }: {
   clipKey: string;
-  // The download link and copy button belong in the same row as the marks, as they do in the built-in clip-foot.
-  leading?: ReactNode;
-  cloudPending?: boolean;
-  deleteDisabled?: boolean;
-  marksDisabled?: boolean;
   favourites: string[];
   collections: Collection[];
-  onDelete: () => void;
-  onPost: () => void;
   onFavourite: (add: boolean) => void;
   onCollect: (collectionId: string, add: boolean) => void;
-  onUncollect?: () => void;
-  inCollection?: boolean;
+  cloudPending?: boolean;
+  marksDisabled?: boolean;
 }) {
   const kept = favourites.includes(clipKey);
   const [picking, setPicking] = useState(false);
+  const blocked = marksDisabled && cloudPending;
   return (
-    <div className="clip-actions">
-      {leading}
-      <fieldset className="contents" disabled={marksDisabled} title={marksDisabled && cloudPending ? "Connecting to cloud" : undefined}>
-      <Button type="button" variant="quiet" className="px-2" aria-pressed={kept}
-        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={marksDisabled && cloudPending ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
+    <div className="clip-marks" onClick={(event) => event.stopPropagation()}>
+      <button type="button" className="clip-mark" aria-pressed={kept} disabled={marksDisabled}
+        aria-label={kept ? "Remove from favourites" : "Add to favourites"} title={blocked ? "Connecting to cloud" : kept ? "Remove from favourites" : "Add to favourites"}
         onClick={() => onFavourite(!kept)}>
-        <Heart size={15} fill={kept ? "currentColor" : "none"} aria-hidden="true" />
-      </Button>
+        <Heart size={16} fill={kept ? "currentColor" : "none"} aria-hidden="true" />
+      </button>
       <div className="card-collect">
-        <Button type="button" variant="quiet" className="px-2" aria-label="Add to a collection" title={marksDisabled && cloudPending ? "Connecting to cloud" : "Add to a collection"}
+        <button type="button" className="clip-mark" aria-label="Add to a collection"
+          title={blocked ? "Connecting to cloud" : "Add to a collection"} disabled={marksDisabled}
           aria-expanded={picking} onClick={() => setPicking(!picking)}>
-          <Folder size={15} aria-hidden="true" />
-        </Button>
+          <Folder size={16} aria-hidden="true" />
+        </button>
         {picking && (
           <div className="card-collect-menu" role="menu">
             {collections.length ? collections.map((collection) => {
@@ -53,18 +57,47 @@ export function ClipCardActions({ clipKey, favourites, collections, onDelete, on
           </div>
         )}
       </div>
-      </fieldset>
-      <Button type="button" variant="quiet" className="px-2" disabled={deleteDisabled} aria-label="Delete this clip" title={deleteDisabled ? "Connecting to cloud" : "Delete this clip"} onClick={onDelete}>
-        <Trash2 size={15} aria-hidden="true" />
-      </Button>
+    </div>
+  );
+}
+
+/**
+ * The row under a clip: its score, then the three things you can do with it - as icons, not words.
+ *
+ * The owner's reference is OpusClip, whose row is `94  [post] [download] [edit]`. Words made the row wide enough to wrap
+ * on a 176px card, which is why the old "Post" button was the only one with a label and the rest were icons: a mix nobody
+ * asked for. Everything is an icon now, and each one keeps its accessible name.
+ */
+export function ClipCardActions({ onDelete, onPost, onEdit, onDownload, onCopy, cloudPending = false, deleteDisabled = cloudPending, inCollection, onUncollect }: {
+  cloudPending?: boolean;
+  deleteDisabled?: boolean;
+  onDelete: () => void;
+  /** Share or copy the post text: what "post" means for a clip that is not connected to a social account yet. */
+  onPost: () => void;
+  /** Open the clip editor. */
+  onEdit?: () => void;
+  onDownload?: () => void;
+  onCopy?: () => void;
+  inCollection?: boolean;
+  onUncollect?: () => void;
+}) {
+  const blocked = cloudPending ? "Connecting to cloud" : undefined;
+  return (
+    <div className="clip-actions">
+      <button type="button" className="clip-action" onClick={onPost} disabled={cloudPending} title={blocked ?? "Post"}
+        aria-label="Post"><Send size={16} aria-hidden="true" /></button>
+      {onDownload && <button type="button" className="clip-action" onClick={onDownload} title="Download"
+        aria-label="Download"><Download size={16} aria-hidden="true" /></button>}
+      {onEdit && <button type="button" className="clip-action" onClick={onEdit} title="Edit this clip"
+        aria-label="Edit this clip"><Scissors size={16} aria-hidden="true" /></button>}
+      {onCopy && <button type="button" className="clip-action" onClick={onCopy} title="Copy post text"
+        aria-label="Copy post text"><Copy size={16} aria-hidden="true" /></button>}
       {inCollection && onUncollect && (
-        <Button type="button" variant="quiet" className="px-2" aria-label="Take out of this collection" title="Take out of this collection" onClick={onUncollect}>
-          ×
-        </Button>
+        <button type="button" className="clip-action" onClick={onUncollect} title="Take out of this collection"
+          aria-label="Take out of this collection"><X size={16} aria-hidden="true" /></button>
       )}
-      <Button type="button" variant="secondary" className="px-2" disabled={cloudPending} title={cloudPending ? "Connecting to cloud" : undefined} onClick={onPost}>
-        <Send size={14} aria-hidden="true" /> Post
-      </Button>
+      <button type="button" className="clip-action clip-action-danger" onClick={onDelete} disabled={deleteDisabled}
+        title={blocked ?? "Delete this clip"} aria-label="Delete this clip"><Trash2 size={16} aria-hidden="true" /></button>
     </div>
   );
 }
