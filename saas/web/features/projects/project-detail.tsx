@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, Scissors, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -531,41 +531,53 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
               )}
             </div>
-            <div className="clip-editor-panel" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip details" : undefined}>
-              {hostedMedia ? <>
-                {selected.score !== undefined && <div className="studio-inspector-score">
-                  <div><h3>AI score</h3><span>{selected.score}<small>/100</small></span></div>
-                  <meter aria-label="AI score" min={0} max={100} value={selected.score} />
-                  {selected.recommendationRank !== undefined && <p>Recommendation rank {selected.recommendationRank}</p>}
-                </div>}
-                {selected.local?.reason && <div className="studio-inspector-reason"><h3>Why this clip</h3><p>{selected.local.reason}</p></div>}
-              </> : <div className="flex items-start justify-between gap-4">
-                <div>
-                  {selected.local?.judges ? <span className="clip-editor-score">Words {selected.local.judges.words}{selected.local.judges.reaction ? ` · Reaction ${selected.local.judges.reaction}` : ""}</span>
-                    : selected.score !== undefined ? <span className="clip-editor-score">Score {selected.score}</span>
-                    : selected.local && !hostedMedia && <span className="clip-editor-score">Clipped by hand</span>}
-                  <h2 id={titleId}>{selected.title}</h2>
-                </div>
-                <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
-                  <X size={18} aria-hidden="true" />
-                </Button>
+            {/* The reference's three panels, left to right: what the clip is, how good it is, and what to do with it.
+                Everything here already existed; what was missing was the arrangement, so a creator had to scroll one long
+                column to find the thing they came for. */}
+            <div className="clip-details-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip details" : undefined}>
+              <h2 id={titleId} className="clip-details-title">{selected.title}</h2>
+              {/* "Scene analysis" in the reference is the clip's title, and "Transcript only" is where its text goes. We
+                  show the description here rather than a transcript, as the owner asked, and the copy button copies it. */}
+              <div className="clip-details-block">
+                <h3>Title</h3>
+                <p>{selected.title}</p>
+              </div>
+              <div className="clip-details-block">
+                <h3>Description <button type="button" className="clip-details-copy" aria-label="Copy the description"
+                  title="Copy the description" onClick={() => { void navigator.clipboard?.writeText(selected.description ?? selected.title); setMessage("Description copied."); }}>
+                  <Copy size={14} aria-hidden="true" /></button></h3>
+                <p>{selected.description || "No description yet."}</p>
+              </div>
+              {!!selected.hashtags?.length && <p className="clip-details-tags">{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
+              {hostedMedia && selected.local?.reason && <div className="studio-inspector-reason"><h3>Why this clip</h3><p>{selected.local.reason}</p></div>}
+              {message && <p role="status">{message}</p>}
+            </div>
+            <div className="clip-actions-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip actions" : undefined}>
+              {hostedMedia && selected.score !== undefined && <div className="studio-inspector-score">
+                <div><span>{selected.score}<small>/100</small></span></div>
+                <meter aria-label="AI score" min={0} max={100} value={selected.score} />
+                {selected.recommendationRank !== undefined && <p>Rank {selected.recommendationRank}</p>}
               </div>}
-              {hostedMedia && selected.local && transcript ? transcript(selected) : null}
-              {editor && selected.id ? editor(selected.id, setLocalPreview) : null}
+              {/* Post, download, and the editor, stacked as the reference stacks them. The editor is the button the owner
+                  kept asking for: a way from the quick view into the full one. */}
+              {editor && selected.id && (
+                <Button variant="secondary" type="button" className="clip-action-row" autoFocus={!hostedMedia}
+                  onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
+                  <Scissors size={15} aria-hidden="true" /> Editor view
+                </Button>
+              )}
+              {playable(selected) && <Button variant="secondary" type="button" className="clip-action-row"
+                onClick={() => void startDownload(selected)}>
+                <Download size={15} aria-hidden="true" /> Download HD
+              </Button>}
+              <Button variant="secondary" type="button" className="clip-action-row" onClick={() => void copyPost(selected)}>
+                <Copy size={15} aria-hidden="true" /> Copy post text
+              </Button>
+              {/* The editor itself lives in the full editor dialog, not here. It was briefly mounted in both places, and two
+                  ClipEditors on one clip each autosave the same document - which is a conflict the creator never caused. */}
               {(localId || hostedMedia) && selected.local ? (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
-              ) : (
-                <><h3>Post text</h3>{selected.description && <p>{selected.description}</p>}</>
-              )}
-              {!!selected.hashtags?.length && <p>{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
-              <p className="sr-only" role="status">{message}</p>
-              <div className="clip-editor-actions">
-                {!hostedMedia && playable(selected) && downloadClip(selected, true)}
-                <Button variant="secondary" type="button" onClick={() => void copyPost(selected)}>
-                  <Copy size={15} aria-hidden="true" /> Copy post text
-                </Button>
-              </div>
-              {message && <p>{message}</p>}
+              ) : null}
             </div>
           </div>
         </dialog>

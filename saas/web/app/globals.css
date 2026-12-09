@@ -1170,12 +1170,39 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .studio-inspector-header h2 { min-width: 0; overflow-wrap: anywhere; font-size: clamp(17px, 2vw, 23px); font-weight: 700; }
 .studio-inspector-header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
+/* Four panels, as the reference has them: the clip list, the picture, what the clip is, and what to do with it. The
+   details and actions columns used to be one scrolling column, which is why finding anything meant scrolling past
+   everything else. */
 .studio-inspector .clip-editor {
   display: grid;
-  grid-template-columns: minmax(170px, .75fr) minmax(240px, 1.35fr) minmax(320px, 1.4fr);
+  grid-template-columns: minmax(150px, .6fr) minmax(240px, 1.25fr) minmax(240px, 1.1fr) minmax(230px, .95fr);
   grid-template-rows: minmax(0, 1fr);
   height: min(810px, calc(100dvh - 104px));
   max-height: none;
+}
+.clip-details-column { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px 16px;
+  border-left: 1px solid var(--line); }
+.clip-details-title { font-size: 15px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; margin: 0 0 12px; }
+.clip-details-block { margin: 0 0 14px; }
+.clip-details-block h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 11.5px;
+  font-weight: 600; color: var(--secondary); text-transform: none; }
+.clip-details-block p { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.clip-details-copy { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px;
+  color: var(--secondary); cursor: pointer; }
+.clip-details-copy:hover { background: var(--surface); color: var(--ink); }
+.clip-details-tags { font-size: 12px; color: var(--secondary); }
+.clip-actions-column { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px; border-left: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 6px; }
+/* The action buttons in the reference are full-width rows, one under another. */
+.clip-action-row { justify-content: flex-start; width: 100%; min-height: 34px; }
+@media (max-width: 1180px) {
+  .studio-inspector .clip-editor { grid-template-columns: minmax(140px, .55fr) minmax(220px, 1.1fr) minmax(220px, 1fr) minmax(200px, .85fr); }
+}
+@media (max-width: 980px) {
+  /* Below this there is not room for four columns: the list goes, and the rest stack. */
+  .studio-inspector .clip-editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(220px, 40vh) auto auto; height: auto; max-height: calc(100dvh - 104px); overflow-y: auto; }
+  .studio-inspector-clips { display: none; }
+  .clip-details-column, .clip-actions-column { border-left: 0; border-top: 1px solid var(--line); }
 }
 .studio-inspector-clips { min-width: 0; padding: 12px; overflow-y: auto; }
 .studio-inspector-clips h3 { margin: 0 0 10px 4px; font-size: 14px; font-weight: 700; }
