@@ -20,7 +20,8 @@ test("ProjectView forwards the editor to ClipReview", () => {
 test("ClipReview renders the editor for the selected clip", () => {
   // The editor now also receives a callback to publish its preview, so the stage can show the compositor rather than the
   // rendered clip with captions already in the pixels.
-  assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview\)/);
+  // The editor now also receives a publisher for its undo/redo/save/export, which the header draws.
+  assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview, setEditorActions\)/);
 });
 
 test("the editor stage composits, and falls back rather than showing nothing", () => {
@@ -48,7 +49,7 @@ test("neither dialog carries a surface toggle", () => {
 test("the construction site forwards the preview callback", () => {
   // Found live: the slot's type gained a second argument and the construction site ignored it, so the stage never learned
   // about the preview and kept playing the rendered MP4.
-  assert.match(source, /editor=\{\(clipId, onPreview\) =>/);
+  assert.match(source, /editor=\{\(clipId, onPreview, onActions\) =>/);
   assert.match(source, /onPreview=\{onPreview\}/);
 });
 
@@ -99,4 +100,33 @@ test("the editor has the reference's header: back, title, and a way out", () => 
   const full = source.slice(source.indexOf("ref={fullEditor}"));
   assert.match(full, /aria-label="Back to the clips"/, "the back arrow the reference has on the left");
   assert.match(full, /fullTitleId/, "the clip's name beside it");
+});
+
+test("undo, redo, save and export live in the editor header, once", () => {
+  // The reference puts them across the top. They belong to the edit document inside ClipEditor, so it publishes them and
+  // the header draws them - and the panel must NOT also draw a second set, which is the duplication being removed.
+  assert.match(source, /aria-label="Undo"/);
+  assert.match(source, /aria-label="Redo"/);
+  assert.match(source, />Save changes</);
+  assert.match(source, /\{editorActions\?\.exporting \? "Exporting…" : "Export"\}/);
+  assert.match(source, /onActions=\{onActions\}/, "the construction site forwards it to the editor");
+});
+
+test("the editor's own bar only appears when nobody took the actions", () => {
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /\{!onActions && \(/, "the bar is conditional on the header not owning it");
+});
+
+test("the right rail offers only the two things we have", () => {
+  // The reference's rail has nine icons. We have captions and layout, so the rail has captions and layout. A dead icon
+  // is a promise we cannot keep, so the others must not appear even greyed out.
+  assert.match(source, /studio-editor-rail/);
+  assert.match(source, /CAPTION_STYLES/, "the three real styles");
+  assert.match(source, /LAYOUT_LABELS/, "the real layouts");
+  // Check the rail's own markup, not the whole file: the comment above it names those icons in order to explain their
+  // absence, and a whole-file search would match the explanation.
+  const rail = source.slice(source.indexOf('className="studio-editor-rail"'), source.indexOf('className="studio-full-editor-panel"'));
+  for (const absent of ["AI enhance", "Brand template", "B-roll", "Transitions", "Graphics", "My library"]) {
+    assert.doesNotMatch(rail, new RegExp(absent), `"${absent}" is not a feature we have`);
+  }
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Pencil, Play, Scissors, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, Copy, Download, Film, Grid2x2, LayoutGrid, List, Loader2, Pencil, Play, Redo2, Scissors, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -12,7 +12,8 @@ import { request, type ClipChoice, type Links, type TrackChoices } from "@/featu
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
 import { RecordedTranscript } from "./recorded-transcript";
-import { ClipEditor, type Preview } from "./clip-editor";
+import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
+import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABELS } from "./caption-style";
 import { ClipPlayer } from "./clip-player";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
@@ -42,7 +43,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
   // Rendered for the selected clip. Supplied by the cloud page, which knows the endpoint and the session.
-  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void) => ReactNode;
+  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void,
+             onActions?: (actions: EditorActions) => void) => ReactNode;
 }) {
   // The local preview, published by the editor. When present it REPLACES the rendered clip on the stage: the rendered
   // MP4 has captions burned into its pixels, so showing it next to the editor means the creator watches a video that
@@ -51,6 +53,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // The full editor is a second, larger dialog rather than a different mode of the first one. Keeping them apart is
   // what lets the quick dialog stay quick: nothing in it grows into a timeline.
   const fullEditor = useRef<HTMLDialogElement>(null);
+  // Undo/redo/save/export live in the edit document, which ClipEditor owns. It publishes them here so the dialog
+  // header can draw them where the reference puts them, without the store leaving the component that guards it.
+  const [editorActions, setEditorActions] = useState<EditorActions | null>(null);
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
 
@@ -583,8 +588,30 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               <ArrowLeft size={18} aria-hidden="true" />
             </Button>
             <h2 id={fullTitleId}>{selected.title}</h2>
+            {/* The reference's header actions: undo, redo, Save changes, Export. All four come from the edit document and
+                cost no render except Export. */}
             <div className="studio-inspector-header-actions">
-              {playable(selected) && downloadClip(selected, true)}
+              <Button type="button" variant="quiet" className="px-2" aria-label="Undo"
+                disabled={!editorActions?.canUndo} onClick={() => editorActions?.undo()}>
+                <Undo2 size={16} aria-hidden="true" />
+              </Button>
+              <Button type="button" variant="quiet" className="px-2" aria-label="Redo"
+                disabled={!editorActions?.canRedo} onClick={() => editorActions?.redo()}>
+                <Redo2 size={16} aria-hidden="true" />
+              </Button>
+              <span className={`clip-editor-state clip-editor-state--${editorActions?.state ?? "clean"}`} role="status">
+                {editorActions?.saving && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
+                {editorActions ? STATE_LABEL[editorActions.state] : ""}
+              </span>
+              <Button type="button" variant="secondary" className="px-3"
+                disabled={!editorActions || editorActions.saving || !editorActions.dirty}
+                onClick={() => editorActions?.save()}>Save changes</Button>
+              <Button type="button" className="px-3"
+                disabled={!editorActions || editorActions.exporting || editorActions.conflict}
+                onClick={() => editorActions?.exportNow()}>
+                {editorActions?.exporting && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                {editorActions?.exporting ? "Exporting…" : "Export"}
+              </Button>
             </div>
           </div>
           <div className="studio-full-editor-body">
@@ -603,8 +630,31 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 <p className="clip-stage-state" role="status">Preparing the preview…</p>
               )}
             </div>
+            {/* The reference's right rail, reduced to what we have. Its other icons - AI enhance, My library, Brand
+                template, B-roll, Hook, Transitions, Text, Graphics - are absent on purpose: we have no such features, and a
+                dead icon promises one. */}
+            <div className="studio-editor-rail" role="group" aria-label="Clip appearance">
+              <label className="studio-rail-field">
+                <span>Captions</span>
+                <select value={editorActions?.captionStyle ?? "bounce"} disabled={!editorActions}
+                  onChange={(event) => editorActions?.setCaptionStyle(event.target.value)}>
+                  {Object.values(CAPTION_STYLES).map((style) => (
+                    <option key={style.key} value={style.key}>{style.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="studio-rail-field">
+                <span>Layout</span>
+                <select value={editorActions?.layout ?? "blur"} disabled={!editorActions}
+                  onChange={(event) => editorActions?.setLayout(event.target.value)}>
+                  {Object.entries(LAYOUT_LABELS).map(([key, label]) => (
+                    <option key={key} value={key}>{label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div className="studio-full-editor-panel">
-              {editor && selected.id ? editor(selected.id, setLocalPreview) : null}
+              {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions) : null}
               {selected.local && (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
                   hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
@@ -757,9 +807,9 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
-          editor={(clipId, onPreview) => (
+          editor={(clipId, onPreview, onActions) => (
             <ClipEditor key={clipId} endpoint={endpoint} token={token} jobId={id} clipId={clipId}
-              userId={account.user ?? ""} words={words} onPreview={onPreview}
+              userId={account.user ?? ""} words={words} onPreview={onPreview} onActions={onActions}
               // Export is the only path that renders. It posts an idempotency key so a double click or a retried
               // request cannot bill a second render for the same edit.
               onExport={async (changes) => {
@@ -815,7 +865,8 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
 
 function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
   transcript?: (clip: Clip) => ReactNode;
-  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void) => ReactNode;
+  editor?: (clipId: string, onPreview?: (preview: Preview | null) => void,
+             onActions?: (actions: EditorActions) => void) => ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;

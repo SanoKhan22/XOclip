@@ -35,7 +35,7 @@ function formatClock(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-const STATE_LABEL: Record<EditState, string> = {
+export const STATE_LABEL: Record<EditState, string> = {
   clean: "Saved",
   dirty: "Unsaved changes",
   saving: "Saving…",
@@ -43,12 +43,42 @@ const STATE_LABEL: Record<EditState, string> = {
   conflict: "Someone else saved this clip",
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport }: {
+/**
+ * The editor's own actions, published upward so the dialog header can render them.
+ *
+ * The reference puts undo, redo, "Save changes" and "Export" in the header, above all three panels. Those actions belong
+ * to the edit document, which lives inside this component - so the component hands them out through this shape rather
+ * than the dialog reaching in. `version` changes whenever the enablement changes, which is what lets the header re-render
+ * without the store becoming React state (it is a ref on purpose; see below).
+ */
+export type EditorActions = {
+  version: number;
+  undo: () => void;
+  redo: () => void;
+  save: () => void;
+  exportNow: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  dirty: boolean;
+  saving: boolean;
+  conflict: boolean;
+  exporting: boolean;
+  state: EditState;
+  // The two things the reference's right rail offers that we actually have.
+  captionStyle: string;
+  layout: string;
+  setCaptionStyle: (name: string) => void;
+  setLayout: (name: string) => void;
+};
+
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onActions }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
   /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
   onPreview?: (preview: Preview | null) => void;
   /** Renders the saved document to a new MP4. The only action in the editor that costs a render. */
   onExport?: (changes: object) => Promise<void>;
+  /** Publishes undo/redo/save/export so the header can draw them where the reference puts them. */
+  onActions?: (actions: EditorActions) => void;
 }) {
   // The store is mutated in place for undo/redo, so it cannot be React state: `setStore` with an identical reference
   // makes React bail out of the re-render, and the UI silently stops updating. It lives in a ref, and a tick drives
@@ -161,6 +191,33 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     if (current.dirty) writeDraft(window.sessionStorage, draft.current, current.document, current.revision);
   });
 
+  // Hand the header what it needs to draw undo/redo/save/export. `renderTick` is in the deps because the enablement
+  // changes when the store changes, and the store is a ref whose identity never does.
+  useEffect(() => {
+    if (!onActions || !store) return;
+    onActions({
+      version: renderTick,
+      undo: () => { store.undo(); rerender(); },
+      redo: () => { store.redo(); rerender(); },
+      save: () => void save(),
+      exportNow: () => void exportNow(),
+      canUndo: store.canUndo,
+      canRedo: store.canRedo,
+      dirty: store.dirty,
+      saving: store.state === "saving",
+      conflict: store.state === "conflict",
+      exporting,
+      state: store.state,
+      captionStyle: String((store.document.geometry as Record<string, unknown>).caption_style ?? "bounce"),
+      layout: String((store.document.geometry as Record<string, unknown>).layout ?? "blur"),
+      setCaptionStyle: (name) => { update((document) => setCaptionStyle(document, name)); setError(""); },
+      setLayout: (name) => {
+        try { update((document) => setLayout(document, name)); setError(""); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }
+      },
+    });
+  });
+
   if (loadFailure) {
     return <div>
       <p role="alert">{loadMessage(loadFailure)}</p>
@@ -250,9 +307,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   const segment = store.document.segments[0];
   const visible = words.filter((word) => !hiddenOnly || store.document.captions.hidden.includes(word.id));
 
+
   return (
     <section className="clip-edit-body" aria-label="Edit clip">
 
+      {/* The bar is only drawn when nobody took the actions: in the full editor the header owns undo/redo/save/export, and
+          two sets of the same buttons is exactly the duplication this goal is removing. */}
+      {!onActions && (
       <div className="clip-editor-bar">
         <span role="status" className={`clip-editor-state clip-editor-state--${store.state}`}>
           {store.state === "saving" && <Loader2 size={13} className="animate-spin" aria-hidden="true" />}
@@ -266,8 +327,6 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           aria-label="Redo"><Redo2 size={15} aria-hidden="true" /></Button>
         <Button type="button" className="px-2" disabled={store.state === "saving" || !store.dirty}
           onClick={() => void save()}><Save size={15} aria-hidden="true" /> Save</Button>
-        {/* The one action that costs a render. Saving is free, so a creator can adjust as long as they like and only pay
-            when they want a file - which is what makes editing affordable rather than a render per keystroke. */}
         {onExport && (
           <Button type="button" className="px-2" disabled={exporting || store.state === "conflict"}
             onClick={() => void exportNow()}>
@@ -276,8 +335,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           </Button>
         )}
       </div>
-      {exported && <p className="sub" role="status">Exported. The finished clip is on the stage under “Final clip”.</p>}
-
+      )}
       {store.state === "conflict" && (
         <div className="storage-note" role="alert">
           <p>Another tab or person saved this clip first. Nothing has been overwritten.</p>
