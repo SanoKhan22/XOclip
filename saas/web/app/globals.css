@@ -1185,9 +1185,11 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .clip-dialog.studio-full-editor > .studio-inspector-header { flex: 0 0 auto; }
 .clip-dialog.studio-full-editor > .studio-full-editor-body { flex: 1 1 auto; min-height: 0; height: auto; }
 .studio-full-editor::backdrop { background: rgb(16 12 10 / 88%); }
-/* stage, panel, rail - the reference's middle three regions; the timeline spans the bottom. */
-.studio-full-editor-body { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .85fr) 118px;
-  gap: 0; height: 100%; }
+/* Two regions, not three: the picture and one sidebar that holds the appearance controls above the transcript. The
+   sidebar used to be split in two, which left the rail mostly empty while the transcript was squeezed into a third column
+   the owner could not read. */
+.studio-full-editor-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 30%);
+  gap: 0; height: 100%; min-height: 0; }
 .studio-editor-timeline { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px 14px 10px;
   background: var(--studio-panel); }
 
@@ -1208,18 +1210,29 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .clip-timeline-head::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px;
   border-radius: 50%; background: #fff; }
 .clip-timeline-label { font-size: 10.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }
-.studio-editor-rail { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto;
-  padding: 12px 10px; border-left: 1px solid var(--line); background: var(--studio-panel); }
-.studio-rail-field { display: grid; gap: 4px; font-size: 11px; color: var(--secondary); }
+/* The sidebar: appearance controls on top, then the transcript. It scrolls as one, so the transcript gets the space the
+   rail does not need instead of being trapped in a narrow third column. */
+.studio-editor-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line);
+  background: var(--studio-panel); }
+.studio-editor-rail { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 0 0 auto;
+  padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.studio-rail-field { display: grid; gap: 4px; font-size: 11px; color: var(--secondary); min-width: 0; }
 .studio-rail-field select { width: 100%; min-height: 30px; padding: 3px 6px; font-size: 12px; }
 .studio-full-editor-stage { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0;
-  background: var(--espresso); padding: 12px; }
-.studio-full-editor-panel { min-width: 0; min-height: 0; overflow-y: auto; border-left: 1px solid var(--line);
+  background: var(--espresso); padding: 12px; overflow: hidden; }
+/* Bound BOTH axes, and by HEIGHT first: a 9:16 clip sized to fill a 736px-tall stage was 401x712 and took most of the
+   window. 62% of the viewport height keeps it comfortably visible and gives the timeline and panels room to breathe. */
+.studio-full-editor-stage :is(video, .clip-player) { max-height: 62vh; max-width: 100%; }
+.studio-full-editor-stage .clip-player { aspect-ratio: 9 / 16; height: 62vh; width: auto; max-width: 100%; }
+.studio-full-editor-stage .clip-player video { height: 100%; width: auto; max-width: 100%; }
+/* A plain <video> with no player around it (the proxy is still being prepared) is bounded the same way. */
+.studio-full-editor-stage > video { max-height: 62vh; width: auto; }
+/* The panel is the flexible part of the sidebar: the rail above it is fixed height, and this takes the rest and scrolls. */
+.studio-full-editor-panel { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto;
   background: var(--studio-panel); padding: 10px 14px 24px; }
 @media (max-width: 900px) {
-  .studio-full-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 45fr) minmax(0, 55fr) auto; }
-  .studio-full-editor-panel { border-left: 0; border-top: 1px solid var(--line); }
-  .studio-editor-rail { flex-direction: row; border-left: 0; border-top: 1px solid var(--line); }
+  .studio-full-editor-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 34vh) minmax(0, 1fr); }
+  .studio-editor-side { border-left: 0; border-top: 1px solid var(--line); min-height: 0; }
 }
 
 .studio-inspector-header {

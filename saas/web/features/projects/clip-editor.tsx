@@ -5,9 +5,8 @@ import { Clapperboard, Loader2, Redo2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, LAYOUTS } from "./edit-operations";
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap } from "./edit-operations";
 import { isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
-import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABEL } from "./caption-style";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
 import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
@@ -482,27 +481,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       </div>
 
 
-      {/* The two looks a creator actually chooses, as choices rather than as a text box. The options come from the same
-          table the preview and the renderer draw from, so what is offered is exactly what can be produced. */}
-      <div className="clip-edit-pair">
-        <label>Caption style
-          <select value={(store.document.geometry.caption_style as string) ?? "bounce"}
-            onChange={(event) => { update((document) => setCaptionStyle(document, event.currentTarget.value)); setError(""); }}>
-            {Object.values(CAPTION_STYLES).map((style) => (
-              <option key={style.key} value={style.key}>{style.label}</option>
-            ))}
-          </select>
-        </label>
-        <label>Layout
-          <select value={(store.document.geometry.layout as string) ?? "blur"}
-            onChange={(event) => {
-              try { update((document) => setLayout(document, event.currentTarget.value)); setError(""); }
-              catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }
-            }}>
-            {LAYOUTS.map((layout) => <option key={layout} value={layout}>{LAYOUT_LABEL[layout]}</option>)}
-          </select>
-        </label>
-      </div>
+      {/* Caption style and Layout live in the editor's rail, next to the video, and the options there come from the same
+          table. They used to be drawn here as well, which is two controls for one setting. */}
       <div className="clip-edit-pair">
         <Button type="button" variant="secondary" className="px-2" onClick={() => {
           try { update((document) => setCrop(document, { x: 0, y: 0, w: 0.8, h: 1 })); setError(""); }

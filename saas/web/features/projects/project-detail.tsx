@@ -637,36 +637,40 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 <p className="clip-stage-state" role="status">Preparing the preview…</p>
               )}
             </div>
-            {/* The reference's right rail, reduced to what we have. Its other icons - AI enhance, My library, Brand
-                template, B-roll, Hook, Transitions, Text, Graphics - are absent on purpose: we have no such features, and a
-                dead icon promises one. */}
-            <div className="studio-editor-rail" role="group" aria-label="Clip appearance">
-              <label className="studio-rail-field">
-                <span>Captions</span>
-                <select value={editorActions?.captionStyle ?? "bounce"} disabled={!editorActions}
-                  onChange={(event) => editorActions?.setCaptionStyle(event.target.value)}>
-                  {Object.values(CAPTION_STYLES).map((style) => (
-                    <option key={style.key} value={style.key}>{style.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="studio-rail-field">
-                <span>Layout</span>
-                <select value={editorActions?.layout ?? "blur"} disabled={!editorActions}
-                  onChange={(event) => editorActions?.setLayout(event.target.value)}>
-                  {Object.entries(LAYOUT_LABELS).map(([key, label]) => (
-                    <option key={key} value={key}>{label}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="studio-full-editor-panel">
-              {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
-              {selected.local && (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
-                  hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
-                  updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
-              )}
+            {/* One right column. The reference's other rail icons - AI enhance, My library, Brand template, B-roll, Hook,
+                Transitions, Text, Graphics - are absent on purpose: we have no such features, and a dead icon promises one.
+                The appearance controls sit at the top of the same column as the transcript, which is what the owner asked
+                for: "we can place it below caption and layout. There is much space and we can just eliminate the third
+                window." */}
+            <div className="studio-editor-side">
+              <div className="studio-editor-rail" role="group" aria-label="Clip appearance">
+                <label className="studio-rail-field">
+                  <span>Captions</span>
+                  <select value={editorActions?.captionStyle ?? "bounce"} disabled={!editorActions}
+                    onChange={(event) => editorActions?.setCaptionStyle(event.target.value)}>
+                    {Object.values(CAPTION_STYLES).map((style) => (
+                      <option key={style.key} value={style.key}>{style.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="studio-rail-field">
+                  <span>Layout</span>
+                  <select value={editorActions?.layout ?? "blur"} disabled={!editorActions}
+                    onChange={(event) => editorActions?.setLayout(event.target.value)}>
+                    {Object.entries(LAYOUT_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="studio-full-editor-panel">
+                {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
+                {selected.local && (
+                  <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
+                    hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
+                    updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
+                )}
+              </div>
             </div>
           </div>
           {/* The timeline spans the bottom of the editor, as the reference's does. */}
