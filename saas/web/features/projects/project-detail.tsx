@@ -13,6 +13,7 @@ import { formatTime, loadLocalProject, localProject, type LocalJob } from "./loc
 import { LocalClipControls } from "./local-clip-controls";
 import { RecordedTranscript } from "./recorded-transcript";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
+import { ClipTimeline } from "./clip-timeline";
 import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABELS } from "./caption-style";
 import { ClipPlayer } from "./clip-player";
 import { useHostedSession } from "@/features/staging/hosted-session";
@@ -44,7 +45,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   hostedMedia?: (id: string, signal: AbortSignal) => Promise<{ video: string; download: string }>;
   // Rendered for the selected clip. Supplied by the cloud page, which knows the endpoint and the session.
   editor?: (clipId: string, onPreview?: (preview: Preview | null) => void,
-             onActions?: (actions: EditorActions) => void) => ReactNode;
+             onActions?: (actions: EditorActions) => void, playhead?: number | null) => ReactNode;
 }) {
   // The local preview, published by the editor. When present it REPLACES the rendered clip on the stage: the rendered
   // MP4 has captions burned into its pixels, so showing it next to the editor means the creator watches a video that
@@ -56,6 +57,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // Undo/redo/save/export live in the edit document, which ClipEditor owns. It publishes them here so the dialog
   // header can draw them where the reference puts them, without the store leaving the component that guards it.
   const [editorActions, setEditorActions] = useState<EditorActions | null>(null);
+  // Source seconds, published by the clip player so the transcript can mark what has already been said.
+  const [playhead, setPlayhead] = useState<number | null>(null);
+  // A seek the timeline asked for. The player owns its own time, so the request is a value it watches rather than a
+  // method call into a ref - one direction only.
+  const [seekRequest, setSeekRequest] = useState<number | null>(null);
   const playable = (clip: Clip) => Boolean(hostedMedia) || !clip.local || (clip.local.status === "done" && Boolean(clip.assets));
   const [view, setView] = useClipView();
 
@@ -621,6 +627,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               {localPreview ? (
                 <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
                   coverage={localPreview.coverage} sourceSize={localPreview.sourceSize}
+                  onPosition={setPlayhead} seekRequest={seekRequest}
                   fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
                   revision={localPreview.revision} />
               ) : playable(selected) ? (
@@ -654,13 +661,23 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               </label>
             </div>
             <div className="studio-full-editor-panel">
-              {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions) : null}
+              {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
               {selected.local && (
                 <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
                   hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
                   updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
               )}
             </div>
+          </div>
+          {/* The timeline spans the bottom of the editor, as the reference's does. */}
+          <div className="studio-editor-timeline">
+            <ClipTimeline from={localPreview?.coverage.startUs ? localPreview.coverage.startUs / 1_000_000 : (selected.local?.start ?? 0)}
+              to={localPreview?.coverage.endUs ? localPreview.coverage.endUs / 1_000_000 : (selected.local?.end ?? 0)}
+              start={selected.local?.start ?? 0} end={selected.local?.end ?? 0}
+              playhead={playhead} minSeconds={3}
+              disabled={!selected.local || Boolean(localPreview && !localPreview.coverage)}
+              onTrim={(next) => editorActions?.setTrim(next)}
+              onSeek={(seconds) => setSeekRequest(seconds)} />
           </div>
         </dialog>
       </>)}
@@ -807,9 +824,9 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           processingAction={project.status === "processing" && !project.stopping ? (
             <StopGeneration stop={async () => { await stopGeneration(); onLibraryChanged(); }} />
           ) : undefined}
-          editor={(clipId, onPreview, onActions) => (
+          editor={(clipId, onPreview, onActions, head) => (
             <ClipEditor key={clipId} endpoint={endpoint} token={token} jobId={id} clipId={clipId}
-              userId={account.user ?? ""} words={words} onPreview={onPreview} onActions={onActions}
+              userId={account.user ?? ""} words={words} onPreview={onPreview} onActions={onActions} playhead={head}
               // Export is the only path that renders. It posts an idempotency key so a double click or a retried
               // request cannot bill a second render for the same edit.
               onExport={async (changes) => {
@@ -866,7 +883,7 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
 function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
   transcript?: (clip: Clip) => ReactNode;
   editor?: (clipId: string, onPreview?: (preview: Preview | null) => void,
-             onActions?: (actions: EditorActions) => void) => ReactNode;
+             onActions?: (actions: EditorActions) => void, playhead?: number | null) => ReactNode;
   trackChoices?: TrackChoices;
   processingAction?: ReactNode;
   hostedMarks?: HostedMarks; hostedRemake?: HostedRemake;

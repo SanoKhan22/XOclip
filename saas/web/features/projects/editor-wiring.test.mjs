@@ -21,7 +21,7 @@ test("ClipReview renders the editor for the selected clip", () => {
   // The editor now also receives a callback to publish its preview, so the stage can show the compositor rather than the
   // rendered clip with captions already in the pixels.
   // The editor now also receives a publisher for its undo/redo/save/export, which the header draws.
-  assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview, setEditorActions\)/);
+  assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview, setEditorActions, playhead\)/);
 });
 
 test("the editor stage composits, and falls back rather than showing nothing", () => {
@@ -49,7 +49,7 @@ test("neither dialog carries a surface toggle", () => {
 test("the construction site forwards the preview callback", () => {
   // Found live: the slot's type gained a second argument and the construction site ignored it, so the stage never learned
   // about the preview and kept playing the rendered MP4.
-  assert.match(source, /editor=\{\(clipId, onPreview, onActions\) =>/);
+  assert.match(source, /editor=\{\(clipId, onPreview, onActions, head\) =>/);
   assert.match(source, /onPreview=\{onPreview\}/);
 });
 
@@ -129,4 +129,13 @@ test("the right rail offers only the two things we have", () => {
   for (const absent of ["AI enhance", "Brand template", "B-roll", "Transitions", "Graphics", "My library"]) {
     assert.doesNotMatch(rail, new RegExp(absent), `"${absent}" is not a feature we have`);
   }
+});
+
+test("correction did not get lost when the transcript became a flow", () => {
+  // The rewrite replaced a row-per-word list with running text. Correcting a spelling is a real edit (G2.4), so it has to
+  // survive that rewrite - behind a toggle, because a permanent row of inputs is not a reading surface.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /correctWord/, "the correction operation is still called");
+  assert.match(editor, /Fix wording/, "and it is reachable");
+  assert.match(editor, /clip-transcript-fix/);
 });

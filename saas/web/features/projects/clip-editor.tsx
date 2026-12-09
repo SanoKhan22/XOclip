@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, LAYOUTS } from "./edit-operations";
+import { isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABEL } from "./caption-style";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
@@ -69,9 +70,11 @@ export type EditorActions = {
   layout: string;
   setCaptionStyle: (name: string) => void;
   setLayout: (name: string) => void;
+  /** Move one edge of the trim, from the timeline's handles. */
+  setTrim: (next: { start?: number; end?: number }) => void;
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onActions }: {
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onActions, playhead }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
   /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
   onPreview?: (preview: Preview | null) => void;
@@ -79,6 +82,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   onExport?: (changes: object) => Promise<void>;
   /** Publishes undo/redo/save/export so the header can draw them where the reference puts them. */
   onActions?: (actions: EditorActions) => void;
+  /** The playhead in SOURCE seconds, so spoken words can be marked. Null before the player has reported one. */
+  playhead?: number | null;
 }) {
   // The store is mutated in place for undo/redo, so it cannot be React state: `setStore` with an identical reference
   // makes React bail out of the re-render, and the UI silently stops updating. It lives in a ref, and a tick drives
@@ -94,6 +99,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   const [loadFailure, setLoadFailure] = useState<LoadFailure | null>(null);
   const attempts = useRef(0);
   const [hiddenOnly, setHiddenOnly] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const [autosave, setAutosave] = useState(false);
   const [proxy, setProxy] = useState<{ url: string; kind: string; fallback: boolean } | null>(null);
   const saver = useRef<Autosaver | null>(null);
@@ -215,6 +221,19 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         try { update((document) => setLayout(document, name)); setError(""); }
         catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }
       },
+      setTrim: ({ start: nextStart, end: nextEnd }) => {
+        // One edge at a time: the segment already carries the other one, so passing both would fight the stored value.
+        const segment = store.document.segments[0];
+        if (!segment) return;
+        try {
+          update((document) => trim(document,
+            nextStart !== undefined ? Math.round(nextStart * 1_000_000) : segment.source_start_us,
+            nextEnd !== undefined ? Math.round(nextEnd * 1_000_000) : segment.source_end_us));
+          setError("");
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : "That trim isn’t valid.");
+        }
+      },
     });
   });
 
@@ -306,6 +325,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
 
   const segment = store.document.segments[0];
   const visible = words.filter((word) => !hiddenOnly || store.document.captions.hidden.includes(word.id));
+  const flow = transcriptFlow(visible);
 
 
   return (
@@ -402,10 +422,16 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         </fieldset>
       )}
 
-      <label className="clip-option-check">
-        <input type="checkbox" checked={hiddenOnly} onChange={(event) => setHiddenOnly(event.target.checked)} />
-        Filter hidden words
-      </label>
+      <div className="clip-transcript-tools">
+        <label className="clip-option-check">
+          <input type="checkbox" checked={hiddenOnly} onChange={(event) => setHiddenOnly(event.target.checked)} />
+          Show hidden only
+        </label>
+        <label className="clip-option-check">
+          <input type="checkbox" checked={fixing} onChange={(event) => setFixing(event.target.checked)} />
+          Fix wording
+        </label>
+      </div>
       <label className="clip-option-check">
         <input type="checkbox" checked={autosave} onChange={(event) => {
           setAutosave(event.target.checked);
@@ -415,21 +441,38 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         Save automatically when I pause
       </label>
 
-      <ul className="clip-editor-words">
-        {visible.map((word) => {
+      {/* The transcript as the reference draws it: running text, with a chip wherever the speaker stopped. Clicking a
+          word still hides or shows it in the captions, which is the existing behaviour - only the shape changed. */}
+      <div className="clip-transcript" role="group" aria-label="Transcript">
+        {flow.map((item) => item.kind === "pause" ? (
+          <span key={`pause-${item.at}`} className="clip-transcript-pause" title={`${pauseLabel(item.seconds)} of silence`}>
+            {pauseLabel(item.seconds)}
+          </span>
+        ) : (() => {
+          const word = item.word;
           const hidden = store.document.captions.hidden.includes(word.id);
           const text = store.document.captions.text[word.id] ?? word.w;
+          // Fixing a word's spelling is a real edit (G2.4), so it keeps a home. It lives behind the "Fix wording" toggle
+          // rather than always-on: the reference's transcript is a reading surface, and a row of inputs is not.
+          if (fixing) {
+            return (
+              <input key={word.id} className="clip-transcript-fix" aria-label={`Correct “${word.w}”`}
+                defaultValue={text}
+                onBlur={(event) => {
+                  const next = event.currentTarget.value;
+                  if (next !== text) update((document) => correctWord(document, word.id, next));
+                }} />
+            );
+          }
           return (
-            <li key={word.id} className={hidden ? "clip-editor-word is-hidden" : "clip-editor-word"}>
-              <button type="button" aria-pressed={hidden} title={hidden ? "Show in captions" : "Hide from captions"}
-                onClick={() => update((document) => setHidden(document, word.id, !hidden))}>{text}</button>
-              <input aria-label={`Correct “${word.w}”`} defaultValue={text} key={text}
-                onBlur={(event) => update((document) => correctWord(document, word.id, event.currentTarget.value))} />
-              <span className="sub">{word.s.toFixed(2)}s</span>
-            </li>
+            <button key={word.id} type="button"
+              className={`clip-transcript-word${hidden ? " is-hidden" : ""}${isSpoken(word, playhead ?? null) ? " is-spoken" : ""}`}
+              aria-pressed={!hidden} title={`${hidden ? "Show" : "Hide"} “${word.w}” in the captions`}
+              onClick={() => update((document) => setHidden(document, word.id, !hidden))}>{text}</button>
           );
-        })}
-      </ul>
+        })())}
+      </div>
+
 
       {/* The two looks a creator actually chooses, as choices rather than as a text box. The options come from the same
           table the preview and the renderer draw from, so what is offered is exactly what can be produced. */}

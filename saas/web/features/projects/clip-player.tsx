@@ -10,6 +10,7 @@ import {
   FRAME_H, FRAME_W, geometryOf, hexOf, LAYOUTS, styleOf, type Geometry, type Layout,
 } from "./caption-style";
 import { activeGroup, groupWords, layoutLine, type Measure } from "./caption-layout";
+import { SkipBack, SkipForward } from "lucide-react";
 
 /** Clock text for the transport. */
 function formatTime(seconds: number): string {
@@ -50,6 +51,10 @@ type Props = {
   revision: number;
   /** Intrinsic source size, once known, so the layout geometry matches what the renderer will produce. */
   sourceSize?: { w: number; h: number } | null;
+  /** The current position in SOURCE seconds, so the transcript can mark what has been said and a timeline can follow. */
+  onPosition?: (sourceSeconds: number) => void;
+  /** A source second to jump to, set by the timeline. A value rather than a callback so the flow stays one-directional. */
+  seekRequest?: number | null;
 };
 
 /**
@@ -72,7 +77,7 @@ function makeMeasure(context: CanvasRenderingContext2D): Measure {
   };
 }
 
-export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, revision, sourceSize }: Props) {
+export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, revision, sourceSize, onPosition, seekRequest }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
@@ -275,6 +280,16 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     };
   }, [draw, ready, coverage]);
 
+  // A request from the timeline. Compared against the element's own time so re-rendering does not re-seek in a loop.
+  useEffect(() => {
+    const videoEl = video.current;
+    if (seekRequest === null || seekRequest === undefined || !videoEl || !ready) return;
+    if (Math.abs(videoEl.currentTime - seekRequest) < 0.05) return;
+    videoEl.currentTime = seekRequest;
+    scheduler.current.reset();
+    draw(sourceSeconds(seekRequest, coverage));
+  }, [seekRequest, ready, coverage, draw]);
+
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }
     catch { window_.current = { fromSeconds: 0, toSeconds: 0 }; }
@@ -325,20 +340,33 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           onPause={() => setPlaying(false)}
           onTimeUpdate={() => {
             const t = video.current?.currentTime;
-            if (t !== undefined) setPosition(t);
+            if (t !== undefined) {
+              setPosition(t);
+              onPosition?.(sourceSeconds(t, coverage));
+            }
           }}
           onEnded={() => { setPlaying(false); onEnded?.(); }} />
       </div>
       <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
+      {/* The reference's transport: skip to the start, play/pause, skip to the end, then the clock. The two skips were
+          missing; before them the only way to get back to the beginning was to drag the scrubber by hand. */}
       <div className="clip-player-transport">
+        <button type="button" className="clip-player-skip" onClick={() => seekTo(bounds.fromSeconds)}
+          aria-label="Go to the start" title="Go to the start">
+          <SkipBack size={15} aria-hidden="true" />
+        </button>
         <button type="button" className="clip-player-play" onClick={toggle}
           aria-label={playing ? "Pause" : "Play"} data-playing={playing ? "true" : "false"}>
           {playing ? "❚❚" : "▶"}
         </button>
+        <button type="button" className="clip-player-skip" onClick={() => seekTo(bounds.toSeconds)}
+          aria-label="Go to the end" title="Go to the end">
+          <SkipForward size={15} aria-hidden="true" />
+        </button>
         <input className="clip-player-scrub" type="range" min={0} max={duration || 0} step={0.01}
-          value={position} aria-label="Position in clip"
-          onChange={(event) => seekTo(Number(event.target.value))} />
-        <span className="clip-player-time">{formatTime(position)}</span>
+          value={position - bounds.fromSeconds} aria-label="Position in clip"
+          onChange={(event) => seekTo(bounds.fromSeconds + Number(event.target.value))} />
+        <span className="clip-player-time">{formatTime(position - bounds.fromSeconds)} / {formatTime(duration)}</span>
       </div>
       <span className="clip-player-layout">{LAYOUTS[resolved?.layout ?? layout]}</span>
       {error && <p className="clip-player-note" role="alert">{error}</p>}

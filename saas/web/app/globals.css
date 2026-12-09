@@ -267,6 +267,32 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-editor-state--conflict { background: #fdf3f2; color: #b3261e; }
 
 /* The word list is the transcript surface: a bounded scroll area, so 900 words cannot push the controls off screen. */
+/* The transcript as the reference draws it: running text, not a rack of chips. Words are buttons that hide themselves from
+   the captions, and a grey chip marks each silence. Spoken words are dimmed so the eye can find the current one. */
+.clip-transcript {
+  display: block; max-height: 320px; overflow-y: auto; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
+  font-size: 13.5px; line-height: 2.1;
+}
+.clip-transcript-word {
+  border: 0; background: transparent; padding: 1px 2px; margin: 0 1px; border-radius: 4px;
+  font: inherit; color: var(--ink); cursor: pointer;
+}
+.clip-transcript-word:hover { background: #ffeddb; color: #813c0e; }
+.clip-transcript-word.is-spoken { color: var(--faint); }
+.clip-transcript-word.is-hidden { color: var(--faint); text-decoration: line-through; opacity: .7; }
+.clip-transcript-tools { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 8px; }
+/* Correcting a word swaps the button for an input of the same size, so the line does not reflow while typing. */
+.clip-transcript-fix {
+  width: 9ch; max-width: 22ch; margin: 0 1px; padding: 1px 4px; border: 1px solid var(--line-strong);
+  border-radius: 4px; font: inherit; font-size: 12.5px; background: #fff; color: var(--ink);
+}
+.clip-transcript-fix:focus-visible { outline: 2px solid var(--orange); outline-offset: 0; }
+.clip-transcript-pause {
+  display: inline-block; margin: 0 3px; padding: 1px 5px; border-radius: 5px;
+  background: #e8e0d8; color: var(--secondary); font-size: 10.5px; font-variant-numeric: tabular-nums;
+  vertical-align: middle; cursor: default;
+}
 .clip-editor-words {
   display: flex; flex-wrap: wrap; gap: 4px;
   max-height: 210px; overflow-y: auto; padding: 8px;
@@ -304,6 +330,10 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
    else" because there was no control at all, only a paused video. */
 .clip-player-transport { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 8px;
   padding: 8px 10px; background: linear-gradient(180deg, transparent, rgba(0,0,0,.72)); }
+.clip-player-skip { flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px; border: 0;
+  border-radius: 6px; background: transparent; color: #fff; cursor: pointer; opacity: .85; }
+.clip-player-skip:hover { background: rgb(255 255 255 / 16%); opacity: 1; }
+.clip-player-skip:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .clip-player-play { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer;
   background: rgba(255,255,255,.94); color: #111; font-size: 13px; line-height: 1; display: grid; place-items: center; }
 .clip-player-play:hover { background: #fff; }
@@ -1146,11 +1176,35 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
    "we will not show like to drag down or sideways ... but for the full editor version, we will put a button in the top
    right and then we will say editor view". */
 .clip-dialog.studio-full-editor { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-width: none; max-height: none;
-  border-radius: 12px; padding: 0; background: var(--studio-panel); color: var(--ink); overflow: hidden; }
+  border-radius: 12px; padding: 0; background: var(--studio-panel); color: var(--ink); overflow: hidden;
+  /* Header, body, timeline: a column, so the timeline can take its own height without squeezing the grid below zero. */
+  display: flex; flex-direction: column; }
+.clip-dialog.studio-full-editor > .studio-inspector-header { flex: 0 0 auto; }
+.clip-dialog.studio-full-editor > .studio-full-editor-body { flex: 1 1 auto; min-height: 0; height: auto; }
 .studio-full-editor::backdrop { background: rgb(16 12 10 / 88%); }
-/* stage, panel, rail - the reference's middle three regions. */
+/* stage, panel, rail - the reference's middle three regions; the timeline spans the bottom. */
 .studio-full-editor-body { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .85fr) 118px;
   gap: 0; height: 100%; }
+.studio-editor-timeline { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px 14px 10px;
+  background: var(--studio-panel); }
+
+/* The timeline: a real range over the clip, with two handles and a playhead. No filmstrip and no waveform - we hold
+   neither per-second thumbnails nor audio peaks, and drawing a pattern would be a picture of data we do not have. */
+.clip-timeline { display: grid; gap: 5px; }
+.clip-timeline.is-disabled { opacity: .5; }
+.clip-timeline-ruler { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--secondary);
+  font-variant-numeric: tabular-nums; }
+.clip-timeline-track { position: relative; height: 34px; border-radius: 6px; background: var(--studio-raised);
+  border: 1px solid var(--line); cursor: pointer; touch-action: none; }
+.clip-timeline-kept { position: absolute; top: 0; bottom: 0; background: rgb(255 139 51 / 26%);
+  border-inline: 2px solid var(--orange); border-radius: 4px; pointer-events: none; }
+.clip-timeline-handle { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1.5px; background: var(--orange);
+  border-radius: 2px; pointer-events: none; }
+.clip-timeline-head { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff;
+  pointer-events: none; }
+.clip-timeline-head::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px;
+  border-radius: 50%; background: #fff; }
+.clip-timeline-label { font-size: 10.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }
 .studio-editor-rail { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto;
   padding: 12px 10px; border-left: 1px solid var(--line); background: var(--studio-panel); }
 .studio-rail-field { display: grid; gap: 4px; font-size: 11px; color: var(--secondary); }
