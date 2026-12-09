@@ -354,7 +354,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             </button>
           </div>
           <h2>Clips of this video</h2>
-          <div className="clip-heading-tools">
+          <div className="toolbar-end">
           <SelectionBar selectable={!hostedMedia} mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleKeys)}
             canDownload={selection.size > 0}
             canDelete={selection.size > 0}

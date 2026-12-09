@@ -177,9 +177,10 @@ a, button { cursor: pointer; }
    old rule was `row-reverse` with `flex-end`, which visually flipped the row and left nothing anchored to the right edge. */
 .clip-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .clip-heading h2 { font-size: 14px; font-weight: 600; }
-/* `margin-left: auto` is what actually pushes the actions to the right edge, whatever else is in the row. */
-.clip-heading-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.clip-heading-tools .selection-tools, .clip-heading-tools .selection-group { flex-wrap: nowrap; }
+/* `margin-left: auto` is what actually pushes the actions to the right edge, whatever else is in the row. Both toolbars
+   use this one class: the clip section and All videos draw the same left-to-right order, so they must not drift apart. */
+.toolbar-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.toolbar-end .selection-tools, .toolbar-end .selection-group { flex-wrap: nowrap; }
 .clip-switch { display: flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
 .clip-switch button { display: grid; place-items: center; width: 33px; height: 32px; border-radius: 7px; color: var(--secondary); }
 .clip-switch button:hover, .clip-switch button[aria-pressed=true] { background: #ffeddb; color: #813c0e; }

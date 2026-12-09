@@ -434,6 +434,9 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
             onClick={() => update({ ...preferences, layout: "list" })}><List size={16} aria-hidden="true" /></button>
         </div>
         <span className="text-sm">{jobs ? `${videos.length} ${videos.length === 1 ? "video" : "videos"}` : "Videos"}</span>
+        {/* The same left-to-right order as the clip section: view toggle, count, then the actions pushed to the far right.
+            This row was `justify-content: flex-start`, so Select/Filter/Sort sat against the count instead of the edge. */}
+        <div className="toolbar-end">
         <SelectionBar selectable mode={selecting} selection={selection} allPicked={isAllPicked(selection, eligibleJobKeys(videos))}
           canDownload={data ? selectedClips(selection, data.jobs).length > 0 : false}
           canDelete={selection.size > 0}
@@ -515,6 +518,7 @@ export function DashboardVideos({ hosted = false }: { hosted?: boolean }) {
           onFilter={() => setPanel(panel === "filter" ? null : "filter")}
           onSort={() => setPanel(panel === "sort" ? null : "sort")}
           filterCount={activeFilters} filterOpen={panel === "filter"} sortOpen={panel === "sort"} />
+        </div>
       </div>
       </div>
       {/* The built-in panels are button groups, not dropdowns: every choice is visible and one tap away. */}
