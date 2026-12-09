@@ -48,11 +48,6 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // MP4 has captions burned into its pixels, so showing it next to the editor means the creator watches a video that
   // ignores every edit they make.
   const [localPreview, setLocalPreview] = useState<Preview | null>(null);
-  // Which picture the stage shows. The owner asked for both, explicitly: "the default video which is already
-  // generated" and "the edits applied", so a creator can compare the clip that exists against the one they are
-  // shaping. Without the switch the editor silently replaced the finished clip, and the only way to see what was
-  // actually made was to download it.
-  const [surface, setSurface] = useState<"clip" | "edit">("clip");
   // The full editor is a second, larger dialog rather than a different mode of the first one. Keeping them apart is
   // what lets the quick dialog stay quick: nothing in it grows into a timeline.
   const fullEditor = useRef<HTMLDialogElement>(null);
@@ -523,7 +518,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 {editor && selected.id && (
                   <button type="button" className="clip-details-edit" aria-label="Edit the caption text"
                     title="Edit the caption text"
-                    onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
+                    onClick={() => fullEditor.current?.showModal()}>
                     <Pencil size={15} aria-hidden="true" />
                   </button>
                 )}
@@ -555,7 +550,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   is a placeholder. */}
               {editor && selected.id && (
                 <Button variant="secondary" type="button" className="clip-action-row" autoFocus={!hostedMedia}
-                  onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
+                  onClick={() => fullEditor.current?.showModal()}>
                   <Scissors size={15} aria-hidden="true" /> Edit clip
                 </Button>
               )}
@@ -579,25 +574,33 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
         <dialog ref={fullEditor} className="clip-dialog studio-full-editor" aria-labelledby={fullTitleId}
           onCancel={(event) => { event.preventDefault(); fullEditor.current?.close(); }}
           onClick={(event) => { if (event.target === event.currentTarget) fullEditor.current?.close(); }}>
-          <div className="studio-inspector-header">
+          {/* The reference's header, left to right: a back arrow to the clip, the clip's name, then the actions that
+              leave the editor. Save and Export live in the panel below because they belong to the edit document; the
+              header keeps the things that navigate. */}
+          <div className="studio-inspector-header studio-editor-header">
+            <Button variant="quiet" type="button" aria-label="Back to the clips" className="shrink-0 px-2"
+              onClick={() => fullEditor.current?.close()}>
+              <ArrowLeft size={18} aria-hidden="true" />
+            </Button>
             <h2 id={fullTitleId}>{selected.title}</h2>
             <div className="studio-inspector-header-actions">
-              <SurfaceSwitch surface={surface} onChange={setSurface} />
               {playable(selected) && downloadClip(selected, true)}
-              <Button variant="quiet" type="button" aria-label="Close the editor" className="shrink-0 px-3"
-                onClick={() => fullEditor.current?.close()}><X size={20} aria-hidden="true" /></Button>
             </div>
           </div>
           <div className="studio-full-editor-body">
             <div className="studio-full-editor-stage">
-              {localPreview && surface === "edit" ? (
+              {/* The editor is the edit. Showing the finished file here would ignore every change the creator makes in
+                  this very panel, which is what the old surface toggle was working around. */}
+              {localPreview ? (
                 <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
                   coverage={localPreview.coverage} sourceSize={localPreview.sourceSize}
                   fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
                   revision={localPreview.revision} />
-              ) : (
+              ) : playable(selected) ? (
                 <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"
                   poster={selected.thumbnail} src={videoUrl ?? clipAsset(selected, "mp4")} />
+              ) : (
+                <p className="clip-stage-state" role="status">Preparing the preview…</p>
               )}
             </div>
             <div className="studio-full-editor-panel">
@@ -611,24 +614,6 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           </div>
         </dialog>
       </>)}
-    </div>
-  );
-}
-
-/**
- * The finished clip, or the edit being made (Goals.md G3.2).
- *
- * Written once because it is rendered in two places - the quick dialog and the full editor - and a second copy is how
- * the two views quietly stop agreeing. The owner asked for both by name: "the default video which is already generated"
- * and "the edits applied".
- */
-function SurfaceSwitch({ surface, onChange }: { surface: "clip" | "edit"; onChange: (next: "clip" | "edit") => void }) {
-  return (
-    <div className="clip-stage-switch" role="group" aria-label="What the preview shows">
-      <button type="button" aria-pressed={surface === "clip"} className={surface === "clip" ? "is-on" : undefined}
-        onClick={() => onChange("clip")}>Final clip</button>
-      <button type="button" aria-pressed={surface === "edit"} className={surface === "edit" ? "is-on" : undefined}
-        onClick={() => onChange("edit")}>Your edits</button>
     </div>
   );
 }

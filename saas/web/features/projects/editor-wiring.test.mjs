@@ -23,27 +23,26 @@ test("ClipReview renders the editor for the selected clip", () => {
   assert.match(source, /editor && selected\.id \? editor\(selected\.id, setLocalPreview\)/);
 });
 
-test("the stage shows the local compositor when the creator asks for it", () => {
+test("the editor stage composits, and falls back rather than showing nothing", () => {
   // Found live: the compositor was mounted in the 170px sidebar while a 477px rendered MP4 - captions burned in - played
   // on the stage. Hiding a word appeared to do nothing because the big video was not the composited one.
   //
-  // Then the owner asked for the OPPOSITE of a replacement: "there will be two videos. First, the default video which is
-  // already generated... and then we will have the edits applied, and we can see those edits in real time." Replacing the
-  // finished clip outright had meant the only way to see what was actually made was to download it, so the stage now
-  // switches between the two and the finished clip is what it opens on.
-  // The compositor lives in the full editor now; the quick dialog shows the generated file.
-  assert.match(source, /localPreview && surface === "edit" \? \(/);
+  // The surface toggle that followed was the owner's compromise and then their complaint: "we don't need that buttons you
+  // put it like final clip and your edit". The editor is the edit, so it composits whenever a proxy exists, and shows the
+  // rendered file only while the proxy is being prepared.
   assert.match(source, /<ClipPlayer src=\{localPreview\.src\}/);
+  assert.match(source, /localPreview \? \(/, "composits when a proxy exists");
+  assert.match(source, /Preparing the preview/, "and says so instead of rendering nothing");
+  assert.doesNotMatch(source, /<SurfaceSwitch surface=\{surface\} onChange=\{setSurface\} \/>\s*\n\s*\{playable/,
+    "the editor header no longer carries the toggle");
 });
 
-test("the quick dialog shows the generated clip, and the editor view shows the edit", () => {
-  // The owner removed the "Final clip / Your edits" toggle from the quick dialog: "we don't need that buttons you put
-  // like final clip and your edit. It is not needed, so it is making the UI very bad." The two surfaces did not
-  // disappear - they separated: the quick dialog is the file that exists, the full editor is the one being shaped.
-  const quick = source.slice(source.indexOf('className="clip-editor"'), source.indexOf('ref={fullEditor}'));
-  assert.doesNotMatch(quick, /SurfaceSwitch/, "the quick dialog carries no surface toggle");
-  assert.match(source, /function SurfaceSwitch\(/, "the full editor still switches between the two");
-  assert.match(source, /useState<"clip" \| "edit">\("clip"\)/, "and still opens on the finished clip");
+test("neither dialog carries a surface toggle", () => {
+  // The owner removed it: "we don't need that buttons you put it like final clip and your edit. It is not needed, so it
+  // is making the UI very bad." The quick dialog shows the file that exists; the editor is the edit. The state and the
+  // component were deleted rather than left unrendered, so nothing can quietly bring the toggle back.
+  assert.doesNotMatch(source, /SurfaceSwitch/);
+  assert.doesNotMatch(source, /useState<"clip" \| "edit">/);
 });
 
 test("the construction site forwards the preview callback", () => {
@@ -96,10 +95,8 @@ test("there is a full editor, and it is reached by asking for it", () => {
   assert.match(source, /fullEditor\.current\?\.showModal\(\)/);
 });
 
-test("the full editor offers both surfaces, so an edit and the clip can be compared", () => {
-  // The quick dialog has the switch, and so must the full editor: the whole reason for two videos is to check an edit
-  // against the finished clip, and that does not stop being true at the larger size.
+test("the editor has the reference's header: back, title, and a way out", () => {
   const full = source.slice(source.indexOf("ref={fullEditor}"));
-  assert.match(full, /Final clip/);
-  assert.match(full, /Your edits/);
+  assert.match(full, /aria-label="Back to the clips"/, "the back arrow the reference has on the left");
+  assert.match(full, /fullTitleId/, "the clip's name beside it");
 });
