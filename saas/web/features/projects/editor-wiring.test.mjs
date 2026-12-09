@@ -31,19 +31,19 @@ test("the stage shows the local compositor when the creator asks for it", () => 
   // already generated... and then we will have the edits applied, and we can see those edits in real time." Replacing the
   // finished clip outright had meant the only way to see what was actually made was to download it, so the stage now
   // switches between the two and the finished clip is what it opens on.
-  assert.match(source, /: localPreview && surface === "edit" \? \(/);
+  // The compositor lives in the full editor now; the quick dialog shows the generated file.
+  assert.match(source, /localPreview && surface === "edit" \? \(/);
   assert.match(source, /<ClipPlayer src=\{localPreview\.src\}/);
 });
 
-test("the finished clip is still reachable, and is what the stage opens on", () => {
-  // Two videos, not one. Without this a creator cannot tell a rendering problem from an edit.
-  assert.match(source, /useState<"clip" \| "edit">\("clip"\)/, "opens on the finished clip");
-  assert.match(source, /Final clip/);
-  assert.match(source, /Your edits/);
-  // The switch must only appear when there is actually an edit to show, and lives in one component now that it is
-  // rendered by both the quick dialog and the full editor.
-  assert.match(source, /localPreview && \(\s*<SurfaceSwitch/);
-  assert.match(source, /function SurfaceSwitch\(/, "one definition, not two that can drift");
+test("the quick dialog shows the generated clip, and the editor view shows the edit", () => {
+  // The owner removed the "Final clip / Your edits" toggle from the quick dialog: "we don't need that buttons you put
+  // like final clip and your edit. It is not needed, so it is making the UI very bad." The two surfaces did not
+  // disappear - they separated: the quick dialog is the file that exists, the full editor is the one being shaped.
+  const quick = source.slice(source.indexOf('className="clip-editor"'), source.indexOf('ref={fullEditor}'));
+  assert.doesNotMatch(quick, /SurfaceSwitch/, "the quick dialog carries no surface toggle");
+  assert.match(source, /function SurfaceSwitch\(/, "the full editor still switches between the two");
+  assert.match(source, /useState<"clip" \| "edit">\("clip"\)/, "and still opens on the finished clip");
 });
 
 test("the construction site forwards the preview callback", () => {
@@ -87,9 +87,10 @@ test("export posts an idempotency key so a double click cannot bill twice", () =
 });
 
 test("there is a full editor, and it is reached by asking for it", () => {
-  // The owner's split, in their words: the quick dialog keeps "simple options" and the full editor is behind a button
-  // in the top right. Making the quick dialog grow into a timeline is what would make it scary again.
-  assert.match(source, /Editor view/, "the button that opens the full editor");
+  // The owner's split, in their words: the quick dialog keeps "simple options" and the full editor is behind a button.
+  // In the reference that button is "Edit clip" in the action list and a pencil beside the clip's name.
+  assert.match(source, /Edit clip/, "the action that opens the full editor");
+  assert.match(source, /aria-label="Edit the caption text"/, "and the pencil beside the title");
   assert.match(source, /ref=\{fullEditor\}/, "a second dialog, not a mode flag on the first");
   assert.match(source, /studio-full-editor/);
   assert.match(source, /fullEditor\.current\?\.showModal\(\)/);

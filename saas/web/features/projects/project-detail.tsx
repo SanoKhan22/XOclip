@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Play, Scissors, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, Copy, Download, Film, LayoutGrid, List, Pencil, Play, Scissors, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -73,6 +73,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   const clipSorts = [["score", "Best score first"], ["new", "Newest first"], ["longest", "Longest"], ["title", "Title A–Z"]] as const;
 
   const clipParam = useSearchParams().get("clip");
+  // The clip's place in this video, shown as "#2" beside its name in the reference. A creator refers to "clip 2" in a
+  // thread, so the number is worth showing even though the id is what we actually route on.
+  const selectedIndex = clips.findIndex((clip) => clip.id === clipParam);
+  const selectedNumber = selectedIndex >= 0 ? selectedIndex + 1 : undefined;
   const hostedUndo = useHostedUndoDelete();
   const selected = clips.find((clip) => clip.id === clipParam
     && (!hostedId || !hostedUndo.hidden.has(clipKey(hostedId, clip.id))));
@@ -480,47 +484,21 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
         <dialog ref={dialog} className={hostedMedia ? "clip-dialog studio-surface studio-inspector" : "clip-dialog"} aria-labelledby={titleId}
           onCancel={(event) => { event.preventDefault(); closeClip(); }}
           onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
-          {hostedMedia && <header className="studio-inspector-header">
-            <h2 id={titleId}>{selected.title}</h2>
+          {/* No heading across the top. The reference names the clip inside its text panel, beside the clip number, so a
+              big title here only repeated it and ate a row the three panels needed. */}
+          {hostedMedia && <header className="studio-inspector-header studio-inspector-header-bare">
             <div className="studio-inspector-header-actions">
-              {editor && <Button variant="secondary" type="button" className="px-3"
-                onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
-                Editor view
-              </Button>}
-              {playable(selected) && downloadClip(selected, true)}
               <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
                 <X size={20} aria-hidden="true" />
               </Button>
             </div>
           </header>}
           <div className="clip-editor">
-            {hostedMedia && <nav className="studio-inspector-clips" aria-label="Clips in this video">
-              <h3>Clips <span>{inspectorClips.length}</span></h3>
-              <ol>{inspectorClips.map((clip) => (
-                <li key={clip.id}><button type="button" aria-current={clip.id === selected.id ? "true" : undefined} onClick={() => openClip(clip)}>
-                  <span className="studio-inspector-thumbnail">
-                    {clip.thumbnail ? <img src={clip.thumbnail} alt="" loading="lazy" /> : <Film size={16} aria-hidden="true" />}
-                  </span>
-                  <span><strong>{clip.title}</strong><small>{clip.duration}</small></span>
-                </button></li>
-              ))}</ol>
-            </nav>}
-            {localPreview && (
-              <SurfaceSwitch surface={surface} onChange={setSurface} />
-            )}
             <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
               {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
                   : <p className="clip-stage-state" role="status">Loading clip…</p>
-              ) : localPreview && surface === "edit" ? (
-                // The proxy, with captions drawn from the edit document. This is the surface an edit is visible on, and it
-                // mirrors the renderer: the same fonts, sizes, grouping and pop, checked by caption-style.test.mjs.
-                <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
-                  coverage={localPreview.coverage}
-                  sourceSize={localPreview.sourceSize}
-                  fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
-                  revision={localPreview.revision} />
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline
                 poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={videoUrl ?? clipAsset(selected, "mp4")}
                 onError={hostedMedia ? () => {
@@ -535,17 +513,31 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 Everything here already existed; what was missing was the arrangement, so a creator had to scroll one long
                 column to find the thing they came for. */}
             <div className="clip-details-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip details" : undefined}>
-              <h2 id={titleId} className="clip-details-title">{selected.title}</h2>
-              {/* "Scene analysis" in the reference is the clip's title, and "Transcript only" is where its text goes. We
-                  show the description here rather than a transcript, as the owner asked, and the copy button copies it. */}
-              <div className="clip-details-block">
-                <h3>Title</h3>
-                <p>{selected.title}</p>
+              {/* The reference's heading: the clip's number, then its name, then a pencil. The number is what a creator
+                  uses to talk about "clip 2" in a thread, so it goes first. */}
+              <div className="clip-details-head">
+                <h2 id={titleId} className="clip-details-title">
+                  {selectedNumber && <span className="clip-details-number">#{selectedNumber}</span>}
+                  {selected.title}
+                </h2>
+                {editor && selected.id && (
+                  <button type="button" className="clip-details-edit" aria-label="Edit the caption text"
+                    title="Edit the caption text"
+                    onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
+                    <Pencil size={15} aria-hidden="true" />
+                  </button>
+                )}
               </div>
+              {/* "Scene analysis" in the reference is where the clip's words go. We show the description, as asked, with a
+                  copy button in place of their "Transcript only" checkbox. */}
               <div className="clip-details-block">
-                <h3>Description <button type="button" className="clip-details-copy" aria-label="Copy the description"
-                  title="Copy the description" onClick={() => { void navigator.clipboard?.writeText(selected.description ?? selected.title); setMessage("Description copied."); }}>
-                  <Copy size={14} aria-hidden="true" /></button></h3>
+                <h3>Description
+                  <button type="button" className="clip-details-copy" aria-label="Copy the description"
+                    title="Copy the description"
+                    onClick={() => { void navigator.clipboard?.writeText(selected.description ?? selected.title); setMessage("Description copied."); }}>
+                    <Copy size={14} aria-hidden="true" />
+                  </button>
+                </h3>
                 <p>{selected.description || "No description yet."}</p>
               </div>
               {!!selected.hashtags?.length && <p className="clip-details-tags">{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
@@ -556,19 +548,20 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               {hostedMedia && selected.score !== undefined && <div className="studio-inspector-score">
                 <div><span>{selected.score}<small>/100</small></span></div>
                 <meter aria-label="AI score" min={0} max={100} value={selected.score} />
-                {selected.recommendationRank !== undefined && <p>Rank {selected.recommendationRank}</p>}
+                {/* The reference breaks the score into Hook / Flow / Value / Trend. We have no such split - the score is
+                    one number - so the rows are absent rather than drawn empty with fake grades in them. */}
               </div>}
-              {/* Post, download, and the editor, stacked as the reference stacks them. The editor is the button the owner
-                  kept asking for: a way from the quick view into the full one. */}
+              {/* One option per row, top to bottom, as the reference lists them. Each one does something real; nothing here
+                  is a placeholder. */}
               {editor && selected.id && (
                 <Button variant="secondary" type="button" className="clip-action-row" autoFocus={!hostedMedia}
                   onClick={() => { setSurface("edit"); fullEditor.current?.showModal(); }}>
-                  <Scissors size={15} aria-hidden="true" /> Editor view
+                  <Scissors size={15} aria-hidden="true" /> Edit clip
                 </Button>
               )}
               {playable(selected) && <Button variant="secondary" type="button" className="clip-action-row"
                 onClick={() => void startDownload(selected)}>
-                <Download size={15} aria-hidden="true" /> Download HD
+                <Download size={15} aria-hidden="true" /> Download
               </Button>}
               <Button variant="secondary" type="button" className="clip-action-row" onClick={() => void copyPost(selected)}>
                 <Copy size={15} aria-hidden="true" /> Copy post text
