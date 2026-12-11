@@ -90,3 +90,38 @@ test("nothing overflows the viewport at 1280x900", async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test("the timeline is interactive, not a picture", async ({ page }) => {
+  // Verified by hand in a browser first, then pinned here. A verification surface whose controls are disabled would prove
+  // the layout and nothing about the interaction - which is what the first version of this page actually was.
+  await page.goto("/verify-timeline/");
+  const label = page.locator(".clip-timeline-label");
+  const before = await label.textContent();
+
+  // 1. Clicking the strip seeks: the playhead moves to where the pointer landed.
+  const track = await page.locator(".clip-timeline-track").boundingBox();
+  const head = page.locator(".clip-timeline-head");
+  const headBefore = await head.boundingBox();
+  await page.mouse.click(track!.x + track!.width * 0.75, track!.y + track!.height / 2);
+  await expect.poll(async () => {
+    const box = await head.boundingBox();
+    return ((box!.x - track!.x) / track!.width).toFixed(2);
+  }).toBe("0.75");
+  expect(headBefore).not.toBeNull();
+
+  // 2. Clicking a caption block reports that word (a caption block is anchored to its word's timestamps).
+  await page.locator(".clip-timeline-lane--captions .clip-timeline-block").nth(3).click();
+  await expect(page.getByRole("status").filter({ hasText: "seeked by word" })).toBeVisible();
+
+  // 3. Dragging the left trim handle narrows the clip, and the label follows. Real pointer, real handle.
+  const handle = await page.locator(".clip-timeline-handle").first().boundingBox();
+  await page.mouse.move(handle!.x + handle!.width / 2, handle!.y + handle!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track!.x + track!.width * 0.1, handle!.y + handle!.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect(label).not.toHaveText(before!);
+  await expect(page.getByRole("status").filter({ hasText: "trim now" })).toBeVisible();
+
+  // 4. The marks survive that trim: they are anchored to SOURCE instants, not to the trim edges.
+  await expect(page.locator(".clip-timeline-mark")).toHaveCount(2);
+});

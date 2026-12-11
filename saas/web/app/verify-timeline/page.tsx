@@ -40,17 +40,36 @@ const WORDS = Array.from({ length: 14 }, (_, i) => ({
 
 export default function Page() {
   const [seek, setSeek] = useState<number | null>(null);
+  // Both handlers are wired so the controls are LIVE, not disabled. A verification page whose blocks cannot be clicked
+  // would prove the layout and nothing about the interaction.
+  const [lastWord, setLastWord] = useState<string | null>(null);
+  const [trim, setTrim] = useState({ start: 10, end: 30 });
+  const [overlay, setOverlay] = useState(DOCUMENT.overlay);
   return (
     <main style={{ padding: 24, maxWidth: 1100 }}>
       <h1>Timeline verification</h1>
       <div style={{ width: 900 }}>
         <ClipTimeline
-          from={10} to={30} start={10} end={30}
+          from={10} to={30} start={trim.start} end={trim.end}
           playhead={seek ?? 14} minSeconds={1} disabled={false}
-          onTrim={() => {}} onSeek={(t: number) => setSeek(t)}
-          words={WORDS} document={DOCUMENT}
+          onTrim={(next: { start?: number; end?: number }) =>
+            setTrim({ start: next.start ?? 10, end: next.end ?? 30 })}
+          onSeek={(t: number) => setSeek(t)}
+          onWord={(id: string) => setLastWord(id)}
+          onMoveOverlay={(fromUs: number, toUs: number) =>
+            setOverlay((prev) => ({ ...prev, from_us: fromUs, to_us: toUs }))}
+          words={WORDS} document={{ ...DOCUMENT, overlay }}
         />
       </div>
+      {lastWord && <p role="status">seeked by word: {lastWord}</p>}
+      {(trim.start !== 10 || trim.end !== 30) && (
+        <p role="status">trim now: {trim.start.toFixed(2)}s – {trim.end.toFixed(2)}s</p>
+      )}
+      {overlay.from_us !== DOCUMENT.overlay.from_us && (
+        <p role="status">
+          overlay moved: {Math.round(overlay.from_us / 1e6)}s – {Math.round(overlay.to_us / 1e6)}s
+        </p>
+      )}
     </main>
   );
 }
