@@ -362,3 +362,29 @@ the `opened`/`exported` outcomes G4.5 exists to record.
 
 **Still open this round:** Complaint 3 (`document.marks` drawn on the timeline), 3b (`row` allocation so blocks in a lane
 cannot overlap), 4 (caption vs overlay pixel z-order). Not started.
+
+### Phase A · the three timeline complaints — closed in code and unit-verified, 11 December 2026
+
+All three are implemented, tested and committed. None is browser-verified through a signed-in session, so no Owner box
+moves and the status table above is unchanged — that is deliberate, not an oversight.
+
+| Complaint | Commit | What changed | Verified |
+| --- | --- | --- | --- |
+| 3 · `marks` not drawn | `b5dc74d` | `markPositions` maps a stored OUTPUT instant to a strip fraction through `outputToSource`, so a cut maps non-linearly instead of by subtraction. Drops marks past the clip length, outside the strip, and on either edge. Drawn as a dashed rule. | `timeline-marks.test.mjs` 8/8, mutation-checked (skipping the conversion fails 5 of 8) |
+| 3b · blocks overlap | `f32817c` | `allocateRows` sweeps left to right into the lowest free row; touching blocks share a row. Capped at `MAX_ROWS = 3` because an unbounded lane pushes the editor down the page — the D8 complaint. Rows assigned in `tracks()` so no builder can disagree. Lane height derived from its own block count. | `timeline-rows.test.mjs` 9/9, mutation-checked (every block on row 0 fails 5 of 9). `rows-harness.mjs` in Chromium: five overlapping blocks land on rows 0/18/36px, zero collisions |
+| 4 · z-order undecided | `d582ea1` | `drawOrder(selected)`: unselected draws `overlay` then `captions` (matching `render.py`); selected draws `captions` then `overlay` so the layer being dragged is visible. The overlay is now a `paintOverlay` function called at either point, and all three early returns paint a selected overlay before leaving. | `overlay-zorder.test.mjs` 4/4. `overlay-zorder-harness.mjs` reads the centre pixel in Chromium: "captions" unselected, "overlay" selected |
+
+**A defect found while writing Phase A, recorded and not fixed.** A mark is an output instant, and `cutGap`/`trim`
+renumber the output timeline without rewriting `marks`. So a mark keeps its number and silently means a different
+moment: split at output 10 s of a 10–30 s clip (source 20 s), then cut source 18–22 s, and the mark still reads output
+10 s, which now lands on source 24 s — four seconds from where it was put. Changing that is a decision about what a split
+*means*, not about how it is drawn. It is pinned as it behaves today by a test literally named `KNOWN GAP` in
+`timeline-marks.test.mjs`, which will fail the day it is fixed and point at the decision.
+
+**Why no browser row was ticked.** `ClipTimeline` mounts only inside `studio-full-editor`, and
+`project-detail.tsx` renders that from the HOSTED path: the project list view never passes `editor`, so **Edit view** is
+absent there entirely. A browser spec was written, found neither the timeline nor the button, and was deleted rather than
+left skipping — a spec that asserts nothing is the failure mode this file already records twice. The harnesses above
+verify the geometry and the pixels through the shipped modules and stylesheet; they do not verify that
+`ClipTimeline` passes those values through, which `tsc` and the unit tests cover instead.
+
