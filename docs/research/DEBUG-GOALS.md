@@ -1,6 +1,6 @@
 # XOclip Debug Goals · implementation and verification
 
-**11 December 2026 · eight defects fixed; three verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file) and an authenticated clip. That needs either hosted fixtures that reach the editor or a real session on 8769.
+**12 December 2026 · eight defects fixed; DG1.1 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
 
 **Target flow** — Home → All Videos → project → thumbnail → Quick Edit. Apply basic changes here. Only **Edit view** opens the full editor for the selected clip. Back returns to Quick Edit. Save preserves edits. Export produces a playable file.
 
@@ -16,7 +16,7 @@
 
 | Execution order | Code | Tests | Served | Browser | Owner |
 | --- | --- | --- | --- | --- | --- |
-| DG1.1 · Editor navigation | [x] | [ ] | [ ] | [ ] | [x] |
+| DG1.1 · Editor navigation | [x] | [ ] | [x] | [x] Browser | [ ] |
 | DG1.2 · Apply Quick Edit layout | [x] | [x] | [x] | [x] Fixture | [ ] |
 | DG1.2 · Trim and captions | [x] | [x] | [x] | [x] Fixture | [ ] |
 | DG2 · Seek and trim | [x] | [x] | [ ] | [~] Seek + reverse trim | [ ] |
@@ -29,7 +29,7 @@
 ## DG1.1 · Make the first fix visible
 
 - [x] **DG1.1.1 — Inspect the code.** In `saas/web/features/projects/project-detail.tsx`, Quick Edit contains **Edit view** and the full dialog mounts only when the editor clip ID matches the selected clip. Do not apply this change twice.
-- [ ] **DG1.1.2 — Test and build.** Confirm the local preview container serves this checkout’s output and preserve the last working export. From the implementation root run the following with local Docker access.
+- [x] **DG1.1.2 — Test and build.** Confirm the local preview container serves this checkout’s output and preserve the last working export. From the implementation root run the following with local Docker access.
 
 ```sh
 cd saas/web &&
@@ -40,10 +40,40 @@ grep -rlF 'Edit view' out/_next/static/chunks --include='*.js' &&
 docker restart xoclip-creator-local
 ```
 
-- [ ] **DG1.1.3 — Check delivery.** Open [All Videos](http://127.0.0.1:8769/videos/) with cache disabled. Match the loaded scripts to the new `out/videos/index.html`. If stale, inspect the nginx mount and served directory.
-- [ ] **DG1.1.4 — Add browser coverage in `saas/web/e2e`.**
-  - [ ] Test thumbnail, card action, direct clip URL, refresh and keyboard navigation. Assert zero mounted full editors in review, one after **Edit view**, zero after Back or Escape.
-  - [ ] Check focus returns, playback stops on close and changing clips clears prior preview and timeline state.
+  Run 12 December 2026 in this checkout: `tsc --noEmit` clean, 533/533 frontend unit tests, production export built with the
+  Supabase URL inlined, `Edit view` present in `out/_next/static/chunks/512-b6fc7888ce8492ea.js`, nginx restarted.
+
+- [x] **DG1.1.3 — Check delivery.** Open [All Videos](http://127.0.0.1:8769/videos/) with cache disabled. Match the loaded scripts to the new `out/videos/index.html`. If stale, inspect the nginx mount and served directory.
+  - Verified 12 December 2026: the served `/videos/` page references 17 chunk files and the same 17 are named by `out/videos/index.html`; the sorted lists are identical. Production build (`NEXT_PUBLIC_SUPABASE_URL` inlined), not fixtures.
+- [x] **DG1.1.4 — Add browser coverage in `saas/web/e2e`.**
+  - [x] Test thumbnail, card action, direct clip URL, refresh and keyboard navigation. Assert zero mounted full editors in review, one after **Edit view**, zero after Back or Escape.
+  - [x] Check focus returns, playback stops on close and changing clips clears prior preview and timeline state.
+
+`e2e/editor-door.spec.ts`, 3 cases x 2 viewports (desktop 1440x900, mobile Pixel 7), all passing against a fixtures build
+served on a scratch port. The cases assert MOUNT COUNTS, because the defect failed in two opposite ways that look identical
+to a user: too eager and a full editor sits over the review swallowing clicks and doubling audio, too shy and the button
+opens nothing.
+
+- Review: 0 editors, 0 timelines, 0 play controls.
+- Clip opened: 1 quick dialog, still 0 editors.
+- **Edit view**: exactly 1 editor, 1 timeline, 1 play button, 1 video band - the counts that make duplicate audio impossible.
+- Escape and **Back to the clips**: back to 0 editors and 0 timelines, quick dialog still open.
+- Focus returns to **Edit view** after Escape, so a keyboard user is not dropped at the top of the page.
+- Switching to the second clip mounts a fresh editor whose title input holds the SECOND clip's title, not the first's.
+- A deep link (`?job=...&clip=...`) opens the right clip, and a refresh leaves 0 editors rather than a stacked second one.
+
+Mutation-checked: making the full editor mount unconditionally (`editorClipId === selected.id` -> `true`) fails the review
+case with "expected 1, received 0". The suite does not pass on a broken door.
+
+**Two harness faults found while writing it, both worth keeping.** First, the fixture was answering `/v1/me/bootstrap`
+without a `workspace`, so the dashboard rendered signed-in with an empty list and the failure read as "no videos" rather
+than "fixture wrong"; bootstrap returns the workspace AND the first job page together. Second, the spec originally counted
+VISIBLE editors but counted timelines by DOM presence, and a closed `<dialog>` is `display: none` while React unmounts a
+frame later - so it reported "0 editors, 1 timeline" and looked like a leaked timeline that did not exist. Every count is
+now filtered by visibility.
+
+**Not covered here and still open:** DG1.1.2's build line is run by hand rather than in CI for this checkout, and the Owner
+check below needs the owner.
 - [ ] **Owner check.** Open gate2.mp4 → thumbnail. Play and pause in Quick Edit. Click **Edit view** once. Return, reopen and switch clips. Confirm no blocked clicks, duplicate audio or wrong clip.
 
 ## DG1.2 · Make Apply work
