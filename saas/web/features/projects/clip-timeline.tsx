@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { beginDrag, clockOf, fractionOf, narrow, secondsAt, spanAfterDrag, targetFor, trimAfterDrag, type DragTarget } from "./clip-timeline-math";
-import { sourceRangeOf, tracks } from "./timeline-tracks";
+import { sourceRangeOf, markPositions, tracks } from "./timeline-tracks";
 
 export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek,
   words, document, onWord, onMoveOverlay, onRemoveSilence }: {
@@ -40,6 +40,8 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
     captions?: { hidden?: string[] };
     overlay?: unknown;
     audio?: { fade_in_ms?: number; fade_out_ms?: number };
+    /** The split points the creator made, as OUTPUT microseconds (DG3.3). Drawn as rules on the strip. */
+    marks?: number[];
   };
   /** Clicking a caption block seeks to that word and opens it for editing. */
   onWord?: (id: string) => void;
@@ -92,6 +94,10 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   const startPct = fractionOf(strip, start) * 100;
   const endPct = fractionOf(strip, end) * 100;
   const headPct = playhead === null ? null : fractionOf(strip, playhead) * 100;
+  // The divisions the creator made (DG3.3). They were stored and drawn by nothing, so a split changed the document and the
+  // timeline stayed identical. `markPositions` does the output->source conversion; see its comment for why that is not a
+  // subtraction.
+  const marks = markPositions(strip, (document ?? {}) as { marks?: number[] });
 
   return (
     <div className={disabled ? "clip-timeline is-disabled" : "clip-timeline"}>
@@ -106,6 +112,13 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
         <div className="clip-timeline-handle" style={{ left: `${startPct}%` }} aria-hidden="true" />
         <div className="clip-timeline-handle" style={{ left: `${endPct}%` }} aria-hidden="true" />
         {headPct !== null && <div className="clip-timeline-head" style={{ left: `${headPct}%` }} aria-hidden="true" />}
+        {/* The split points (DG3.3). A rule, not a block: a division has no width, and drawing it as a block would claim
+            a duration the document does not have. `aria-hidden` because it carries no action of its own - the action is
+            split/merge on the playhead - so announcing it would add a stop that does nothing. */}
+        {marks.map((mark) => (
+          <div key={`mark-${mark.outputUs}`} className="clip-timeline-mark"
+            style={{ left: `${mark.fraction * 100}%` }} aria-hidden="true" />
+        ))}
       </div>
       {/* The other tracks, for Goals.md 4.5.02. Each block is where the thing it represents actually is: a caption block sits
           over its word's own times and a text bar over the overlay's stored span. Clicking a caption block seeks to that

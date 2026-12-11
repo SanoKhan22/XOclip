@@ -12,6 +12,7 @@
  */
 import type { Word } from "./caption-painter";
 import { PAUSE_THRESHOLD } from "./transcript-flow.ts";
+import { outputToSource } from "./player-time.ts";
 
 /** One block on a track, as fractions of the strip. */
 export type Block = {
@@ -280,6 +281,53 @@ export function sourceRangeOf(strip: { from: number; to: number }, block: Block)
     fromUs: Math.round((strip.from + block.left * span) * 1_000_000),
     toUs: Math.round((strip.from + (block.left + block.width) * span) * 1_000_000),
   };
+}
+
+export type MarkPosition = {
+  /** Where to draw the rule, as a 0..1 fraction of the strip. */
+  fraction: number;
+  /** The output instant the creator actually marked, in microseconds. */
+  outputUs: number;
+};
+
+/**
+ * Where the clip's splits belong on the strip (DG3.3).
+ *
+ * A split is stored as an OUTPUT instant - what plays, with the removed gaps already gone - while the strip is drawn in
+ * SOURCE seconds, because `strip` is what the video element seeks to. That is why this goes through `outputToSource`
+ * rather than subtracting a start: a clip with a cut in it maps non-linearly, and a subtraction would place a mark at the
+ * wrong second whenever a gap had been removed ahead of it.
+ *
+ * Three things are deliberately dropped rather than drawn:
+ *   - a mark inside a removed gap, because `outputToSource` answers null there. Drawing it at the nearest edge would show
+ *     a division where nothing was divided, and the creator would try to merge something that is no longer in the clip.
+ *   - a mark past either end of the strip, which happens honestly while a proxy is still being prepared and the strip is
+ *     narrower than the clip.
+ *   - a mark exactly on the strip's starting edge: a rule at 0 is indistinguishable from the trim handle already drawn
+ *     there, so it reads as a rendering fault rather than a division.
+ *
+ * Returns positions sorted left to right, because they are drawn and the order they were created in is irrelevant.
+ */
+export function markPositions(
+  strip: { from: number; to: number },
+  document: { marks?: number[] | null },
+): MarkPosition[] {
+  const marks = document?.marks;
+  if (!Array.isArray(marks) || marks.length === 0) return [];
+  const span = Math.max(1e-6, strip.to - strip.from);
+
+  const positions: MarkPosition[] = [];
+  for (const mark of marks) {
+    if (!Number.isFinite(mark)) continue;
+    const sourceUs = outputToSource(document as never, mark);
+    if (sourceUs === null) continue;
+    const seconds = sourceUs / 1_000_000;
+    const fraction = (seconds - strip.from) / span;
+    // Strictly inside: 0 is the trim handle and 1 is its opposite, both already drawn.
+    if (!(fraction > 0 && fraction < 1)) continue;
+    positions.push({ fraction, outputUs: mark });
+  }
+  return positions.sort((a, b) => a.fraction - b.fraction);
 }
 
 /**

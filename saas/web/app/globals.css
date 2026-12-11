@@ -1231,6 +1231,12 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
   pointer-events: none; }
 .clip-timeline-head::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px;
   border-radius: 50%; background: #fff; }
+/* A split the creator made (DG3.3). Dashed and dimmer than the playhead on purpose: the playhead is live and moves, a
+   division is a fixed decision, and two identical white rules would be indistinguishable at a glance. Drawn full height
+   of the strip minus the ruler so it reads as cutting the clip rather than sitting on it. */
+.clip-timeline-mark { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -.5px;
+  background: repeating-linear-gradient(to bottom, var(--secondary) 0 3px, transparent 3px 6px);
+  opacity: .85; pointer-events: none; }
 /* The extra tracks (Goals.md 4.5.02). A name column then the lane, so the labels line up whatever the word lengths. */
 .clip-timeline-lane { display: grid; grid-template-columns: 58px 1fr; gap: 6px; align-items: center; }
 .clip-timeline-lane-name { font-size: 10px; color: var(--secondary); text-transform: uppercase; letter-spacing: .04em; }
