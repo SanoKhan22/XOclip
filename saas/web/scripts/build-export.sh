@@ -47,13 +47,12 @@ elif [ -z "${NEXT_PUBLIC_SUPABASE_URL:-}" ] || [ -z "${NEXT_PUBLIC_SUPABASE_PUBL
   exit 1
 fi
 
-# A bare `npx next build` bypasses this script and produces a bundle with NO Supabase URL inlined, so the client falls
-# back to /staging/config and every page 404s. That looks exactly like a broken deployment and cost a long debugging
-# round. Say so where someone will read it.
-if [ "${NEXT_PUBLIC_SUPABASE_URL:-}" = "" ]; then
-  echo "Refusing to build without NEXT_PUBLIC_SUPABASE_URL: the client would fall back to /staging/config." >&2
-  exit 1
-fi
+# NOTE: a bare `npx next build` bypasses this script and produces a bundle with NO Supabase URL inlined, so the client
+# falls back to /staging/config and every page 404s. That looks exactly like a broken deployment and cost a long
+# debugging round. The `production` branch above is what refuses it; there must NOT be an unconditional check here,
+# because `fixtures` deliberately unsets those two values so the browser suites can answer /staging/config themselves.
+# An unconditional check used to sit at this point and made `npm run build:fixtures` impossible to run at all - which
+# is why every local browser suite skipped instead of testing anything.
 
 echo "Building the export in $mode mode."
 NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1 npx next build --webpack
