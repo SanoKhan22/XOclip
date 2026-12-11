@@ -8,8 +8,13 @@ RUN apt-get update \
 COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# The API and worker requirement files too, not just the root one. Without them the image could start the studio but not the
+# SaaS API, and every API test failed on a missing import (`boto3`, `psycopg_pool`, `jwt`) rather than on anything to do with
+# the code. The API suite is part of what this image has to be able to check.
+COPY requirements.txt ./requirements.txt
+COPY saas/api/requirements.txt ./requirements.api.txt
+COPY saas/workers/requirements.txt ./requirements.workers.txt
+RUN pip install --no-cache-dir -r requirements.txt -r requirements.api.txt -r requirements.workers.txt
 COPY studio studio
 COPY web web
 

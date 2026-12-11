@@ -74,32 +74,19 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          # Every migration in numeric order, DISCOVERED rather than listed. The previous hand-maintained list had drifted:
+          # 0026 through 0032 were never applied while 0035-0037 were, so CI verified a schema that cannot exist. The same
+          # defect as `0022` being missing before it.
+          # The upgrade path names its first three because it inserts fixture data between them, to prove each later
+          # migration is additive on a POPULATED database. Everything from 0004 on is applied by glob, in numeric order,
+          # so a new migration is covered without anyone editing this file.
           identity=saas/data/migrations/0001_identity.sql
           uploads=saas/data/migrations/0002_upload_sessions.sql
           jobs=saas/data/migrations/0003_job_admission.sql
-          leases=saas/data/migrations/0004_worker_leases.sql
-          artifacts=saas/data/migrations/0005_clip_artifacts.sql
-          admission=saas/data/migrations/0006_hosted_admission.sql
-          source_usage=saas/data/migrations/0007_source_usage.sql
-          metadata=saas/data/migrations/0008_clip_metadata.sql
-          library=saas/data/migrations/0009_saved_library.sql
-          remakes=saas/data/migrations/0010_clip_remakes.sql
-          remake_usage=saas/data/migrations/0011_remake_usage.sql
-          clip_deletion=saas/data/migrations/0012_clip_deletion.sql
-          video_deletion=saas/data/migrations/0013_video_deletion.sql
-          creators=saas/data/migrations/0014_creators.sql
-          creator_jobs=saas/data/migrations/0015_creator_jobs.sql
-          recorded_dispatch=saas/data/migrations/0016_recorded_dispatch.sql
-          twitch_channel=saas/data/migrations/0017_creator_twitch_channel.sql
-          ai_defaults=saas/data/migrations/0018_recorded_ai_defaults.sql
-          clip_choices=saas/data/migrations/0019_clip_choices.sql
-          transcripts=saas/data/migrations/0020_recorded_transcripts.sql
-          dimensions=saas/data/migrations/0022_clip_dimensions.sql
-          twitch_source=saas/data/migrations/0021_twitch_source.sql
-          stage_times=saas/data/migrations/0023_job_stage_times.sql
-          upload_abandoned=saas/data/migrations/0024_upload_abandoned_status.sql
-          acquired=saas/data/migrations/0025_acquired_source_no_multipart.sql
-          for migration in "$identity" "$uploads" "$jobs" "$leases" "$artifacts" "$admission" "$source_usage" "$metadata" "$library" "$remakes" "$remake_usage" "$clip_deletion" "$video_deletion" "$creators" "$creator_jobs" "$recorded_dispatch" "$twitch_channel" "$ai_defaults" "$clip_choices" "$transcripts" "$twitch_source" "$dimensions" "$stage_times" "$upload_abandoned" "$acquired"; do
+          migrations=()
+          for f in saas/data/migrations/*.sql; do migrations+=("$f"); done
+          printf 'applying %d migrations\n' "${#migrations[@]}"
+          for migration in "${migrations[@]}"; do
             docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_test < "$migration"
           done
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test \
@@ -119,7 +106,7 @@ jobs:
                 GRANT SELECT, INSERT ON xoclip.clip_remakes, xoclip.remake_usage TO xoclip_api_test;
                 GRANT UPDATE (status, lease_token, lease_expires_at, render_attempts) ON xoclip.clip_remakes TO xoclip_api_test;
                 GRANT UPDATE (object_key, object_etag, size_bytes, thumbnail_key, start_seconds, end_seconds,
-                    title, description, hook, style, layout, captions, deleted_at) ON xoclip.clip_artifacts TO xoclip_api_test;"
+                    title, description, hook, style, layout, captions, deleted_at, scored_at, dimensions) ON xoclip.clip_artifacts TO xoclip_api_test;"
           docker exec "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d xoclip_identity_test -c "
             GRANT SELECT, INSERT ON xoclip.recorded_ai_model_checks TO xoclip_api_test;
             GRANT UPDATE (activated_at) ON xoclip.recorded_ai_model_checks TO xoclip_api_test;
@@ -149,28 +136,15 @@ jobs:
                   FROM xoclip.upload_sessions RETURNING id
                 )
                 INSERT INTO xoclip.job_attempts (job_id, attempt_no) SELECT id, 1 FROM new_job;"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$leases"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$artifacts"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$admission"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$source_usage"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$metadata"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$library"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$remakes"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$remake_usage"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$clip_deletion"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$video_deletion"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$creators"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$creator_jobs"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$recorded_dispatch"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$twitch_channel"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$ai_defaults"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$clip_choices"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$transcripts"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$twitch_source"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$dimensions"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$stage_times"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$upload_abandoned"
-          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$acquired"
+          # Every remaining migration, in numeric order, on the POPULATED database. Globbed so a new migration is
+          # covered automatically - the hand-written list had drifted twice, leaving 0026-0032 unapplied while later
+          # ones ran against tables they assume.
+          for migration in saas/data/migrations/0*.sql; do
+            case "$migration" in
+              *0001_*|*0002_*|*0003_*) continue ;;
+            esac
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -1 -U postgres -d xoclip_identity_upgrade < "$migration"
+          done
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT count(*) FROM xoclip.remake_usage')" = 0
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT paused FROM xoclip.hosted_admission')" = f
           test "$(docker exec "$POSTGRES_CONTAINER" psql -X -At -U postgres -d xoclip_identity_upgrade -c 'SELECT note FROM public.existing_data')" = "preserve me"

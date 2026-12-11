@@ -61,6 +61,17 @@ class AllowlistTests(unittest.TestCase):
                      "/v1/me/bootstrap", "/v1/me/profile", "/v1/me/processing-usage"):
             self.assertTrue(self.allows(path), f"{path} is not reachable through the proxy")
 
+    def test_the_caption_and_interchange_downloads_are_allowed(self):
+        """DG5.1: these routes exist in the API and were not reachable through the proxy.
+
+        `captions.srt` and `interchange.zip` are how a creator takes the edit into another editor. Both were implemented
+        and tested, and nginx answered 404 for both - the same defect as the twitch routes above, in the same file, found
+        later.
+        """
+        base = "/v1/workspaces/11111111-1111-4111-8111-111111111111/jobs/22222222-2222-4222-8222-222222222222/clips/c1"
+        for suffix in ("/captions.srt", "/interchange.zip"):
+            self.assertTrue(self.allows(base + suffix), f"{suffix} is not reachable through the proxy")
+
     def test_an_unrelated_path_is_still_refused(self):
         # The allowlist has to keep refusing: a pattern that matches everything would pass the checks above.
         self.assertFalse(self.allows("/v1/internal/secret"))
