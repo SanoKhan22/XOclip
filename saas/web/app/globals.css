@@ -1240,11 +1240,13 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 /* The extra tracks (Goals.md 4.5.02). A name column then the lane, so the labels line up whatever the word lengths. */
 .clip-timeline-lane { display: grid; grid-template-columns: 58px 1fr; gap: 6px; align-items: center; }
 .clip-timeline-lane-name { font-size: 10px; color: var(--secondary); text-transform: uppercase; letter-spacing: .04em; }
-.clip-timeline-lane-body { position: relative; height: 18px; border-radius: 4px; background: var(--studio-raised);
+/* The height is set inline from the block count (DG3.3b), so these are only the floor and the frame. */
+.clip-timeline-lane-body { position: relative; min-height: 18px; border-radius: 4px; background: var(--studio-raised);
   border: 1px solid var(--line); overflow: hidden; }
 .clip-timeline-lane-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9.5px;
   color: var(--secondary); opacity: .7; }
-.clip-timeline-block { position: absolute; top: 1px; bottom: 1px; border: 0; border-radius: 3px; padding: 0 3px;
+/* `top` comes from the block's row; `height` is the row less its 1px gap top and bottom, so stacked rows do not touch. */
+.clip-timeline-block { position: absolute; height: 16px; border: 0; border-radius: 3px; padding: 0 3px;
   background: rgb(255 139 51 / 45%); color: #fff; font-size: 9px; line-height: 16px; text-align: center;
   overflow: hidden; white-space: nowrap; cursor: pointer; font-family: inherit; }
 .clip-timeline-block.is-hidden { background: rgb(255 255 255 / 10%); color: var(--secondary); text-decoration: line-through; }

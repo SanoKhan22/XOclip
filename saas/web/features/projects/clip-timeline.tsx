@@ -14,6 +14,9 @@ import { useCallback, useEffect, useRef } from "react";
 import { beginDrag, clockOf, fractionOf, narrow, secondsAt, spanAfterDrag, targetFor, trimAfterDrag, type DragTarget } from "./clip-timeline-math";
 import { sourceRangeOf, markPositions, tracks } from "./timeline-tracks";
 
+/** One row of a lane, in pixels. The lane's height is this times its row count (DG3.3b). */
+const LANE_ROW_PX = 18;
+
 export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek,
   words, document, onWord, onMoveOverlay, onRemoveSilence }: {
   /** The strip's own span in source seconds; usually the proxy's coverage. */
@@ -126,7 +129,10 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
       {lanes.filter((lane) => lane.key !== "video").map((lane) => (
         <div key={lane.key} className={`clip-timeline-lane clip-timeline-lane--${lane.key}`}>
           <span className="clip-timeline-lane-name">{lane.label}</span>
-          <div className="clip-timeline-lane-body">
+          <div className="clip-timeline-lane-body"
+            // The lane is as tall as it has rows (DG3.3b). A fixed height drew every block on top of the last, which is
+            // every fast speaker and every corrected caption longer than the word it replaces.
+            style={{ height: `${Math.max(1, ...lane.blocks.map((block) => (block.row ?? 0) + 1)) * LANE_ROW_PX}px` }}>
             {lane.blocks.length === 0 && <span className="clip-timeline-lane-empty">nothing yet</span>}
             {lane.blocks.map((block) => {
               // The TEXT lane is draggable (DG4.2). It used to be `disabled` for every lane except captions, so the title
@@ -136,7 +142,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
                 const span = overlaySpan(document);
                 return (
                   <button key={block.id} type="button" className="clip-timeline-block is-movable"
-                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%`, top: `${(block.row ?? 0) * LANE_ROW_PX}px` }}
                     onPointerDown={(event) => {
                       if (!span) return;
                       const box = event.currentTarget.getBoundingClientRect();
@@ -175,7 +181,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
                 return (
                   <button key={block.id} type="button"
                     className={`clip-timeline-block is-cuttable${kind}`}
-                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%`, top: `${(block.row ?? 0) * LANE_ROW_PX}px` }}
                     onClick={(event) => {
                       // The strip seeks on pointerdown further up this tree. Cutting must not also move the playhead, or
                       // the picture jumps away from the edit the creator just made.
@@ -193,7 +199,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
               return (
                 <button key={block.id} type="button"
                   className={`clip-timeline-block${block.hidden ? " is-hidden" : ""}${kind}`}
-                  style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                  style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%`, top: `${(block.row ?? 0) * LANE_ROW_PX}px` }}
                   disabled={disabled || !onWord || lane.key !== "captions"}
                   onClick={() => onWord?.(block.id)}
                   // A caption block is anchored to its word: it sits on that word's own timestamps, so moving it would

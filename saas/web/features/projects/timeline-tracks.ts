@@ -30,6 +30,14 @@ export type Block = {
    * way down. Drawing them identically is what let a silent stretch look like audio.
    */
   kind?: "audio" | "silence" | "muted";
+  /**
+   * Which of the lane's rows this block sits in (DG3.3b).
+   *
+   * Assigned by `allocateRows`, never by the builder functions, so a block's row cannot disagree with its neighbours'.
+   * Before this existed, blocks in one lane were painted at the same 18px and the later one simply covered the earlier,
+   * which is every fast speaker and every corrected caption longer than the word it replaces.
+   */
+  row?: number;
 };
 
 export type Track = {
@@ -331,6 +339,46 @@ export function markPositions(
 }
 
 /**
+ * How many rows a lane may grow to (DG3.3b).
+ *
+ * Three, not unbounded. A lane that grows with its densest moment pushes the editor down the page, which is the D8
+ * complaint ("the layout itself is very confused... some are very big") this round is otherwise about. Past three, the
+ * surplus blocks SHARE the last row and are visibly crowded - worse-looking than a correct stack, but honest, and it
+ * cannot push anything off screen.
+ */
+export const MAX_ROWS = 3;
+
+/**
+ * Assign each block the lowest free row, so overlapping blocks are drawn beside each other instead of on top.
+ *
+ * A sweep left to right, remembering the right-hand edge of whatever already occupies each row. A block that starts at or
+ * after an existing block's edge can reuse that row, because touching blocks read as one continuous run and putting a seam
+ * between them would draw a division that does not exist.
+ *
+ * Input order is preserved, because the caller renders the returned array in lane order and re-sorting would move the
+ * caption the reader is following.
+ */
+export function allocateRows<T extends Block>(blocks: T[]): T[] {
+  // The right-most occupied fraction per row, or -1 for a row nothing has claimed.
+  const edges: number[] = [];
+  return blocks.map((block) => {
+    const start = block.left;
+    let row = edges.findIndex((edge) => start >= edge - 1e-9);
+    if (row < 0) {
+      if (edges.length < MAX_ROWS) {
+        row = edges.length;
+        edges.push(-1);
+      } else {
+        // Deeper than the lane may grow: share the last row rather than inventing one.
+        row = MAX_ROWS - 1;
+      }
+    }
+    edges[row] = Math.max(edges[row] ?? -1, block.left + block.width);
+    return { ...block, row };
+  });
+}
+
+/**
  * Every track, in the order they stack. Video first because it is the clip itself; captions and text above it because that
  * is where they sit on the picture; audio last.
  */
@@ -347,10 +395,12 @@ export function tracks(
   end: number,
 ): Track[] {
   const hidden = document.captions?.hidden ?? [];
+  // Each lane gets its rows assigned here rather than in the builders, so no builder can disagree with its neighbours
+  // about what occupies a row. The video lane needs none: it holds one block by construction.
   return [
     { key: "video", label: "Clip", blocks: trimBlock(strip, start, end) },
-    { key: "captions", label: "Captions", blocks: captionBlocks(strip, words, hidden) },
-    { key: "text", label: "Text", blocks: textBlocks(strip, document.overlay) },
-    { key: "audio", label: "Audio", blocks: audioBlocks(strip, document.audio, { start, end }, words, document.segments ?? []) },
+    { key: "captions", label: "Captions", blocks: allocateRows(captionBlocks(strip, words, hidden)) },
+    { key: "text", label: "Text", blocks: allocateRows(textBlocks(strip, document.overlay)) },
+    { key: "audio", label: "Audio", blocks: allocateRows(audioBlocks(strip, document.audio, { start, end }, words, document.segments ?? [])) },
   ];
 }
