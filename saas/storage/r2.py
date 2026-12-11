@@ -10,7 +10,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from .media import ProbeUnavailable, has_mp4_header, probe_mp4
+from .media import ProbeUnavailable, has_mp4_header, probe_media, probe_mp4
 
 log = logging.getLogger(__name__)
 
@@ -117,6 +117,23 @@ class R2Store:
             if not has_mp4_header(header):
                 return None
             return probe_mp4(self._sign("get_object", key, 60, IfMatch=etag), etag=etag)
+        except (BotoCoreError, ProbeUnavailable):
+            raise StorageUnavailable from None
+
+    def media_facts(self, key, etag):
+        """Rotation, frame rate and VFR alongside the duration (Goals.md G3.1.1).
+
+        `video_seconds` answers one question - how long is this - because that is all the admission gate needs. A rotated
+        or variable-frame-rate source needs three more, and they can only be read at ingest: by the time a render starts,
+        the damage is a crop from the wrong axis or captions drifting near the end of the clip.
+        """
+        result = self._call("get_object", key, Range="bytes=0-63", IfMatch=etag)
+        try:
+            with closing(result["Body"]) as body:
+                header = body.read()
+            if not has_mp4_header(header):
+                return None
+            return probe_media(self._sign("get_object", key, 60, IfMatch=etag), etag=etag)
         except (BotoCoreError, ProbeUnavailable):
             raise StorageUnavailable from None
 

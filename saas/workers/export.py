@@ -49,6 +49,39 @@ class ExportPlan:
     duration: float
     # The source ranges to join, in output order, as (start, end) in seconds. One entry means a plain trim.
     pieces: tuple[tuple[float, float], ...] = ()
+    # The text layer, already normalised by `edl.py`, or None. Carried through so the renderer draws the same overlay the
+    # preview did (G3.5.2) - a plan that dropped it would produce an export missing a layer the creator saw.
+    overlay: dict | None = None
+    # The output frame (width, height), when the creator chose a resolution. None means the renderer's default 1080x1920,
+    # which is what every export before the selector existed produced.
+    frame_size: tuple[int, int] | None = None
+    # The custom reframe, as fractions of the source: {x, y, w, h}. None means the full frame. Passed to the renderer so
+    # the export is cropped where the preview showed it (G3.5.1).
+    crop: dict | None = None
+    # Fades and a gain trim (G3.5.3), already validated by `edl.py`. Empty means the audio is untouched.
+    audio: dict | None = None
+
+
+def _crop_of(geometry: dict) -> dict | None:
+    """The stored reframe, refused rather than half-applied when it cannot mean anything.
+
+    `edl.py` already validates the shape on the way in, so this is a second check rather than the only one: a document stored
+    before that validation existed could still hold something odd, and a crop of zero width would make ffmpeg fail with a
+    message a creator cannot act on.
+    """
+    raw = geometry.get("crop")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        x, y, w, h = (float(raw[key]) for key in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > 1.0001 or y + h > 1.0001:
+        return None
+    # A crop covering the whole frame is the same as no crop; returning None keeps the filter chain simpler.
+    if abs(w - 1) < 1e-6 and abs(h - 1) < 1e-6 and abs(x) < 1e-6 and abs(y) < 1e-6:
+        return None
+    return {"x": x, "y": y, "w": w, "h": h}
 
 
 def _ordered_segments(document: dict) -> list[dict]:
@@ -114,6 +147,13 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
     settings = settings or {}
     geometry = document.get("geometry") or {}
     captions_doc = document.get("captions") or {}
+    # The document speaks for the frame, like everything else the editor owns. `frame_for` is the one place that turns a
+    # ratio and a profile into numbers, and it refuses an unknown or out-of-range pair rather than guessing.
+    from .interchange import frame_for
+
+    ratio = geometry.get("aspect")
+    profile = geometry.get("resolution")
+    frame_size = frame_for(ratio, profile) if ratio or profile else None
 
     hidden = set(captions_doc.get("hidden") or [])
     corrections = captions_doc.get("text") or {}
@@ -133,6 +173,7 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
         raise ExportError("The edit covers no video.")
 
     return ExportPlan(
+        frame_size=frame_size,
         start=round(start_us / US, 3),
         end=round(end_us / US, 3),
         style=str(geometry.get("caption_style") or settings.get("style") or "bounce"),
@@ -145,6 +186,9 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
         corrected_count=len(corrections),
         duration=round(time_map.output_duration_us / US, 3),
         pieces=tuple((round(s["source_start_us"] / US, 3), round(s["source_end_us"] / US, 3)) for s in segments),
+        overlay=document.get("overlay"),
+        crop=_crop_of(geometry),
+        audio=dict(document.get("audio") or {}),
     )
 
 
@@ -157,7 +201,9 @@ def clip_from_plan(plan: ExportPlan, base: dict | None = None) -> dict:
     clip = dict(base or {})
     clip.update(start=plan.start, end=plan.end, style=plan.style, layout=plan.layout,
                 captions=plan.captions, hook=plan.hook,
-                highlight_words=list(plan.highlight_words))
+                highlight_words=list(plan.highlight_words),
+                overlay=plan.overlay, crop=plan.crop, audio=plan.audio,
+                frame_size=list(plan.frame_size) if plan.frame_size else None)
     # Only multi-piece clips carry this; a plain trim keeps using start/end, so the common path is untouched.
     if len(plan.pieces) > 1:
         clip["pieces"] = [list(piece) for piece in plan.pieces]

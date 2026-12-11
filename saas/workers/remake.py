@@ -17,7 +17,26 @@ class ClipEdit(BaseModel):
     start: Seconds
     end: Seconds
     captions: StrictBool | None = None
-    style: Literal["bounce", "hype", "clean"] | None = None
+    # NOT a literal list. It was `Literal["bounce", "hype", "clean"]`, which silently rejected the one-word styles the
+    # product added later: the editor offered them, the engine could draw them, and the export endpoint answered 422.
+    # Taking the keys from the engine's own table means a new style is reachable the moment it is drawable.
+    style: str | None = None
+
+    @field_validator("style")
+    @classmethod
+    def _known_style(cls, value):
+        """Refuse a style the engine cannot draw, rather than letting `STYLES.get` silently substitute Bounce.
+
+        The engine's table is the one authority; a name that is not in it is a client bug and a 422 says so, where a quiet
+        fallback would render a clip in a style nobody chose.
+        """
+        if value is None:
+            return value
+        from studio.render import STYLES
+
+        if value not in STYLES:
+            raise ValueError(f"Unknown caption style {value!r}.")
+        return value
     layout: Literal["blur", "zoom", "crop", "gameplay"] | None = None
     hook: str | None = Field(default=None, max_length=60)
     title: str | None = Field(default=None, max_length=100)

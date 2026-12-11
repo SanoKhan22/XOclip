@@ -70,6 +70,12 @@ def run_remake(database_url, store, remake_id, *, renderer=render_edit):
             # The saved edit document is the input when there is one, so hidden words and corrections reach the file.
             # `transcripts.for_member` gives the words the document was written against; re-transcribing would produce
             # different timings and drift the captions off the voice.
+            # A pinned revision that no longer resolves means the edit was deleted under us. Rendering the clip without
+            # it would silently fall back to the quick-dialog settings and produce a file that matches neither the
+            # request nor the preview, so it is refused instead.
+            if claim.get("edit_revision") is not None and claim.get("edit_document") is None:
+                raise RuntimeError("The edit this export was made from is no longer available. "
+                                   "Reload the clip and export again.")
             clip = renderer(source, work, claim["original"], ClipEdit.model_validate(claim["edit"]),
                             check_active=check_active,
                             document=claim.get("edit_document"))

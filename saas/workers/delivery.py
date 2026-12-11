@@ -8,6 +8,8 @@ from saas.data.transcripts import MAX_BYTES
 from saas.events import emit
 from saas.storage.r2 import StorageUnavailable
 
+from .clip_metadata import clip_metadata
+
 
 def put_with_retry(store, key, path, check_active, on_retry):
     check_active()
@@ -34,9 +36,10 @@ def upload_clips(store, claim, directory, clips, check_active):
         etag, size = put_with_retry(store, key, path, check_active, retry_delivery)
         thumbnail_key = key[:-4] + ".jpg"
         put_with_retry(store, thumbnail_key, path.with_suffix(".jpg"), check_active, retry_delivery)
-        metadata = {name: clip.get(name) for name in
-                    ("score", "reason", "description", "hashtags", "style", "layout", "hook", "captions",
-                     "selection_model", "selection_prompt")}
+        # The carried fields live in one place so a new one cannot be forgotten here. This inline tuple omitted
+        # `dimensions`, which meant the four-dimension breakdown was computed, written to the scratch clip, and then
+        # dropped before it reached the artifact row - so the column existed and nothing filled it (G4.1).
+        metadata = clip_metadata(clip)
         published.append({**metadata, "id": clip_id, "key": key, "etag": etag, "size": size,
                           "thumbnail_key": thumbnail_key, "title": clip.get("title") or "Clip",
                           "start": clip["start"], "end": clip["end"]})

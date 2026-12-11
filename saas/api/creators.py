@@ -17,7 +17,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 class ClipDefaults(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     captions: bool = True
-    style: Literal["bounce", "hype", "clean"] = "bounce"
+    # See `remake.ClipEdit.style`: the keys come from the engine, not from a copy of its table.
+    style: str = "bounce"
     layout: Literal["blur", "zoom", "crop", "gameplay"] = "blur"
     min_len: int = Field(default=15, ge=5, le=120)
     max_len: int = Field(default=60, ge=10, le=180)
