@@ -48,7 +48,10 @@ def run(directory):
         prompts.append(prompt)
         return [candidate], "test", 8
 
-    def render_clip(source_path, output, name, clip, words, width, height):
+    def render_clip(source_path, output, name, clip, words, width, height, frame_size=None):
+        # `frame_size` is the resolution selector (G4 4.5.01). It is None unless the edit document chose a frame, and this
+        # fixture does not, so the assertion below also pins that the DEFAULT path is unchanged.
+        assert frame_size is None, f"an unchosen frame must not be passed: {frame_size}"
         assert selections and selections[0]["queued"] == 1
         assert source_path == source and (width, height) == (640, 360)
         assert not words and clip["captions"] is False

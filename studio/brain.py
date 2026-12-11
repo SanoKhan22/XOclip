@@ -8,14 +8,17 @@ from collections import Counter
 
 import numpy as np
 
-from . import ai, config, games, usage, roman
+from . import ai, config, curation, games, rubric, usage, roman
 from .clip_schema import RECORDED_SCHEMA, SCHEMA
 
-WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
+# Bound and overlap come from `curation.py`, where the reasoning lives, so a change to one is a change to both.
+WINDOW_SEC, OVERLAP_SEC = curation.WINDOW_SEC, curation.OVERLAP_SEC
 # Bumped to v4 when the rubric gained the four dimensions (hook, coherence, connection, trend). The version is
 # stored with each selection, so scores from before and after the change stay distinguishable instead of
 # being silently compared.
-RECORDED_PROMPT_VERSION = "recorded-v4"
+# Taken from the rubric itself so the version a score is STORED under and the version the criteria came from cannot
+# disagree. `studio/rubric.py` is the single statement of what is measured (G4.2).
+RECORDED_PROMPT_VERSION = rubric.CURRENT_VERSION
 
 HEAD = """You are a clip scout for short-form gaming and streaming videos (YouTube Shorts, Reels, TikTok).
 Below is a timestamped transcript of part of a video. Each line starts with [seconds]. Lines marked (LOUD)
@@ -25,8 +28,8 @@ are where the live chat suddenly got much busier, which usually means viewers re
 Video title: {title}
 Channel: {uploader}
 
-Pick up to {n} moments that would work as standalone clips for someone who has never seen the stream:
-funny moments, fails, clutch plays, rage, shock, hot takes, or a short story with a payoff.
+Pick up to {n} moments. What counts as a good moment:
+{instruction}
 """
 
 LIVE_NOTE = """
@@ -43,13 +46,13 @@ Rules:
 - Do not pick intros, sponsor reads, "like and subscribe", or dead air.
 - Skip weak moments. Fewer strong clips beat many weak ones. Return [] if nothing is worth clipping.
 - score: 0-100, how likely a stranger keeps watching. Be honest; most clips are 50-80.
-- Judge the clip on four things, each 0-10, and write one short sentence for each. Zero is a real verdict; leave a
-  field out only if you truly cannot tell.
-  hook_score / hook_comment: how hard the first line pulls a stranger in.
-  coherence_score / coherence_comment: whether the clip makes sense on its own, setup through payoff.
-  connection_score / connection_comment: whether it leaves the viewer with something worth having watched.
-  trend_score / trend_comment: whether it fits what people are watching right now (an evergreen clip scores middling,
-  not zero).
+- Judge the clip on {criteria_count} things, each 0-10, and write one short sentence for each. Zero is a real verdict;
+  leave a field out only if you truly cannot tell.
+{criteria_lines}
+- relevance and payoff are claims about what the video contains, so each needs the span that supports it:
+  relevance_start / relevance_end and payoff_start / payoff_end, in the same [seconds] as the clip. The span must sit
+  inside the clip. Never quote words that are not in the transcript: a quote is checked against it and a made-up one
+  invalidates the judgement.
 - hook: at most 5 words, ALL CAPS, shown as big text on the video. Curiosity, but true to what happens.
 - title: at most 70 characters, for the post.
 - description: one or two sentences.
@@ -130,7 +133,9 @@ def _fmt(lines, *, include_end=False):
 
 # The four things a creator can act on. Each is 0-10 from the model with its own one-sentence critique; the 0-100
 # total is derived from them so the number and the reasons cannot drift apart.
-DIMENSIONS = ("hook", "coherence", "connection", "trend")
+# The criteria the current rubric scores. Kept as a name because the schemas and the prompt read it, but the values come
+# from the rubric so adding a criterion in one place cannot leave the other behind.
+DIMENSIONS = rubric.RUBRIC.keys
 DIMENSION_LABELS = {
     "hook": "how hard the first line pulls a stranger in",
     "coherence": "whether the clip makes sense on its own",
@@ -138,6 +143,18 @@ DIMENSION_LABELS = {
     "trend": "whether it fits what is being watched right now",
 }
 MAX_CLIP_SCORE = 100
+
+
+def _criteria_text() -> dict:
+    """The two prompt fragments the rubric generates, so the instructions and the schema cannot disagree.
+
+    `{criteria_count}` is a number and `{criteria_lines}` is one line per criterion naming its score and comment fields.
+    Both are built from `rubric.RUBRIC`, which is also what `clip_schema.py` reads: promoting a rubric changes the prompt,
+    the schema and the stored version in one edit (G4.2).
+    """
+    lines = "\n".join(
+        f"  {c.key}_score / {c.key}_comment: {c.question}" for c in rubric.RUBRIC.criteria)
+    return {"criteria_count": len(rubric.RUBRIC.criteria), "criteria_lines": lines}
 
 
 def _dimension_score(value):
@@ -158,9 +175,22 @@ def _dimension_score(value):
 
 
 def _dimensions(c):
-    """The four sub-scores with their critiques, or None when the model answered with only a total."""
+    """The sub-scores the model answered, with their critiques, or None when it answered with only a total.
+
+    Driven by the rubric rather than a fixed tuple, so promoting a rubric changes which criteria are collected without this
+    function needing an edit. A criterion the model skipped is absent, never zero.
+
+    A model that still answers in the PREVIOUS rubric's names (because a prompt rollout is in flight) is understood in those
+    names too: `connection` and `trend` are read as they were. That is not a compatibility shim for its own sake - a clip
+    scored mid-rollout would otherwise lose half its judgement and be re-scored under v5 with less information.
+    """
     judged = {}
-    for name in DIMENSIONS:
+    # Current rubric first, then the one it replaced. Both are tried and their answers merged, because a model mid-rollout
+    # may answer some criteria under the new names and some under the old; keeping only the current set would discard a
+    # judgement that was actually made. The KEY is whatever the model used, so a legacy read still finds `connection`.
+    for name in (*DIMENSIONS, *(k for k in rubric.RUBRIC_V4.keys if k not in DIMENSIONS)):
+        if name in judged:
+            continue
         score = _dimension_score(c.get(f"{name}_score"))
         if score is None:
             continue
@@ -184,13 +214,18 @@ def _derive_total(c, judged):
 
     A model that answers with both gets the derived total: the number then always matches the reasons beside it.
     Only when no sub-score arrived does the model's own score stand.
+
+    Returns **None** when the model gave neither - a clip nobody judged. It used to return 0, which is a different claim:
+    "judged worthless" rather than "not judged". `artifacts.publish` already skips a `None` score when ranking, so an
+    unjudged clip is left out of the recommendations instead of sitting at the bottom of them (G4.1).
     """
     raw = c.get("score")
     if judged:
         return max(0, min(MAX_CLIP_SCORE, int(round(sum(d["score"] for d in judged.values())
                                                / (10 * len(judged)) * MAX_CLIP_SCORE))))
     if raw is None:
-        return 0
+        return None
+    # A model that explicitly answered 0 said something, so 0 survives - it is the absent answer that becomes None.
     return max(0, min(MAX_CLIP_SCORE, int(_num(raw))))
 
 
@@ -363,7 +398,7 @@ def _game_rules(game):
 
 
 def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=15, max_len=60, log=print, game=None,
-               *, existing=()):
+               *, existing=(), instruction=""):
     """Select new recorded clips. Existing clip times are relative to the same block."""
     z = loud_zscore(db)
     # Use the same centisecond timeline for model prompts and final recorded cuts.
@@ -397,10 +432,14 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=6, min_len=
             diagnostics["windows_skipped"] += 1
             continue
         diagnostics["windows_attempted"] += 1
-        prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=per_window)
+        prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=per_window,
+                              instruction=curation.instruction_block(
+                                  curation.Recipe(max_clips=max_clips, min_len=min_len, max_len=max_len,
+                                                  instruction=instruction)))
                   + extra
                   + RECORDED_BOUNDARIES
-                  + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(chunk, include_end=True)))
+                  + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(chunk, include_end=True),
+                                 **_criteria_text()))
         try:
             out, used_model, spent = ask_ai(prompt, schema=RECORDED_SCHEMA, purpose="Video: finding clips")
             tokens += spent
@@ -488,7 +527,7 @@ def find_live_clips(words, z, now, chat=None, title="", uploader="", min_len=15,
     prompt = (HEAD.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", n=2)
               + _game_rules(game)
               + LIVE_NOTE.format(now=now)
-              + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines)))
+              + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines), **_criteria_text()))
     out, _model, spent = ask_ai(prompt, purpose="Live check")
     clips = []
     for c in sorted((c for c in out if isinstance(c, dict)), key=lambda c: -_num(c.get("score"))):
@@ -508,7 +547,7 @@ def describe(text, title="", uploader="", game=None, timeout=None):
     prompt = (f"A streamer's viewer clipped this moment by hand.\nVideo title: {_safe(title) or 'unknown'}\n"
               f"Channel: {_safe(uploader) or 'unknown'}\n\nReturn exactly one item describing it. Set start and end to 0."
               + _game_rules(game)
-              + RULES.format(min_len=0, max_len=0, transcript=_safe(text, 8000)))
+              + RULES.format(min_len=0, max_len=0, transcript=_safe(text, 8000), **_criteria_text()))
     try:
         out, _m, _u = ask_ai(prompt, purpose="Hand clip: title and hook", timeout=timeout)
         if not out:
@@ -606,7 +645,7 @@ def judge_transcript(words, start, now, title="", uploader="", min_len=15, max_l
     prompt = (TRANSCRIPT_JUDGE.format(title=_safe(title) or "unknown", uploader=_safe(uploader) or "unknown", start=start, now=now,
                                       n=n, must=MUST_PICK if must else NOT_MUST)
               + _game_rules(game)
-              + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines)))
+              + RULES.format(min_len=min_len, max_len=max_len, transcript=_fmt(lines), **_criteria_text()))
     out, _model, spent = ask_ai(prompt, purpose="Live: words judge", timeout=timeout)
     clips = []
     for c in sorted((c for c in out if isinstance(c, dict)), key=lambda c: -_num(c.get("score"))):

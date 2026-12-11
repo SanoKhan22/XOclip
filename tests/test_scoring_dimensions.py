@@ -85,7 +85,17 @@ class ScoringDimensionTests(unittest.TestCase):
                       connection_score="NaN", trend_score=[1, 2])
         clips, _ = self.select([([answer], "fixture-model", 7)])
         self.assertEqual(len(clips), 1)
-        self.assertTrue(0 <= clips[0]["score"] <= 100)
+        # G4.1: an answer with no usable sub-score AND no total was never judged, so the score is None rather than 0.
+        # A 0 would rank it with the clips the model judged worthless, which is a different claim.
+        self.assertIsNone(clips[0]["score"])
+        self.assertIsNone(clips[0]["dimensions"])
+
+    def test_an_explicit_zero_score_stays_zero(self):
+        # The other half of the same distinction: 0 is an answer, and must not be turned into "absent".
+        answer = clip(score=0)
+        clips, _ = self.select([([answer], "fixture-model", 7)])
+        self.assertEqual(clips[0]["score"], 0)
+        self.assertIsNotNone(clips[0]["score"])
 
     # ---- comments are text from a model: bounded and link-free, like every other field
 

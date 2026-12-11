@@ -1,5 +1,6 @@
 """Process recorded media and render clips using caller-supplied job hooks."""
 import json
+from datetime import datetime, timezone
 import math
 import os
 import shutil
@@ -16,7 +17,10 @@ DEFAULTS = {"max_clips": 6, "min_len": 15, "max_len": 60, "style": "bounce", "la
             "facecam_mode": "overlay", "facecam_corner": "top-right", "facecam_side": "top", "facecam_ratio": 30,
             # G1.3 recipe values. Present here so a job that carries none of them still runs: the engine is
             # primed with `{**DEFAULTS, **clip_options}` and would raise KeyError on a missing key.
-            "mode": "basic", "recipe_version": 1, "caption_language": None}
+            "mode": "basic", "recipe_version": 1, "caption_language": None,
+            # The creator's own words, if they gave any (G4.4). Empty is the standing recipe, and the key must exist because
+            # the engine is primed with `{**DEFAULTS, **options}` and reads every key it is given.
+            "instruction": ""}
 
 
 def render_one(job, clip, words, *, checkpoint, log, clip_ready):
@@ -35,7 +39,11 @@ def render_one(job, clip, words, *, checkpoint, log, clip_ready):
         near = _caption_words(job, clip, words, off) if clip.get("captions", True) else []
         if near and job.get("kind") != "live":
             local["source_caption_band"] = quality.source_caption_band(src, local["start"], local["end"])
-        out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
+        # A profile frame is an explicit request (4.5.01's resolution selector). Absent, the renderer keeps its own default,
+        # which is what every job before this change did.
+        target = clip.get("frame_size")
+        out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"],
+                                 frame_size=tuple(target) if target else None)
         clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         if not job.get("thumb") and clip.get("cover"):
             # no picture of the video itself (a recording whose stream picture could not be fetched): the first
@@ -404,7 +412,8 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_sel
         else:
             found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], selection_duration,
                                          job["title"], job["uploader"], quota, int(o["min_len"]),
-                                         int(o["max_len"]), notes.append, game=game, existing=existing)
+                                         int(o["max_len"]), notes.append, game=game, existing=existing,
+                                         instruction=str(o.get("instruction") or ""))
         tokens += ai.get("tokens", 0)
         model = ai.get("model") or model
         if ai.get("note"):
@@ -427,7 +436,10 @@ def run(job, *, update, checkpoint, log, clip_ready, creator_game="", report_sel
                              queued=len(found), **diagnostics)
         for c in found:
             if ai["model"]:
-                c.update(selection_model=ai["model"], selection_prompt=brain.RECORDED_PROMPT_VERSION)
+                # `scored_at` is stamped here, at the moment the judgement arrives, rather than at delivery: a retry or a
+                # slow upload must not move the time the score was actually produced (G4.1).
+                c.update(selection_model=ai["model"], selection_prompt=brain.RECORDED_PROMPT_VERSION,
+                         scored_at=datetime.now(timezone.utc).isoformat())
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
                      captions=o.get("captions", True), status="queued", version=0)

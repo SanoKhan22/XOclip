@@ -10,6 +10,32 @@ from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
 
+
+class frame:
+    """The output frame for one render.
+
+    Every layout measurement in this module reads `W` and `H`, so a profile cannot simply be a scale applied afterwards -
+    the caption sizes, hook position and band geometry are all derived from the frame. Rather than thread two numbers
+    through twenty functions, the module-level names are rebound for the duration of a render and restored afterwards.
+
+    Not thread-safe, and deliberately so: a single render is already one ffmpeg process plus one probe, and the worker
+    renders one clip at a time. A comment saying so is better than a `threading.local` nobody needs.
+    """
+
+    def __init__(self, width: int, height: int):
+        self.width, self.height = width, height
+
+    def __enter__(self):
+        global W, H
+        self._saved = (W, H)
+        W, H = self.width, self.height
+        return self
+
+    def __exit__(self, *_exc):
+        global W, H
+        W, H = self._saved
+        return False
+
 # ASS colours are &HBBGGRR. `size` is the ASS font size (line height); _Font turns it into real pixels.
 STYLES = {
     "bounce": {"label": "Bounce", "font": "Poppins ExtraBold", "size": 132, "base": "FFFFFF", "active": "00F0FF",
@@ -18,6 +44,13 @@ STYLES = {
              "strong": "00D7FF", "outline": 7, "pop": 114, "upper": True, "per": 2},
     "clean": {"label": "Clean", "font": "Poppins ExtraBold", "size": 100, "base": "FFFFFF", "active": "6BD7FF",
               "strong": "FFFFFF", "outline": 5, "pop": 106, "upper": False, "per": 4},
+    # `per: 1` modes (Goals.md 4.2.02). "One word at a time" is the dominant short-form caption style and the product had no
+    # way to ask for it: every style showed 2-4 words, so a creator who wanted the single big word could not get it. These
+    # change the WORD COUNT rather than only the colour, which is why they are real styles rather than a preview setting.
+    "one": {"label": "One word", "font": "Poppins ExtraBold", "size": 168, "base": "FFFFFF", "active": "FFE066",
+            "strong": "FFFFFF", "outline": 8, "pop": 118, "upper": True, "per": 1},
+    "onecalm": {"label": "One word calm", "font": "Archivo Black", "size": 156, "base": "FFFFFF", "active": "FFFFFF",
+                "strong": "FFE066", "outline": 6, "pop": 104, "upper": False, "per": 1},
 }
 HOOK = {"font": "Poppins ExtraBold", "size": 96, "ink": "14100E", "box": "FFFFFF", "pad_x": 36, "pad_y": 22, "radius": 26,
         "max_w": 900}
@@ -156,7 +189,50 @@ def _hook_events(hook, dur, y):
     return ev
 
 
-def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y) -> str:
+def _overlay_events(overlay, total_us):
+    """The text layer as ASS dialogue lines (Goals.md G3.5.2).
+
+    The geometry must match `saas/web/features/projects/overlay.ts::overlayBox` to the pixel, because the preview and the
+    export draw the same stored document. `\\an5` anchors the CENTRE of the drawn text, which is the same anchor the canvas
+    uses with `textAlign:center`/`textBaseline:middle`.
+
+    The text is escaped rather than trusted: a clip title or a caption can contain braces, which ASS reads as override codes.
+    """
+    if not overlay or overlay.get("kind") != "text" or not str(overlay.get("text") or "").strip():
+        return []
+    # `total_us` is the clip length in MICROSECONDS; the caller passes `dur` in seconds for the hook events, so it is
+    # converted here rather than at the call site. Mixing the two units silently clamped every overlay to zero length.
+    limit_us = max(0, int(round(total_us * 1_000_000)))
+    start = max(0.0, int(overlay.get("from_us", 0)) / 1_000_000)
+    end = min(limit_us, int(overlay.get("to_us", limit_us) or limit_us)) / 1_000_000
+    if end <= start:
+        return []
+    # Same rounding as `overlayBox`: the font size is a fraction of the frame height, and the anchor is a fraction of each
+    # axis. Rounding differently is how two implementations of one rule drift apart.
+    size = max(8, round(float(overlay.get("size", 0.08)) * H))
+    centre_x = round(float(overlay.get("x", 0.5)) * W)
+    centre_y = round(float(overlay.get("y", 0.15)) * H)
+    colour = _ass_colour(str(overlay.get("colour", "#FFFFFF")))
+    text = _ass_text(str(overlay["text"]))
+    return [f"Dialogue: 5,{_ts(start)},{_ts(end)},Overlay,,0,0,0,"
+            f"{{\\an5\\pos({centre_x},{centre_y})\\fs{size}\\c{colour}}}{text}"]
+
+
+def _ass_colour(hex_value: str) -> str:
+    """`#RRGGBB` to ASS's `&H00BBGGRR`. The byte order is reversed, which is the classic way to get blue text."""
+    value = hex_value.lstrip("#")
+    if len(value) != 6 or any(c not in "0123456789abcdefABCDEF" for c in value):
+        return "&H00FFFFFF"
+    return f"&H00{value[4:6]}{value[2:4]}{value[0:2]}".upper()
+
+
+def _ass_text(text: str) -> str:
+    """Brace-escape so a creator's text cannot inject override codes, and keep newlines meaning a line break."""
+    return (text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+            .replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N"))
+
+
+def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, overlay=None) -> str:
     st = STYLES.get(style_name, STYLES["bounce"])
     words = [dict(w, s=w["s"] - CAPTION_LEAD, e=w["e"] - CAPTION_LEAD) for w in words]
     strong = {_key(h) for h in highlight if _key(h)}
@@ -171,12 +247,16 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{st['font']},{st['size']},&H00{st['base']},&H00{st['base']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{st['outline']},0,5,0,0,0,1
 Style: Hook,{HOOK['font']},{HOOK['size']},&H00{HOOK['ink']},&H00{HOOK['ink']},&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+Style: Overlay,{HOOK['font']},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     dur = end - start
     ev = _hook_events(_clean(hook), dur, hook_y)
+    # Timed against the OUTPUT clock, the same one the segments were mapped onto: a text layer pinned from 2 s to 6 s must
+    # appear at 2 s of the delivered file, not at 2 s of the original recording.
+    ev.extend(_overlay_events(overlay, max(0.0, dur)))
     f = _Font.get(st["font"])
     inside = [dict(w, w=_clean(w["w"])) for w in words if w["s"] >= start - 0.05 and w["s"] < end]
     inside = sorted((w for w in inside if w["w"]), key=lambda w: w["s"])
@@ -234,6 +314,51 @@ PIP_MARGIN = 26
 
 def _split_face_height(ratio):
     return max(2, min(H - 2, int(round(H * int(ratio) / 200)) * 2))
+
+
+def _audio_chain(audio, duration):
+    """Fades and a gain trim, as an ffmpeg filter suffix (Goals.md G3.5.3).
+
+    Applied AFTER loudnorm, not before. loudnorm measures the clip and normalises it to a target, so a fade placed ahead of
+    it would be measured as part of the programme and partly undone; a fade applied after quietens the finished mix, which is
+    what a creator means by "fade the music out".
+
+    Returns "" when there is nothing to do, so the common path keeps its existing filter text exactly.
+    """
+    if not audio:
+        return ""
+    parts = []
+    gain = audio.get("gain_db")
+    if isinstance(gain, (int, float)) and abs(gain) > 0.01:
+        parts.append(f"volume={gain:.2f}dB")
+    fade_in = int(audio.get("fade_in_ms") or 0)
+    fade_out = int(audio.get("fade_out_ms") or 0)
+    if fade_in > 0:
+        parts.append(f"afade=t=in:st=0:d={fade_in / 1000:.3f}")
+    if fade_out > 0:
+        # From the end of the CLIP, not of the source: a trimmed clip's fade must land on the exported length.
+        start = max(0.0, duration - fade_out / 1000)
+        parts.append(f"afade=t=out:st={start:.3f}:d={fade_out / 1000:.3f}")
+    return ",".join(parts)
+
+
+def _crop_chain(crop, src_w, src_h):
+    """The custom reframe, as the first thing that happens to the source (G3.5.1).
+
+    `crop` is fractions of the SOURCE. Applying it before the layout means the layout then scales the reframed region to the
+    output frame, which is what a creator expects: they chose a window onto their video, and that window is what fills the
+    clip. Doing it after the layout would instead cut a hole in the finished picture.
+
+    Returns the filter text plus the frame's new dimensions, because every scale downstream needs to know.
+    """
+    if not crop:
+        return "", src_w, src_h
+    # Even dimensions and at least 2px, or the scale that follows has nothing to divide.
+    w = max(2, int(round(src_w * crop["w"])) // 2 * 2)
+    h = max(2, int(round(src_h * crop["h"])) // 2 * 2)
+    x = max(0, min(int(round(src_w * crop["x"])), src_w - w))
+    y = max(0, min(int(round(src_h * crop["y"])), src_h - h))
+    return f"crop={w}:{h}:{x}:{y},", w, h
 
 
 def _filter(layout, fg_h, facecam=None, facecam_mode="overlay", facecam_corner="top-right",
@@ -323,11 +448,28 @@ _qsv_ok = None
 RENDER_SECONDS = 600      # one clip's video encode; far beyond normal, so a frozen encoder is stopped, not waited on
 
 
-def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, src_w: int, src_h: int) -> dict:
-    """Writes <name>.mp4, <name>.jpg and <name>.ass into out_dir. Returns file names."""
+def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, src_w: int, src_h: int,
+                frame_size: "tuple[int, int] | None" = None) -> dict:
+    """Writes <name>.mp4, <name>.jpg and <name>.ass into out_dir. Returns file names.
+
+    `frame_size` is the render target (G3.4.5). Omitted it uses `config.OUT_W`/`OUT_H`, which is what every existing call
+    site does; a profile passes its own, so the captions are laid out for the frame they will be seen in.
+    """
+    if frame_size is not None:
+        with frame(*frame_size):
+            return render_clip(src, out_dir, name, clip, words, src_w, src_h)
     out_dir.mkdir(parents=True, exist_ok=True)
     start, end = clip["start"], clip["end"]
-    layout, fg_h, hook_y, cap_y = geometry(src_w, src_h, clip.get("layout", "blur"))
+    # Audio settings (G3.5.3). Computed here because a fade-out is timed from the CLIP's length, not the source's.
+    audio_suffix = ""
+    audio_chain = _audio_chain(clip.get("audio"), end - start)
+    if audio_chain:
+        audio_suffix = "," + audio_chain
+
+    # The custom reframe happens BEFORE the layout (G3.5.1). The geometry is computed from the CROPPED frame, because the
+    # caption position and the band depend on the aspect of the picture that ends up on screen.
+    crop_text, crop_w, crop_h = _crop_chain(clip.get("crop"), src_w, src_h)
+    layout, fg_h, hook_y, cap_y = geometry(crop_w, crop_h, clip.get("layout", "blur"))
     face = clip.get("facecam")
     if layout == "gameplay" and not (face and len(face) == 4):
         layout = "crop"     # no webcam found: the game fills the screen, which is still the right shape
@@ -349,7 +491,10 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     cap_from = 0.0 if joined else start
     cap_to = sum(b - a for a, b in pieces) if joined else end
     ass = build_ass(words if clip.get("captions", True) else [], cap_from, cap_to, clip.get("hook", ""),
-                    clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y, cap_y)
+                    clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y, cap_y,
+                    # The overlay is drawn even when captions are off: they are separate layers, and a creator who turned
+                    # captions off did not ask for their title card to disappear with them.
+                    overlay=clip.get("overlay"))
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other
     # folders easily reaches. Inside the work folder every name is short and relative (a drive colon would also
@@ -359,7 +504,8 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
         return _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, face=face,
                           facecam_mode=facecam_mode, facecam_corner=facecam_corner,
                           facecam_side=facecam_side, facecam_ratio=facecam_ratio,
-                          pieces=pieces if joined else None)
+                          pieces=pieces if joined else None, crop_text=crop_text,
+                          audio_suffix=audio_suffix)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -384,7 +530,7 @@ def _join(pieces):
 
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, face=None,
                facecam_mode="overlay", facecam_corner="top-right", facecam_side="top", facecam_ratio=30,
-               pieces=None) -> dict:
+               pieces=None, crop_text: str = "", audio_suffix: str = "") -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
@@ -396,18 +542,28 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         # because every boundary is inside the graph.
         # The audio comes out of the complex graph, so loudnorm has to be IN the graph too: ffmpeg refuses -af for a
         # stream fed by -filter_complex ("Simple and complex filtering cannot be used together for the same stream").
+        # The crop is applied to the joined stream, not to `0:v`: `_join` produces `[vsrc]`, so cropping the input before
+        # the join would be cropping each piece separately and the boundaries would not line up with the requested window.
+        cropped = "vsrc"
+        prelude = ""
+        if crop_text:
+            prelude = f"[vsrc]{crop_text.rstrip(',')}[vc];"
+            cropped = "vc"
         fc = (_join(pieces) +
-              "[asrc]loudnorm=I=-14:TP=-1.5:LRA=11[aud];" +
-              _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, src="vsrc")
+              f"[asrc]loudnorm=I=-14:TP=-1.5:LRA=11{audio_suffix}[aud];" + prelude +
+              _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio, src=cropped)
               + f"[v0]ass={name}.ass:fontsdir=f[v]")
         base = ["ffmpeg", "-y", "-v", "error", "-i", str(src),
                 "-filter_complex", fc, "-map", "[v]", "-map", "[aud]",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", "-pix_fmt"]
     else:
-        fc = (_filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio)
-              + f"[v0]ass={name}.ass:fontsdir=f[v]")
+        # One input, so the crop can sit directly in front of the layout chain, reading `0:v`.
+        fc = (f"[0:v]{crop_text.rstrip(',')}[vc];" if crop_text else "") + \
+            _filter(layout, fg_h, face, facecam_mode, facecam_corner, facecam_side, facecam_ratio,
+                    src="vc" if crop_text else "0:v") + f"[v0]ass={name}.ass:fontsdir=f[v]"
         base = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src),
-                "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+                "-filter_complex", fc, "-map", "[v]", "-map", "0:a:0",
+                "-af", f"loudnorm=I=-14:TP=-1.5:LRA=11{audio_suffix}",
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", "-pix_fmt"]
     encoders = []
     if _qsv_ok is not False:
