@@ -208,7 +208,16 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
                     ? `Captions: ${block.label} — follows the word, so it cannot be moved`
                     : `${lane.label}: ${block.label}`}
                   aria-label={`${lane.label} at ${Math.round(block.left * 100)}%: ${block.label}`}>
-                  {lane.key === "captions" ? block.label : ""}
+                  {/* NO text inside a caption block. Measured on a real 35.7 s clip: 135 of 152 blocks were narrower than
+                      their own label (a 9 px block for the word "got", which needs 14 px), so `overflow: hidden` with centred
+                      text showed a clipped FRAGMENT of every word - "got" rendered as "gc". The words were not overlapping
+                      (the row allocator is correct) but the lane read as a smear of broken letters, which is what the owner
+                      described as captions sticking together.
+
+                      The lane's job is to show WHERE speech is, at a zoom where a word is a few pixels; naming the word is the
+                      transcript's job, and the tooltip and aria-label above carry it for the pointed-at block. A truncated
+                      glyph is worse than no glyph: one is honest about the scale, the other reads as a rendering fault. */}
+                  {""}
                 </button>
               );
             })}
