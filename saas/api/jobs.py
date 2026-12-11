@@ -24,6 +24,8 @@ from .dependencies import Database, UserId
 from .timing import measure
 from . import bulk as bulk_api
 from . import share as share_api
+from saas.workers.clip_metadata import breakdown_state
+
 from .transcript_doc import build_doc, classify_coverage, window_words
 from .uploads import Storage, upload_store
 
@@ -107,6 +109,9 @@ class Clip(BaseModel):
     hook: str | None = None
     captions: bool | None = None
     dimensions: dict[str, dict[str, object]] | None = None
+    # `absent` / `sparse` / `complete` (G4.1). A client cannot infer this from `dimensions` alone without re-implementing
+    # the rule, and `score: null` versus `score: 0` is the other half of the same distinction.
+    breakdown: str | None = None
     recommendation_rank: int | None = None
     media_revision: str | None = None
 
@@ -118,15 +123,33 @@ class ChoiceFilters(BaseModel):
     caps: Literal["on", "off"] | None = None
 
 
+class SearchHit(BaseModel):
+    """One matching clip. `rank` is `ts_rank_cd`, a lexical score, and `excerpt` marks the matched words."""
+
+    clip_id: str
+    attempt_id: UUID
+    job_id: UUID
+    title: str | None = None
+    rank: float
+    excerpt: str | None = None
+
+
 class ClipChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     clip_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,48}$")]
     media_revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
-    kind: Literal["impression", "download_requested"]
+    # NOT a literal list. It was `Literal["impression", "download_requested"]` while migration 0037 widened the
+    # table to five kinds, so `opened`, `exported` and `published` - the whole point of G4.5 - answered 422 and no
+    # outcome event was ever recorded. The names live in one place now so the two cannot drift again.
+    kind: artifacts.OutcomeKind
     surface: Literal["grid", "list", "dialog"]
     position: Annotated[int | None, Field(ge=1, le=20)] = None
     sort: Literal["score", "new", "longest", "title"]
     filters: ChoiceFilters = Field(default_factory=ChoiceFilters)
+    # Replay protection (migration 0037). The unique index is partial and keyed on this, so a client that retries a POST after
+    # a dropped response does not record the outcome twice. Without it `ON CONFLICT DO NOTHING` had nothing to conflict on,
+    # and every retry inflated the counts a ranking is judged against.
+    event_id: UUID | None = None
 
 
 class ClipDetails(BaseModel):
@@ -446,6 +469,8 @@ def clip_card_extras(row) -> dict:
         "duration": duration,
         "playback_ready": bool(row.get("size")),
         "edit_status": "original",
+        # Derived here rather than in each client, for the same reason `duration` is: the rule is one rule.
+        "breakdown": breakdown_state(row.get("dimensions")),
     }
 
 
@@ -472,6 +497,24 @@ def project_detail(workspace_id: UUID, job_id: UUID, response: Response, user_id
 
 def project_cards(store, job, rows):
     return {"job": _view(job), "clips": _clip_cards(rows, store, previews=True)}
+
+
+@router.get("/search/results", response_model=list[SearchHit])
+def search_clips(workspace_id: UUID, q: str, user_id: UserId, conn: Database, response: Response,
+                 limit: int = 50):
+    """Search this workspace's clips by their own words (Goals.md G4.4 C4.5).
+
+    Lexical, not semantic. It finds the words that are in a clip's title, hook, description, hashtags and highlighted
+    speech, and nothing else: a creator searching a synonym will not find their clip. That is a real limitation of
+    PostgreSQL text search and the response does not hide it.
+
+    The workspace and the asking user are both passed through to the query rather than filtered afterwards, so a non-member
+    gets nothing even inside a workspace id they somehow know.
+    """
+    if limit < 1 or limit > 200:
+        raise HTTPException(422, "Ask for between 1 and 200 results.")
+    response.headers["Cache-Control"] = "no-store"
+    return [dict(row) for row in artifacts.search(conn, workspace_id, user_id, q, limit)]
 
 
 @router.get("/{job_id}/transcript", response_model=RecordedTranscript)

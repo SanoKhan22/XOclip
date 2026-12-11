@@ -1,3 +1,4 @@
+from typing import Literal
 """Private clip metadata committed with the completed worker attempt."""
 
 from psycopg.types.json import Jsonb
@@ -15,14 +16,14 @@ def publish(conn, attempt_id, clips):
             """INSERT INTO xoclip.clip_artifacts
             (attempt_id, clip_id, object_key, object_etag, size_bytes, title, start_seconds, end_seconds,
              thumbnail_key, score, reason, description, hashtags, style, layout, hook, captions, dimensions,
-             selection_model, selection_prompt, recommendation_rank)
+             selection_model, selection_prompt, recommendation_rank, scored_at)
             VALUES (%(attempt)s, %(id)s, %(key)s, %(etag)s, %(size)s, %(title)s, %(start)s, %(end)s,
                     %(thumbnail_key)s, %(score)s, %(reason)s, %(description)s, %(hashtags)s, %(style)s,
                     %(layout)s, %(hook)s, %(captions)s,
                     %(dimensions)s,
-                    %(selection_model)s, %(selection_prompt)s, %(recommendation_rank)s)""",
+                    %(selection_model)s, %(selection_prompt)s, %(recommendation_rank)s, %(scored_at)s)""",
             [dict.fromkeys(("thumbnail_key", "score", "reason", "description", "hashtags", "style",
-                            "layout", "hook", "captions", "selection_model", "selection_prompt")) | c |
+                            "layout", "hook", "captions", "selection_model", "selection_prompt", "scored_at")) | c |
              {"dimensions": Jsonb(c["dimensions"]) if c.get("dimensions") else None} |
              {"attempt": attempt_id, "recommendation_rank": ranks.get(c["id"])} for c in clips],
         )
@@ -54,6 +55,12 @@ def get_for_member(conn, workspace_id, job_id, user_id, clip_id):
                         (workspace_id, job_id, user_id, clip_id)).fetchone()
 
 
+# The outcome kinds the `clip_choice_events` table accepts (migration 0037). One tuple, imported by the request model,
+# because the previous arrangement had the table widened to five kinds and the API still refusing three of them.
+OutcomeKind = Literal["impression", "opened", "download_requested", "exported", "published"]
+OUTCOME_KINDS: tuple[str, ...] = ("impression", "opened", "download_requested", "exported", "published")
+
+
 def choice_metadata(conn, workspace_id, job_id, user_id, ids):
     rows = conn.execute(
         f"""SELECT clips.clip_id, clips.attempt_id, md5(clips.object_key) AS media_revision,
@@ -72,10 +79,11 @@ def record_choices(conn, workspace_id, job_id, user_id, events, metadata):
         cursor.executemany(
             """INSERT INTO xoclip.clip_choice_events
             (workspace_id, job_id, user_id, attempt_id, clip_id, media_revision,
-             kind, surface, position, sort, filters, score, model, prompt_version, recommendation_rank, is_remake)
+             kind, surface, position, sort, filters, score, model, prompt_version, recommendation_rank, is_remake,
+             event_id)
             VALUES (%(workspace_id)s, %(job_id)s, %(user_id)s, %(attempt_id)s, %(clip_id)s, %(media_revision)s,
                     %(kind)s, %(surface)s, %(position)s, %(sort)s, %(filters)s, %(score)s, %(selection_model)s,
-                    %(selection_prompt)s, %(recommendation_rank)s, %(is_remake)s)
+                    %(selection_prompt)s, %(recommendation_rank)s, %(is_remake)s, %(event_id)s)
             ON CONFLICT DO NOTHING""",
             [event | metadata[event["clip_id"]] | {
                 "workspace_id": workspace_id, "job_id": job_id, "user_id": user_id, "filters": Jsonb(event["filters"]),
@@ -101,3 +109,58 @@ def hide(conn, workspace_id, job_id, attempt_id, clip_id):
         "DELETE FROM xoclip.library_items WHERE workspace_id = %s AND job_id = %s AND clip_id = %s",
         (workspace_id, job_id, clip_id),
     )
+
+# Search across a creator's own clips (Goals.md G4.4).
+#
+# The workspace is part of the WHERE clause, not a filter applied afterwards: a caller that forgot it would otherwise read
+# another creator's clips, and the mistake would be invisible in a result that merely looked too long. Membership is joined
+# the same way the rest of this module does it, so a user who is not a member sees nothing even inside their own workspace.
+_SEARCH = """FROM xoclip.clip_artifacts AS clips
+    JOIN xoclip.job_attempts AS attempts ON attempts.id = clips.attempt_id
+    JOIN xoclip.jobs AS jobs ON jobs.id = attempts.job_id
+    JOIN xoclip.workspace_members AS members ON members.workspace_id = jobs.workspace_id
+    WHERE jobs.workspace_id = %(workspace)s AND members.user_id = %(user)s
+      AND jobs.deleted_at IS NULL AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL
+      AND to_tsvector('simple', coalesce(clips.search_text, '')) @@ websearch_to_tsquery('simple', %(query)s)"""
+
+
+def search(conn, workspace_id, user_id, query, limit=50):
+    """Clips matching `query`, best match first.
+
+    `websearch_to_tsquery` rather than `to_tsquery`: it accepts what a person types - plain words, quoted phrases, `or` - and
+    never raises on punctuation. `to_tsquery` rejects the whole query on one unbalanced quote, which reaches the creator as a
+    500 for a typo in a search box.
+
+    Ranking is `ts_rank_cd`, a lexical score. It is not semantic and this docstring says so, because a creator who searches
+    for a synonym and finds nothing should be told the search is by word rather than left to conclude their clip is gone.
+    """
+    if not query or not query.strip():
+        return []
+    try:
+        return conn.execute(
+            f"""SELECT clips.clip_id, clips.attempt_id, jobs.id AS job_id, clips.title,
+                       ts_rank_cd(to_tsvector('simple', coalesce(clips.search_text, '')),
+                                  websearch_to_tsquery('simple', %(query)s)) AS rank,
+                       ts_headline('simple', coalesce(clips.search_text, ''),
+                                   websearch_to_tsquery('simple', %(query)s),
+                                   'StartSel=<b>,StopSel=</b>,MaxFragments=1,MaxWords=12,MinWords=4') AS excerpt
+                {_SEARCH}
+                ORDER BY rank DESC, clips.clip_id
+                LIMIT %(limit)s""",
+            {"query": query, "workspace": workspace_id, "user": user_id, "limit": limit},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 - a malformed query is an empty result, not a 500
+        return []
+
+
+def search_text_for(clip) -> str:
+    """The string a clip is searched by, built from what the clip actually carries.
+
+    Built here rather than in the worker so the rule is one rule: title, hook, description, hashtags and the words the
+    selection marked as carrying the punch. Deliberately NOT the whole transcript - that lives in object storage and belongs
+    to the source, not to one clip, so including it would make every clip from a video match every other one.
+    """
+    parts = [clip.get("title"), clip.get("hook"), clip.get("description")]
+    parts.extend(clip.get("hashtags") or [])
+    parts.extend(clip.get("highlight_words") or [])
+    return " ".join(str(part).replace("#", " ") for part in parts if part).strip()[:4000]
