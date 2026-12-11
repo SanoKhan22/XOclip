@@ -57,7 +57,17 @@ function blockOf(strip: { from: number; to: number }, fromUs: number, toUs: numb
   const span = Math.max(1e-6, strip.to - strip.from);
   const start = clamp01((fromUs / 1_000_000 - strip.from) / span);
   const end = clamp01((toUs / 1_000_000 - strip.from) / span);
-  return { left: start, width: Math.max(0.004, end - start) };
+  // NO minimum width in the MODEL (DG3.3b, corrected). A `Math.max(0.004, ...)` clamp inflated every short word to 0.4%
+  // of the strip. On a 90 s clip 0.4% is 0.36 s, which is LONGER than most words, so each block grew into its neighbours,
+  // allocation was asked to separate blocks that now overlapped, the three-row cap ran out, and the surplus was drawn on the
+  // last row on top of itself. That clamp is what made captions look like they were "sticking on each other".
+  //
+  // There is deliberately NO floor in the model AND none in the stylesheet. A CSS `min-width` was tried as the "visibility"
+  // answer and re-created the same fault one layer down: real ASR words are contiguous (measured median gap 0.00 px on a
+  // 900 px strip), so forcing each block to 2 px made neighbours overlap while the model's widths were honest. A word too
+  // thin to click is a limit of the lane's width, and the fix for that is a wider lane - not a block that lies about its
+  // span.
+  return { left: start, width: Math.max(0, end - start) };
 }
 
 export function captionBlocks(
@@ -93,7 +103,9 @@ export function trimBlock(strip: { from: number; to: number }, start: number, en
     id: "trim",
     label: "Clip",
     left: clamp01((start - strip.from) / span),
-    width: Math.max(0.004, clamp01((end - strip.from) / span) - clamp01((start - strip.from) / span)),
+    // Same correction as `blockOf`: no width floor. The trim block covers the whole kept range, so a floor here only
+    // mattered when the trim was a sliver - and a sliver that draws as 0.4% of the strip is a picture of a longer clip.
+    width: Math.max(0, clamp01((end - strip.from) / span) - clamp01((start - strip.from) / span)),
     hidden: false,
   }];
 }

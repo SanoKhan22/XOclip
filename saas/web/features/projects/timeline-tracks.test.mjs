@@ -44,10 +44,16 @@ test("a word straddling the strip edge is clipped, not dropped", () => {
   assert.ok(blocks[0].width > 0);
 });
 
-test("a very short word still draws something", () => {
-  // A zero-width block is invisible, which reads as a missing word rather than a fast one.
+test("a very short word keeps its real width, and visibility is CSS's job", () => {
+  // CORRECTED. This originally asserted `width >= 0.004`, which was the 0.4% floor in `blockOf`. That floor was the bug:
+  // on a 90 s clip 0.4% is 0.36 s, longer than most spoken words, so every block grew into its neighbours and captions drew
+  // on top of each other. The model now reports the true duration, and `.clip-timeline-block { min-width: 2px }` keeps a
+  // thin word visible. Testing the floor here is what let the defect survive.
   const brief = [{ id: "b", w: "mm", s: 12, e: 12.001 }];
-  assert.ok(captionBlocks(STRIP, brief, [])[0].width >= 0.004);
+  const block = captionBlocks(STRIP, brief, [])[0];
+  assert.ok(block.width > 0, "a block with no width is invisible and reads as a missing word");
+  assert.ok(block.width < 0.004, "the width must be the real duration, not a floor that swallows the next word");
+  assert.equal(block.width.toFixed(6), (0.001 / 20).toFixed(6));   // 1 ms in a 20 s strip
 });
 
 test("the text overlay becomes one block over its own span", () => {

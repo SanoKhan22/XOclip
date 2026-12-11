@@ -1246,7 +1246,12 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .clip-timeline-lane-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9.5px;
   color: var(--secondary); opacity: .7; }
 /* `top` comes from the block's row; `height` is the row less its 1px gap top and bottom, so stacked rows do not touch. */
-.clip-timeline-block { position: absolute; height: 16px; border: 0; border-radius: 3px; padding: 0 3px;
+.clip-timeline-block { position: absolute; height: 16px;
+  /* NO min-width. It looked like the right place for a visibility floor, and it re-created the bug one layer down: real
+     ASR words are CONTIGUOUS (median gap 0.00 px at 900 px), so forcing each block to 2 px makes neighbours overlap even
+     though the model's widths are honest. A word that is too thin to click is a limit of the lane's width, not something a
+     block should lie about. `hit-test` for thin blocks is a pointer-area concern and does not belong in layout. */
+  border-radius: 3px; padding: 0;
   background: rgb(255 139 51 / 45%); color: #fff; font-size: 9px; line-height: 16px; text-align: center;
   overflow: hidden; white-space: nowrap; cursor: pointer; font-family: inherit; }
 .clip-timeline-block.is-hidden { background: rgb(255 255 255 / 10%); color: var(--secondary); text-decoration: line-through; }
