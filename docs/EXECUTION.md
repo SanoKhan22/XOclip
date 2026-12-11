@@ -884,6 +884,8 @@ Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current invent
 - [x] Use the 8769 dashboard shell for the cloud-connected screens on the hosted export. Verify the sidebar, mobile drawer, Settings entry and Google return path. Both exports passed the same 20 Chromium fixture cases covering Home, the Google return, upload resume, Usage and the saved library.
 - [x] Verify the live shell after the Modal v16 rollout. Home, All Videos, Profile, Usage and the Google return route serve the shared shell at both origins. The profile API returned 401 without a session on both origins.
 - [ ] Complete a real Google sign-in on 8769 with the invited pilot account. Open a saved hosted video, play and download a clip, and use the second invited account to confirm it cannot see the first account's job. The live redirect reached Google account selection. Account selection and private media checks require an invited Google session.
+- [x] Save Quick Edit layout to the revisioned clip document. Type checking and 44 project test files passed. The served build on port 8769 passed browser fixture checks for preview, Edit view, reload, competing tabs and idempotent retry, with no Quick Edit render request. See [DG1.2 layout](research/DEBUG-GOALS.md#dg12--make-apply-work).
+- [ ] Confirm DG1.2 layout on an authenticated clip on port 8769. The available browser opened signed out. Wait for owner confirmation before moving to trim and captions.
 - [ ] Add verified email sign-in and recovery. Verify callbacks, expired sessions, sign-out, pilot invites, and two-account isolation.
 - [ ] Cut Home, All Videos, Profile, Usage and the Clip Dialog over to their hosted reads and writes. The hosted MP4-to-clip path is already verified. Fill the missing library actions, editing and usage capabilities from the audit. Verify the cloud-connected screens make no requests to Studio.
 - [ ] Add workspace-scoped hosted creator storage, channels, settings and activity. Connect the existing creator picker, Clips and Setup controls. Verify saved fields round-trip and foreign workspaces cannot read or edit them.
@@ -1129,6 +1131,14 @@ FastAPI and Modal emit JSON events correlated by `job_id` and `attempt_id`. Set 
 Use Modal logs for worker execution and add Sentry to the API and worker for grouped exceptions once those components ship. Link errors to the job and revision. Keep raw transcripts, media URLs, OAuth tokens, API keys, and unredacted stderr out of routine logs. Add log retention and sampling before widening the pilot, with enough detail to diagnose job failures.
 
 Track queue wait, time from acceptance to first playable clip, failure and retry rate, and cost per successful job. Label each by environment and input size or duration bracket when possible. Confirm that a known synthetic failure appears in logs and in the admin view. Add thresholds after measuring a baseline. Until then, flag a stuck queue, repeated failures, or an approaching budget limit for inspection.
+
+## 2026-12-10 clip playback and editor captions
+
+- [x] Open a clip from its thumbnail while the playback link is delayed. The thumbnail stays visible during the wait and the rendered clip plays once its link arrives. Applying a layout switches to the editable preview.
+- [x] In the full editor, seek to a caption and then to a moment before speech. The scaled canvas clears the old caption pixels.
+- [x] Both checks passed in desktop and mobile Chromium using synthetic job `layout-job` and the local sample MP4. From `saas/web`, run `env XOCLIP_WEB_TEST_URL=http://127.0.0.1:3101 XOCLIP_TEST_CLOUD_LIBRARY=1 npx playwright test e2e/quick-layout.spec.ts --reporter=line` against the local dev server with `NEXT_PUBLIC_XOCLIP_HOSTED_PILOT=1`.
+- [x] `npm run typecheck` passed. `rg --files -g '*.test.mjs' -0 | xargs -0 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-reporter=spec` passed all 50 test files.
+- [ ] Recheck with a hosted clip after deployment. The local fixture simulates the playback link and media responses.
 
 ## Release and agent handoff
 

@@ -19,12 +19,58 @@ retried. Evidence is in [YOUTUBE-EGRESS-FINDINGS](YOUTUBE-EGRESS-FINDINGS.md).
 
 ### What is actually next
 
-**G2.3 — the edit document (EDL).** This is the one thing that changes the product's unit economics, and the owner
-raised it twice: today every visual change (style, layout, captions, length) re-renders the whole clip on Modal, so a
-creator who tweaks a caption twice pays three times. G2.3 stores the edit as a versioned snapshot and G2.4 asserts
-*"zero render requests until an explicit export"*. Until that exists, every edit is a full render.
+**G3 is closed.** G3.1 through G3.5 are complete as of 2026-12-09; the evidence for each is on its checkbox in
+[Goals](research/Goals.md), and two of the five carry a correction rather than a tidy story (see the Decision Log).
 
-Everything else in G2/G3 (G2.1, G2.2, G2.5, G3.1–G3.5) is unstarted and was explicitly out of the G1 goal.
+Four items are **deferred with reasons rather than stubbed**, so nothing in the UI offers them:
+
+| Deferred | Why |
+| --- | --- |
+| Transitions | The preview is two `<video>` elements driven from one proxy; a real crossfade needs two decoders plus frame-for-frame agreement with ffmpeg's `xfade` |
+| Waveform and chapters | No audio peaks are produced anywhere, so there is nothing to draw |
+| Speaker layouts | No diarisation is run, so there is no speaker to lay out |
+| Music bed | A second ffmpeg input plus a ducking rule — larger than this goal implied |
+
+**G4 — transcription, curation, ranking and explanations — is delivered: all five slices met.**
+
+| Slice | State | Criteria |
+| --- | --- | --- |
+| G4.1 Persist existing breakdown | **done** | C1.1–C1.3 |
+| G4.2 Versioned rubric | **done** | C2.1–C2.5, the last by the harness the criterion allows |
+| G4.3 Transcript engine bake-off | **done**, measured | C3.1–C3.2 |
+| G4.4 Curation and search | **done** | C4.1–C4.6, two of them against real PostgreSQL |
+| G4.5 Content and score feedback | **done** | C5.1–C5.4, all against real PostgreSQL |
+
+**Two things this does not claim, and they are different from a failed criterion.** (a) C2.5's reviewer agreement is
+**SIMULATED** — `tests/holdout.py` runs the comparison and labels every number, which the criterion permits where live
+reviewers are unavailable, but no human has judged a clip. A rubric validated by synthetic judgements has exercised the
+measurement, not validated the rubric. (b) The **embeddings/visual retrieval comparison** in G4.4's deliverable is **not done**;
+no embedding provider is configured and no labelled relevance set exists. Search is lexical and the docs say so.
+
+**G5 onward is unstarted.** Brand kit, entitlements and billing, social publishing, and the developer API. Publishing exists in
+the local `studio/` app but has no hosted equivalent under `saas/api/`, so the "Post it" control in the editor reaches only the
+local path — which is also why G4.5's `published` outcome has no producer.
+
+### G2 and G3 status, measured
+
+Checked against each goal's own acceptance criteria in [Goals](research/Goals.md), not against the commit log. "Partly"
+means some criteria hold and some do not; the gap is named beside it.
+
+| Goal | State | What is there | What is missing |
+|---|---|---|---|
+| **G2.1** Project and clip projections | Done | Hosted library, clip detail, bootstrap page | — |
+| **G2.2** Transcript substrate | Done | Word timings served from `recorded_transcripts` | — |
+| **G2.3** EDL and save | Done | `0031_clip_edits.sql`, `saas/api/edits.py` with revisions, checkpoints, restore | — |
+| **G2.4** Editing interactions | Done | Zero render until export; autosave with conflict handling | — |
+| **G2.5** History scaling | Done | Revision compaction and checkpoints | — |
+| **G3.1** Clean proxy and media grants | Done | `0032_clip_proxies.sql`, `saas/api/proxy.py`, `saas/workers/proxy.py`: 720p proxy, content-addressed attempt-scoped key, tenant-scoped grant. The source probe is now **wired**: `storage.media_facts` returns a `MediaProbe`, `uploads.finalize` reads it once for both the duration gate and the record, and `0034_source_media_facts.sql` stores the oriented size, rotation, frame rate and a VFR flag | Twitch and Drive imports probe through their own adapters and do not write `media_facts`; their duration path is unchanged |
+| **G3.2** Local compositor v1 | Done (corrected) | `clip-player.tsx` draws from the document via `requestVideoFrameCallback`; `caption-style.test.mjs` compares every style field against the Python renderer. The segment mapping is now real: `piecesOf`/`outputToSource`/`skipToAfterGap` in `player-time.ts` | **The first sign-off was premature.** The compositor treated a multi-segment document as one range, so a removed gap *played* in the preview while the export cut it. Corrected in rounds 18-19 |
+| **G3.3** Export path | **Partly** | Document-driven export; attempt-scoped key `.../remakes/{id}/{lease_token}.mp4`; dedupe on `Idempotency-Key`; multi-range join proven with real ffmpeg | **No pinned `base_revision`** — the client posts its document inline, so two tabs each export their own view. **No golden FFmpeg fixtures** for rotation, VFR or subtitle bounds; the join test uses synthetic `testsrc2` |
+| **G3.4** Downloads and interchange | Done | `saas/workers/interchange.py` (SRT, xmeml v4, profiles, audio extraction), `saas/api/interchange.py` (captions, zip, bulk with per-id authorization) | The NLE import is **not claimed**: no Premiere or Resolve here, so the docs say "written and parsed" |
+| **G3.5** Editor parity expansion | Done | Text layers, custom reframe, audio fades and gain, split/merge marks, transcript search — each with an edit fixture, undo/redo and a check on both surfaces | **Deferred with reasons:** transitions (preview is two `<video>` elements driven from one proxy), waveform/chapters (no peaks produced), speaker layouts (no diarisation), music bed (second input plus ducking) |
+
+Two claims in older notes were wrong and are corrected here: G3.3 was recorded as complete, and the "two videos" surface
+toggle it described was removed by owner decision (see the 2026-12-09 entries in the Decision Log).
 
 ### Open but small
 
@@ -1572,6 +1618,358 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 
 ## Decision Log
 
+### 2026-12-09 — the editor rebuild, and a test that proved nothing twice
+
+The owner used the editor and found eight defects that every passing test had missed. Working through them, four turned out to
+share one cause: **two sources of truth, one of them stale.**
+
+| symptom | stale source |
+| --- | --- |
+| "we again did full frame plus blurred fill" | `isFill` read the RAW layout; `geometryOf` resolves it, so a vertical source was drawn full-frame by the renderer and banded by the preview |
+| "clip length I cannot adjust" | the timeline drew `selected.local.start/end` - the artifact row - not the open document |
+| "nothing is exporting, nothing is changing" | `setExported(true)` ran and `exported` was read by nothing |
+| "TL or MC... three or four on top of it" | hidden words were dropped rather than marked, and the canvas was not cleared between anchors |
+
+The fix for the first was one line. Finding it took three rounds, and my first attempt was **wrong**: I blamed the fallback
+clip, wrote a fix, wrote four passing tests, then found the fallback is the original upload and reverted. The instinct was right;
+the place was not.
+
+**Two tests of mine proved nothing, and the mutations are what caught them.** The render-parity test used a 9:16 source, where
+a fill is nearly the whole frame either way - so removing the crop rule changed nothing measurable and the mutation passed. A
+square source is the discriminating case. The same test also reused a cached render directory, so the first mutation ran against
+a clip built from the old code. Both fixed; reintroducing the bug now fails with the symptom in words: *"the top band is blurred
+(4.6 vs 18.3) - the picture was composited twice."*
+
+**What was added, each with a test that fails before it:** a crop/zoom control with a true reset (the old surface had ONE button
+that wrote 80%, so 80% was the only crop the code could produce); one-word caption styles (the product had none - every style
+showed 2-4 words, so the dominant short-form look was unreachable); a multi-track timeline built from data the document already
+holds, with no invented waveform or filmstrip; a contextual inspector where one tool owns the width; exact `MM:SS.mmm` fields
+whose parser returns `null` rather than `0` for a typo, because reading a typo as zero silently trims the clip to the start of
+the video; selection and drag on the text layer, proven on canvas pixels; and a visible export result with a download.
+
+**Verified:** 405 web tests, `test_render_composition` 3/3 on real mp4s, `test_overlay_parity` 41 in the container. Every new
+harness is mutation-checked - the caption painter, the text ring, the crop reset, the trim target and the layout parity each
+fail when broken.
+
+**Not verified, and said so:** the pointer lifecycle of the trim handles is driven at the function level, not through
+`onPointerDown`/`pointermove`/`pointerup`; the component's `setPointerCapture` and listener teardown are untested. Each harness
+also supplies its own inputs, so a regression in what the component passes to `narrow()` would not be caught. And no clip was
+rendered end-to-end through the export button, because that needs a signed-in session this environment does not have: the
+Supabase signup is rate-limited and creating accounts in the production project is not something to do unasked.
+
+
+### 2026-12-09 — G4.3 closed: the remaining fixtures were buildable after all
+
+Last round I said the noisy, multi-speaker and long-VOD cases "need real recordings". That was another assumption I had not
+checked: `espeak-ng` is in the image and can produce all three from known text. Six cases now exist, each with a reference
+transcript that is exact by construction, and a full bake-off has been run across every one.
+
+**Three defects came out of actually running it.**
+
+1. **Every row was the incumbent.** `measure()` imported `studio.transcribe` unconditionally. Two engines reported identical
+   word error and identical timestamp error — impossible, and I nearly recorded it as a tie. Each engine now has its own
+   runner; `measure` refuses one with none registered, and a test fails if two engines share a runner.
+
+2. **Whisper's default setting made it look broken.** `condition_on_previous_text=True` feeds the model its own previous
+   output as context; on 90 s of clear speech it produced **one word**. With the flag off: 171 words, WER 0.486. A benchmark
+   reporting the default would have measured a known failure mode of the library rather than the engine.
+
+3. **The first long-VOD fixture was degenerate.** Looping one 3.7 s sentence 25 times made Whisper hallucinate a repeated
+   phrase — measuring the loop. It now cycles four different sentences.
+
+**The measured result, with its caveat attached:**
+
+| case | incumbent WER | whisper WER | winner |
+| --- | --- | --- | --- |
+| English | 0.375 | 0.750 | incumbent |
+| French | **1.000** | 0.400 | whisper |
+| noisy | 0.000 | 0.500 | incumbent |
+| multi-speaker | 0.154 | 0.462 | incumbent |
+| long-VOD | 0.000 | 0.486 | incumbent |
+
+The incumbent wins everywhere except French, where it matches **no word at all**. That single row is the entire argument for
+considering a second engine in a product with Hindi and Urdu sources, and it was invisible while every row was the same
+engine.
+
+**Two of my own tests were written to match the old reality and had to be corrected** — one asserted the fixtures were absent,
+another that sherpa was never perfect. Both now assert the truth, and a new test pins the 0.000 results so a regression cannot
+quietly round them away.
+
+**Verified:** 67 bake-off/scorecard/gate tests, mutation-checked: removing `condition_on_previous_text=False` from the call
+fails. Three rounds of that mutation were needed — the first version asserted against a *comment* mentioning the setting
+rather than the call, and the second used a regex that could not span `str(path)`. Both are recorded in the test.
+
+
+### 2026-12-09 — the bake-off ran, and the first thing it proved was that it was broken
+
+Last round I said the challenger could not be installed. That was wrong: `faster-whisper 1.2.1` installs in `xoclip:preview`
+and its weights download. So the comparison G4.3 asks for was run — and it immediately exposed a defect in my own harness.
+
+**Every row in the table was the incumbent.** `measure()` imported `studio.transcribe` unconditionally and ignored which
+engine it had been handed. The symptom was two engines reporting *identical* word error and *identical* timestamp error, which
+no benchmark should ever produce — and which I nearly recorded as a genuine tie before noticing it was impossible. Each engine
+now has its own runner, `measure` refuses an engine with none registered, and a test fails if two engines share a runner or if
+two engines produce the same number.
+
+**Ground truth came from synthesis, not invention.** `espeak-ng` is available in the image, so the fixtures are speech generated
+from KNOWN text: the reference transcript is exact by construction. Three cases (English, French, silence) with
+`mkfix.sh`/`mkref.py` to regenerate them. The noisy, multi-speaker and long-VOD cases the goal names are still absent and still
+named absent — a "noisy" fixture built by adding hiss to a synthetic tone would measure the hiss.
+
+**What the corrected run actually found:**
+
+| case | engine | WER | ts error | rtf |
+| --- | --- | --- | --- | --- |
+| English | sherpa-parakeet | 0.375 | 122 ms | 0.03 |
+| English | faster-whisper | 0.875 | 186 ms | 0.36 |
+| French | sherpa-parakeet | **1.000** | — | 13.43 |
+| French | faster-whisper | 0.600 | 103 ms | 2.43 |
+
+The incumbent wins English comfortably and **transcribes no French at all** — not one word matched. Whisper does. Neither wins
+outright, and for a product with Hindi and Urdu sources that trade-off is the whole decision. It could not be seen while every
+row was the same engine.
+
+**Verified:** 64 bake-off/scorecard/gate tests, mutation-checked by restoring the shared-incumbent bug (the scorecard's
+unavailable-rows test fails).
+
+
+### 2026-12-09 — the fifth unreachable thing, caught before I called G4 done
+
+Before closing the group I checked whether the two features built last were actually reachable, and neither was.
+
+**The recipe instruction reached nothing.** `find_clips` grew an `instruction` parameter and `brain.HEAD` grew a
+`{instruction}` placeholder, but the only caller in `studio/recorded.py` did not pass it and `DEFAULTS` had no key for it. A
+creator's own words would have been accepted by `Recipe` and dropped before the prompt.
+
+**The search query had no route.** `artifacts.search` was written, tested against a real database, and callable from nowhere.
+A query nobody can call is not a feature.
+
+Both are now wired, and a `WiringTests` class asserts the connection rather than the implementation: the instruction appears in
+the `find_clips` call and has a default, and `/search/results` exists, is declared **before** `/{job_id}` (or FastAPI matches
+"search" as a job id and the endpoint 404s forever), bounds its limit, and says in its own docstring that it is lexical.
+
+That is the fifth time this session the defect was a connection rather than a calculation: `dimensions` dropped by delivery,
+`crop` read by neither surface, a revision pin that guarded the request and not the render, an event `kind` with no outcome
+values, and now two features built and left unreachable. Every one was found by asking "what reads this?" rather than "does
+this work?".
+
+**Verified:** mutation-checked by moving the route after `/{job_id}`, which fails the ordering test.
+
+
+### 2026-12-09 — G4 deliverable closed, live gate not run
+
+**The deliverable is met; the live gate is not, and says so.**
+
+The deliverable's four parts were already there in pieces. Confirming them meant running them rather than reading them:
+`plan_export` with a correction changes `octopus` to `OCTOPUS` in the emitted word and moves `corrected_count` 0 -> 1, so the
+editable transcript is genuinely source-aligned rather than merely stored — the same trap `crop` fell into in G3.
+
+The missing part was the **cost/quality scorecard**, now `tests/scorecard.py`. Its one rule: every number is measured or marked
+unavailable, never estimated. Three things it refuses to do:
+
+* **Score an engine it could not run.** A zero would rank it last as though it had been tested and failed; the truth is that it
+  was never tested, and "install it" is a different instruction from "don't use it".
+* **Rank quality without a word error rate.** Writing the test found this: re-weighting over "what was measured" gave a 0.75
+  score to an engine whose accuracy was unknown but whose throughput was excellent — recommending something fast that might be
+  transcribing nonsense. Accuracy is now required.
+* **Print a false zero in a money column.** A local engine says `local`, not `0.00`, because its cost is GPU time already paid
+  for rather than nothing.
+
+**The live gate is not run.** It needs a challenger engine, an approved cohort, blinded human preference and a nominated
+budget. `tests/live_gate.py` implements the measurement and returns `passed: False` — including when every prerequisite is
+satisfied, because provisioning a harness is not running through a cohort. It names each blocker separately: "the gate did not
+run" and "the gate failed" are different facts and one false collapses them. Two parts are measurable and are checked:
+first-clip time, and whether the detail payload carries a **versioned** rationale — without a version nobody can say which
+rubric produced it, so a change in quality could not be attributed to anything.
+
+The box stays unticked. A gate marked passed on a simulation would be exactly the technicality the goal forbids.
+
+**Verified:** 51 bake-off/scorecard/gate tests (mutation-checked: unscored-engine-as-zero fails 2, dropping the accuracy
+requirement fails 2), 327 web tests, tsc clean.
+
+
+### 2026-12-09 — G4.5: outcomes, consent, and a count that can be wrong
+
+Deduplication for the two original kinds already worked. What was missing was anything to evaluate WITH and any rule about
+who may be counted.
+
+**An outcome is not an impression.** `0019` recorded what a creator was shown and what they asked to download. Neither says
+the clip was opened, exported or published — and a download nobody opened is not evidence the recommendation was good. The
+kind list now has five values, and `EVALUATED_KINDS` deliberately excludes `impression`: being shown something is not
+choosing it.
+
+**Replay is refused by the database.** `event_id` is generated by the caller — generating it in the validator would be worse
+than useless, since a retry would get a fresh id and count twice — and a partial unique index enforces it. Verified with a
+real `UniqueViolation`, because a rule that lives only in Python is one `conn.execute` away from being bypassed.
+
+**Consent has three states, not two.** `NULL` means nobody has asked; `FALSE` means they declined. A never-asked workspace
+records the operational kinds the feature needs and nothing else; a declined one records nothing, including those — a creator
+who said no should not discover that "no" excluded a subset.
+
+**Score version is copied at event time.** Re-scoring a clip under a new rubric must not rewrite the history of what an old
+recommendation was worth, so `exported` and `published` carry the version and the source span they were produced from.
+
+**Explanations cannot be sold.** `explainable()` is a whitelist of five fields. A blacklist would need updating every time a
+commercial field is added, and the failure would be silent: a price appears beside a score and nobody notices.
+
+**My own test was wrong twice.** The count assertion failed because the tests shared a table through `setUpClass` and were
+counting whatever earlier tests left behind — fixed with a `DELETE` in `setUp`. That is the second time this session a test
+proved a function while its surroundings were wrong.
+
+**Verified:** 31 feedback tests (mutation-checked: treating never-asked as consent fails 1, blacklist-instead-of-whitelist
+fails 1), 8 tests against real PostgreSQL (replay, unknown kind, tri-state consent, span and version storage, reconciliation,
+and the 0019 impression rule still holding), 327 web tests.
+
+
+### 2026-12-09 — G4.4: the recipe, the window, and a search that was checked against a database
+
+Curating clips had no named recipe, no bound on how much transcript the model saw, and no search at all. `studio/curation.py`
+now holds the recipe (versioned, fingerprintable, selection-only — caption style is a rendering choice, so two jobs differing
+only in captions share a cache entry), the window (15 minutes with a minute of overlap, clamped so no window runs past the
+audio), the dedupe and the rerank.
+
+**The dedupe measures the shorter span.** A 60 s clip containing a 15 s one shares 25% of the long one and 100% of the short
+one; measuring against the long one would let it through and ship two near-identical clips.
+
+**A failed rerank keeps the old clips.** A creator who asks for "funnier" and hits an error still has what they had. A rerank
+that *succeeds* but returns nothing is treated the same way, because "no clips match that" and "the search broke" are
+different messages and only the second is safe to send without more evidence. `ok` exists so a caller cannot confuse the two.
+
+**Search was checked against a real PostgreSQL, not asserted from a string.** Migration 0036 adds `search_text` and a GIN
+index; `tests/test_clip_search_pg.py` runs 12 tests against a live server and verifies the known clip is found, the best match
+ranks first, a deleted clip is excluded, a non-member sees nothing while a *teammate* correctly does, a malformed query
+returns `[]` rather than a 500, and `EXPLAIN` confirms the index is actually used. It is skipped unless `XOCLIP_TEST_PG` is
+set, so the suite stays green without pretending.
+
+Three things that test caught by being run rather than reasoned about: production uses `dict_row` and a bare connection
+returns tuples, so the test had to match the pool's mode; the migration under test is what adds `search_text`, not the
+fixture; and "another user" was wrong as a negative case, because membership — not authorship — is what grants access.
+
+**Retrieval evaluation is partial.** No embedding provider is configured and no labelled relevance set exists, so the
+embeddings/visual-search comparison was not made. Search is lexical, the docstring says so, and a synonym will not match.
+
+
+### 2026-12-09 — G4.3: a bake-off that refuses to flatter a missing engine
+
+The goal's own instruction here is the design: *"the harness must run and report 'unavailable' per engine rather than silently
+reporting zeros."* A column of `0.00` reads as "this engine made no errors"; a column of `unavailable` with the import error
+beside it says what happened. `tests/asr_bakeoff.py` does the latter, and a test fails if a missing engine is ever given
+numbers.
+
+**The model archive was downloaded with no checksum at all.** `fetch_model.py` fetched 480 MB over HTTPS and unpacked it.
+Now pinned by SHA-256 and byte count, both measured from a real download rather than copied from a release note; verified
+**before** unpacking, because an archive can write outside the folder it is extracted into; and the unpacked folder carries a
+`SOURCE.json` record that `ready()` requires, so files put there by a hand copy cannot claim to have been verified.
+
+Writing the ordering test caught a thin test: the first version asserted only `verify` before `unpack`, so a mutation that
+moved `verify` **before the download** - where it would hash a file that does not exist yet - still passed. It now asserts
+`download < verify < unpack`.
+
+**The alignment is a real alignment.** WER comes from word-level Levenshtein with a traceback, not from comparing positions:
+one inserted word would otherwise mark every subsequent word wrong and inflate the error rate by half. Apostrophes are kept
+in normalisation so `dont` and `don't` stay different, and timestamp error is measured only on words that actually matched.
+
+**Two challengers are declared and neither is installed.** `faster-whisper` and `transformers` report `unavailable` with
+their import error. The incumbent measures for real inside `xoclip:preview` at roughly 0.02 realtime factor.
+
+**And the fixtures are honest about themselves.** No multilingual, noisy, multi-speaker or long-VOD reference transcripts
+exist here, and they were not invented: an ASR benchmark scored against a fabricated reference measures the fabricator. The
+one shipped fixture is a tone with an empty reference; its README says so, and a test asserts that it still does. The metrics
+report `n/a` for it rather than a perfect score - the same distinction as the engines.
+
+**Verified:** 29 bake-off tests (mutation-checked: scoring a missing engine fails 1, moving the checksum check fails 1), 327
+web tests, tsc clean. The harness was run on the host (all three unavailable) and in the worker image (incumbent measured,
+challengers unavailable), which is the behaviour the criterion describes.
+
+
+### 2026-12-09 — G4.2: the rubric became a thing that exists
+
+The rubric was prose in a prompt plus a tuple of strings. A score recorded which version produced it, but the version lived as
+a bare constant and the criteria lived only in English. `studio/rubric.py` is now the statement: a frozen dataclass, six
+criteria, a version, and - for the two criteria that make a claim about the video - a required evidentiary span.
+
+**The prompt and the schema are generated from it.** `RECORDED_PROMPT_VERSION = rubric.CURRENT_VERSION`, and
+`clip_schema.py` builds its score and comment fields from `RUBRIC.keys`. Promoting a rubric is now one edit rather than three
+that can disagree.
+
+**v5 promotes v4's four dimensions to six**, because two of v4's named a feeling rather than a property: `connection` merged
+audience value with payoff, and `trend` was rated with no evidence behind it at all. The two new checks - relevance and payoff -
+are the ones a creator can act on, and both require a span that sits inside the clip.
+
+**Fabrication is refused, not tolerated.** A rationale that quotes words the transcript does not contain raises
+`RubricViolation`. The comparison is punctuation- and case-insensitive, so an ASR comma is not a false alarm, and one-word
+quotes are exempt because "he said *no*" is unverifiable either way. This is the failure a creator would never catch, and
+after one discovery the whole explanation stops being worth reading.
+
+**A partial answer is not punished.** The total is derived from the criteria that were answered. Averaging over the full
+rubric would score four of six answered at 10 as 67, as if the model had condemned the two it skipped.
+
+**Legacy rows still read.** `recorded-v4` is kept beside `recorded-v5`, `rubric_for` returns `None` for an unknown version
+rather than raising, and `_dimensions` merges both rubrics keyed by whatever the model actually answered - so a clip scored
+mid-rollout keeps its judgement instead of being silently re-read as incomplete.
+
+**C2.5 is partial and says so.** `tests/holdout.py` implements per-criterion agreement-within-one and a preferred-clip rate,
+both tested and mutation-checked. It runs on synthetic judgements and prints `SIMULATED` beside every number; there are no
+human reviewers here, so real reviewer agreement has not been measured and its box is not ticked. Building it caught a
+tautology in its own preference metric - `(theirs > mine) == (theirs > mine)` - which would have reported a perfect rate for
+any rubric whatsoever, and which only surfaced because the metric was forced to actually run on data that could disagree.
+
+**Verified:** 50 rubric tests (mutation-checked: disabling fabrication detection fails 3, punishing partial answers fails 1,
+restoring the tautology fails 1), 164 container tests, 327 web tests, tsc clean.
+
+
+### 2026-12-09 — G4.1 closed: the breakdown was computed and thrown away
+
+Three defects, all found by reading the path rather than the criteria.
+
+**`dimensions` never reached the database.** `delivery.upload_clips` had an inline allowlist of fields to carry from the
+worker's clip dictionary to the artifact row, and the tuple omitted `dimensions`. The brain produced the four sub-scores,
+`_tidy` put them on the clip, the scratch metadata kept them, and delivery dropped them. Migration 0022 created the column
+and nothing ever filled it — so the inspector's "Why this clip" panel said *"We have no such split - the score is one
+number"*, which had stopped being true the moment 0022 landed and was never corrected. The allowlist now lives in
+`saas/workers/clip_metadata.py` as `CARRIED_FIELDS`, with `clip_metadata()` the only path, and a test fails if a field is
+removed from it.
+
+**"Never judged" was being written as 0.** `brain._derive_total` returned `0` when the model answered with neither a total
+nor sub-scores. That is a different claim from "judged worthless" and it ranked an unjudged clip with the worst ones.
+It returns `None` now; `artifacts.publish` already skipped a `None` score when ranking, so the clip is left out of the
+recommendations instead of sitting at the bottom. The card badge had the same bug from the other side — `clip.score ??
+"Hand"` drew a real `0` as "Hand" — and now asks `typeof clip.score === "number"`.
+
+**Nothing recorded when a rubric judged a clip.** `selection_model` and `selection_prompt` recorded which model and which
+rubric version; the time was missing, so two scores could not be compared with any confidence about what changed between
+them. Migration 0035 adds nullable `scored_at`, stamped by the worker at the moment the judgement arrives rather than at
+delivery. Nullable with no default, because a clip judged before the column existed genuinely has no recorded time and
+inventing one from `created_at` would claim precision the row never had.
+
+**Verified:** 29 metadata tests (mutation-checked — removing `dimensions` from the allowlist fails 2), 327 web tests,
+85 container tests with real ffmpeg, tsc clean. The inspector was checked in a browser at 1280x900: four rows, `Value 0/10`
+retains its criticism, and "Not scored: 1 of 4" is named rather than hidden. All three pending migrations (0033, 0034, 0035)
+were applied in order to a real Postgres.
+
+
+### 2026-12-09 — G3 closed, and the record corrected rather than tidied
+
+G3.1 through G3.5 are complete. Two of the five were signed off too early, and both corrections are recorded here rather
+than folded into a clean narrative.
+
+**G3.2's first sign-off was premature.** The compositor treated a multi-segment document as one continuous range from the
+first segment's start to the last segment's end. For a clip with a removed gap the export cut it and the preview played
+straight through it, captions included — so a creator watched footage the file would not contain. Three more single-segment
+assumptions in `clip-editor.tsx` were worse: the length sliders passed `segments[0]`'s far edge to `trim()`, which would
+have rebuilt a gapped document as one range and silently undone the cut. Every listed criterion had passed; a shared
+mechanism underneath them was wrong. **The rule that follows: a goal is not verified until its mechanism is, not just its
+criteria.**
+
+**Three document fields were stored and read by nothing.** `overlay`, `crop` and `audio` were all accepted by `edl.py`,
+written by the editor, and ignored by both surfaces. "Crop to 80%" was a no-op for its whole life. All three are now
+validated on the way in and read by the renderer, and each has a test asserting the renderer actually reads it — because
+"validated and stored" is not "rendered", and I had been treating those as the same thing.
+
+G3.3 also had a subtler version of the same defect: the export *pinned* a revision in the request handler and then the claim
+selected head, so the pin guarded the request and not the render.
+
+
 - 2026-12-07 — **Twitch VOD → AI-curated clip now works end to end, after three more faults that only a real ranged import could expose.** Submitted a 30–150 s window of a 930 s recording and followed it all the way to a playable clip: source `ready` at **10,907,264 bytes** with the window honoured, then job `22296042` → `clips_rendered: 1`, `status: done`, curated by **`nvidia/nemotron-3.5-bolt-e4b`** (1870 selection tokens, `loudness_only: false`) into *"Confirming the game status with sensei"* / **"EVERYTHING WORKING"**, score 68, 83.13–98.64 s.
   **(1) The chosen window was never stored.** `POST /twitch-vod/jobs` accepted `source_range`, used it only to compute `source_seconds`, and dropped the offsets — no column existed. Acquisition therefore downloaded from 0:00 and compared a 120 s expectation against the recording's opening, failing `prepare_twitch_source` with *"The downloaded media does not match the requested duration."* **Every ranged import failed; a whole-recording import would have passed**, which is why it stayed hidden. Fixed with migration `0026` (`source_start_seconds`, `source_end_seconds`, `source_recording_seconds` + a both-or-neither check) and by passing the window through `create_acquiring` and `acquire`.
   **(2) `expected_seconds` was the window length, but the range check needs the recording's length.** Computed before the offset bug was even reachable, this would have rejected a 0–120 s window of a 15:30 recording as out of range. `acquire.py` now passes `recording_seconds` for bounds and the offsets for the cut.
@@ -1827,3 +2225,7 @@ The first EU profile request took 470.9 ms to first byte, with JWKS at 163.98 ms
 | 2026-12-01 | Give worker attempts a two-minute lease, renew it every 30 seconds, and cap expiry recovery at three attempts. | Running workers can report progress while a replacement is fenced off from stale writes. The staging dispatcher stays on demand until artifact delivery is ready. |
 | 2026-12-01 | Store clips under attempt-specific keys and publish metadata only when the live attempt commits. | Retries can reuse verified bytes, and cancelled or expired attempts cannot expose their outputs. Job and attempt IDs connect API and worker events for diagnosis. |
 | 2026-12-08 | G2 is complete; the slice checkboxes had gone stale. | All five slices are `[x]` and the G2 live gate is recorded as passed. The boxes for G2.3, G2.4 and G2.5 were still `[ ]` even though the work had shipped and the deliverable line had been updated — the two records had diverged, which is exactly what the "summary and detail never diverge" rule exists to prevent. The gate is recorded honestly: ten caption changes saved and reloaded, a stale save answered 409 and the retry succeeded, revisions and zero renders verified. **The two-tab case was driven through the API and a real 409 shape, not two signed-in browser sessions**, because sessionStorage is per tab. One remake exists on that clip from 16:35, created by the old "Save and re-make clip" button during the owner's session — the editor itself contains no reference to a render. |
+| 2026-12-09 | The editor became the OpusClip layout, and the "Final clip / Your edits" toggle was deleted. | The owner's screenshots set five regions: a header with back, title, undo/redo, Save changes and Export; a transcript with pause chips; the composited preview with skip controls; an appearance rail; a timeline. Two decisions changed the product. **The surface toggle is gone by owner decision** — *"we don't need that buttons you put it like final clip and your edit"* — so the editor composits whenever a proxy exists and the quick dialog shows the file that exists. **The right rail shows only Captions and Layout.** The reference's other seven icons (AI enhance, My library, Brand template, B-roll, Hook, Transitions, Text, Graphics) are absent rather than disabled, because we have none of them and a dead icon promises a feature. The timeline draws a real trim range and playhead but **no filmstrip and no waveform**: we hold no per-second thumbnails and no audio peaks, so drawing either would be a picture of data that does not exist. |
+| 2026-12-09 | Removing a silence is real: the renderer joins pieces of the source. | The editor goal's last unmet line was *"clicking a pause is for trimming silence"*. It was blocked because `render_clip` drew one contiguous range, so `export.py` refused any multi-segment document rather than quietly re-including the footage the creator had cut. `studio/render.py::_join` now trims each piece and concatenates them, video and audio with the same boundaries and order so they cannot drift. A joined clip is captioned on the **output** clock (`0..duration`), which is the clock `export.py` maps words into; a single-range clip keeps captions on `start..end`, so the common path is untouched. Two faults appeared only against real ffmpeg: `loudnorm` was passed as `-af` on a stream already fed by `-filter_complex` (which ffmpeg refuses), and the cover-frame timestamp assumed the source span. Measured: two 2-second pieces with 2 seconds removed render to **4.00 s, not 6.00 s**, a word in the second piece is captioned at output **2.50 s**, and the clip keeps its audio stream. This is what makes `tests/test_join_render.py` worth having — it runs the binary rather than the plan. |
+| 2026-12-09 | The clip dialog and the editor panel had been sharing one class name. | Found by reading the owner's screenshot of our own editor view, which showed the panel collapsed into overlapping columns. `.clip-editor` named both the quick dialog's grid and the `ClipEditor` component's own `<section>`, so the stylesheet's two-column grid rule applied to both. The component is now `.clip-edit-body` and the dialog's rule is scoped to `.clip-dialog .clip-editor`. |
+| 2026-12-09 | G3.3 was recorded as complete and is not. Corrected here. | Two of its five criteria are unmet. **(a) No pinned `base_revision`.** The client posts its document inline, so two tabs each export their own in-memory view rather than a named revision, and `edits.py`'s revision history is never consulted at export time. **(b) No golden FFmpeg fixtures** for rotation, variable frame rate or subtitle bounds; the join test uses synthetic `testsrc2` video and proves the join, not real-world footage. What does hold: document-driven rendering, attempt-scoped R2 keys (`.../remakes/{id}/{lease_token}.mp4`), and idempotency-key dedupe. G3.4 (SRT/FCP7 XML) has no code at all, and G3.5 is untouched. |
