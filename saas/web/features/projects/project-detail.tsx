@@ -861,6 +861,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               // A silence on the audio lane cuts the gap (DG3.4). `editorActions.removeSilence` runs the same `cutGap`
               // the transcript's pause chip runs, so the two surfaces cannot drift apart.
               onRemoveSilence={(fromUs, toUs) => editorActions?.removeSilence(fromUs, toUs)}
+              // DG3.3: a division can be recorded, not only drawn. Until this existed, `splitAt` had no caller anywhere in
+              // the product and every stored edit carried `marks: []`, so the dashed rule Phase A added could never appear.
+              onSplit={() => editorActions?.splitAtPlayhead()}
               onWord={(id) => {
                 // Clicking a caption block seeks to the word and opens it, which is what makes the track a control rather
                 // than a picture of one.

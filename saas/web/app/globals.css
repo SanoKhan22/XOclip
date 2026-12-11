@@ -1234,6 +1234,14 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 /* A split the creator made (DG3.3). Dashed and dimmer than the playhead on purpose: the playhead is live and moves, a
    division is a fixed decision, and two identical white rules would be indistinguishable at a glance. Drawn full height
    of the strip minus the ruler so it reads as cutting the clip rather than sitting on it. */
+
+/* The Split control (DG3.3). It sits in the ruler row, right-aligned, and is deliberately small: it is an action on the
+   timeline, not one of the editor's primary actions, so it must not compete with Save or Export. */
+.clip-timeline-split { margin-left: auto; padding: 0 8px; height: 16px; font: inherit; font-size: 10px;
+  color: var(--secondary); background: transparent; border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
+.clip-timeline-split:hover:not(:disabled) { color: var(--text); border-color: var(--text); }
+.clip-timeline-split:disabled { opacity: .45; cursor: default; }
+
 .clip-timeline-mark { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -.5px;
   background: repeating-linear-gradient(to bottom, var(--secondary) 0 3px, transparent 3px 6px);
   opacity: .85; pointer-events: none; }

@@ -12,7 +12,8 @@
  */
 import type { Word } from "./caption-painter";
 import { PAUSE_THRESHOLD } from "./transcript-flow.ts";
-import { outputToSource } from "./player-time.ts";
+import { outputToSource, sourceToOutput } from "./player-time.ts";
+import { SPLIT_EPSILON_US } from "./edit-operations.ts";
 
 /** One block on a track, as fractions of the strip. */
 export type Block = {
@@ -415,4 +416,55 @@ export function tracks(
     { key: "text", label: "Text", blocks: allocateRows(textBlocks(strip, document.overlay)) },
     { key: "audio", label: "Audio", blocks: allocateRows(audioBlocks(strip, document.audio, { start, end }, words, document.segments ?? [])) },
   ];
+}
+
+/**
+ * What the Split button should do at a given playhead (DG3.3).
+ *
+ * The timeline speaks SOURCE seconds - word times, the trim and the seek all do - while `marks` stores OUTPUT
+ * microseconds. So a playhead at source 15 s of a clip beginning at source 10 s means output 5 s, and storing the source
+ * number would draw the division at the wrong place. That conversion is the one decision this feature can get wrong, so it
+ * lives here with a test rather than inside a click handler.
+ *
+ * Two refusals, both spoken rather than silent:
+ *   - no playhead yet: the creator has not chosen a moment, and the action needs to say how to choose one.
+ *   - a playhead inside a section that was cut out: there is no output instant to divide, and `sourceToOutput` says so
+ *     with null. A button that did nothing here would be the "clicked it and nothing happened" defect this round is about.
+ */
+export function splitTargetAt(
+  document: { marks?: number[] | null; segments?: Array<{ source_start_us: number; source_end_us: number; output_start_us: number }> },
+  playheadSeconds: number | null | undefined,
+): { outputUs: number | null; error?: string } {
+  if (playheadSeconds === null || playheadSeconds === undefined || !Number.isFinite(playheadSeconds)) {
+    return { outputUs: null, error: "Play the clip, or click the timeline, to choose where to split." };
+  }
+  const outputUs = sourceToOutput(document as never, Math.round(playheadSeconds * 1_000_000));
+  if (outputUs === null) {
+    return { outputUs: null, error: "That moment was cut out of the clip, so there is nothing there to split." };
+  }
+  return { outputUs };
+}
+
+/**
+ * The output instant of a mark sitting under the playhead, within the same 100 ms the split itself refuses inside.
+ *
+ * The control is one button that reads Split or Merge, so it has to answer "is there already a division here?" somehow.
+ * Using `SPLIT_EPSILON_US` rather than a second constant is deliberate: two thresholds would drift, and the day they
+ * disagreed the button would offer Merge for a mark it then refused to remove.
+ */
+export function markAtPlayhead(
+  strip: { from: number; to: number },
+  document: { marks?: number[] | null; segments?: unknown[] },
+  playheadSeconds: number | null | undefined,
+): number | null {
+  if (playheadSeconds === null || playheadSeconds === undefined || !Number.isFinite(playheadSeconds)) return null;
+  const marks = document?.marks;
+  if (!Array.isArray(marks) || marks.length === 0) return null;
+  const sourceUs = Math.round(playheadSeconds * 1_000_000);
+  for (const mark of marks) {
+    const at = outputToSource(document as never, mark);
+    if (at === null) continue;
+    if (Math.abs(at - sourceUs) <= SPLIT_EPSILON_US) return mark;
+  }
+  return null;
 }

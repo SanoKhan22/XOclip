@@ -18,7 +18,7 @@ import { sourceRangeOf, markPositions, tracks } from "./timeline-tracks";
 const LANE_ROW_PX = 18;
 
 export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek,
-  words, document, onWord, onMoveOverlay, onRemoveSilence }: {
+  words, document, onWord, onMoveOverlay, onRemoveSilence, onSplit }: {
   /** The strip's own span in source seconds; usually the proxy's coverage. */
   from: number;
   to: number;
@@ -52,6 +52,8 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   onMoveOverlay?: (fromUs: number, toUs: number) => void;
   /** Cutting a silence out of the clip, in SOURCE microseconds (DG3.4). */
   onRemoveSilence?: (fromUs: number, toUs: number) => void;
+  /** Record a division at the playhead (DG3.3). Absent until the editor has published its actions. */
+  onSplit?: () => void;
 }) {
   const track = useRef<HTMLDivElement | null>(null);
   const strip = narrow(from, to);
@@ -104,10 +106,17 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
 
   return (
     <div className={disabled ? "clip-timeline is-disabled" : "clip-timeline"}>
-      <div className="clip-timeline-ruler" aria-hidden="true">
-        <span>{clockOf(strip.from)}</span>
-        <span>{clockOf((strip.from + strip.to) / 2)}</span>
-        <span>{clockOf(strip.to)}</span>
+      <div className="clip-timeline-ruler">
+        {/* The clocks are decorative - they duplicate the label below the timeline - but this button is not, so the row no
+            longer carries `aria-hidden`. A hidden button is unreachable by keyboard and invisible to a screen reader, which
+            is how a control ends up looking present and being impossible to use. */}
+        <span aria-hidden="true">{clockOf(strip.from)}</span>
+        <span aria-hidden="true">{clockOf((strip.from + strip.to) / 2)}</span>
+        <span aria-hidden="true">{clockOf(strip.to)}</span>
+        {onSplit && (
+          <button type="button" className="clip-timeline-split" onClick={onSplit} disabled={disabled}
+            title="Split the clip at the playhead">Split</button>
+        )}
       </div>
       <div ref={track} className="clip-timeline-track" role="presentation" onPointerDown={onPointerDown}>
         {/* The part of the source that survives. Everything outside it is dimmed, which is what makes the trim legible. */}

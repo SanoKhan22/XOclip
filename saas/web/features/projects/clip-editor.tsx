@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { formatClockMs, parseClock } from "./clip-time";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio,
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt,
   zoomOf, cropForZoom, panCrop, resetCrop,
          type AudioInput, type OverlayInput } from "./edit-operations";
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { searchTranscript } from "./transcript-search";
 import { piecesOf } from "./player-time";
+import { splitTargetAt } from "./timeline-tracks";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
 import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
@@ -63,6 +64,11 @@ export type EditorActions = {
   moveOverlaySpan: (fromUs: number, toUs: number) => void;
   /** Cut a silence out of the clip, in SOURCE microseconds (DG3.4). Same operation as the transcript's pause chip. */
   removeSilence: (fromUs: number, toUs: number) => void;
+  /**
+   * Record a division at the playhead (DG3.3). The playhead is SOURCE seconds; the stored instant is OUTPUT microseconds,
+   * and the conversion plus both refusals live in `splitTargetAt` so they are testable outside a click handler.
+   */
+  splitAtPlayhead: () => void;
   /**
    * Whether the last export finished.
    *
@@ -344,6 +350,15 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "That trim isn’t valid.");
         }
+      },
+      // DG3.3: a split is now creatable, not only drawn. The decision lives in `splitTargetAt` so the unit conversion and
+      // both refusals are tested; this only forwards the result. `edit()` already clears the error on success and surfaces
+      // the operation's own message when `splitAt` refuses, so the two refusals below are the ones where it is never
+      // called at all.
+      splitAtPlayhead: () => {
+        const target = splitTargetAt(store!.document, playhead ?? null);
+        if (target.outputUs === null) { setError(target.error ?? "That split isn’t valid."); return; }
+        edit((document) => splitAt(document, target.outputUs as number));
       },
     });
   });
