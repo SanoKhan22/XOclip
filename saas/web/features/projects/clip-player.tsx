@@ -10,7 +10,7 @@ import {
   FRAME_H, FRAME_W, HOOK, geometryOf, hexOf, LAYOUTS, styleOf, type Geometry, type Layout,
 } from "./caption-style";
 import { activeGroup, groupWords, layoutLine, type Measure } from "./caption-layout";
-import { dragOverlayTo, hitOverlay, nudgeOverlay, overlayBounds, overlayBox, overlayOf, overlayVisibleAt } from "./overlay";
+import { dragOverlayTo, drawOrder, hitOverlay, nudgeOverlay, overlayBounds, overlayBox, overlayOf, overlayVisibleAt } from "./overlay";
 import { SkipBack, SkipForward } from "lucide-react";
 
 /** Clock text for the transport. */
@@ -165,11 +165,12 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const scale = (width / FRAME_W) * ratio;
     context.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // The text layer is drawn BEFORE the early return below, because a clip with no captions on screen at this instant -
-    // or with captions switched off entirely - can still have a title card. Drawing it after the return would make the
-    // overlay disappear between caption groups.
-    const layer = overlayOf(document);
-    if (layer && overlayVisibleAt(layer, Math.round(atSeconds * 1_000_000))) {
+    // The text layer, drawn as one function so it can be called BEFORE captions or after them depending on whether it is
+    // selected (DG3.4). It used to be inline here, which fixed the order as "always under the captions" - never chosen,
+    // just where the code happened to sit. It still runs before the `visible.length === 0` early return, so a title card
+    // survives a stretch with no captions.
+    const paintOverlay = () => {
+      if (!layer) return;
       const box = overlayBox(layer, FRAME_W, FRAME_H);
       context.save();
       context.fillStyle = layer.colour;
@@ -192,10 +193,18 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         context.setLineDash([]);
       }
       context.restore();
-    }
+    };
+
+    const layer = overlayOf(document);
+    const layerUp = layer && overlayVisibleAt(layer, Math.round(atSeconds * 1_000_000));
+    const order = drawOrder(Boolean(selected) && Boolean(layerUp));
+    if (layerUp && order[0] === "overlay") paintOverlay();
 
     const visible = captionLines(document, words, atSeconds);
-    if (visible.length === 0) return;
+    // A selected title is drawn LAST, so it has to happen after the caption draws - but every early return below would
+    // skip it. These three guards paint it before leaving: without them a selected layer vanishes the moment the caption
+    // line is empty, which is exactly when the creator is trying to place it in the gap between words.
+    if (visible.length === 0) { if (order[0] === "captions") paintOverlay(); return; }
 
     // The moments the painter's line covers: every non-hidden word already begun, within its window.
     const hidden = new Set(document.captions.hidden);
@@ -205,7 +214,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         && Math.round(w.s * 1_000_000) <= Math.round(atSeconds * 1_000_000))
       .map((w) => ({ ...w, w: document.captions.text[w.id]?.trim() ? document.captions.text[w.id] : w.w }))
       .sort((a, b) => a.s - b.s);
-    if (shown.length === 0) return;
+    if (shown.length === 0) { if (order[0] === "captions") paintOverlay(); return; }
 
     const measure = makeMeasure(context);
     const capY = resolved?.capY ?? 1380;
@@ -218,7 +227,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         .map((w) => String(w).toLowerCase().replace(/[^a-z0-9']/g, "")),
     );
 
-    if (!group) return;
+    if (!group) { if (order[0] === "captions") paintOverlay(); return; }
     const line = layoutLine(group, { style, measure, capY, strong, at: atSeconds });
     const outline = (style.outline * line.size) / style.size;
 
@@ -240,6 +249,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
       context.fillText(word.text, 0, 0);
       context.restore();
     }
+
+    // The selected title goes on top of the caption line (DG3.4).
+    if (order[0] === "captions") paintOverlay();
   }, [document, words, layout, style, intrinsic, resolved, geometry]);
 
   // Draw once when the fonts arrive, so the first painted frame is not in a fallback face.

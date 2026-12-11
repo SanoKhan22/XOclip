@@ -159,3 +159,23 @@ export function nudgeOverlay(x: number, y: number, dx: number, dy: number, step 
   return { x: clamp(x + dx * step), y: clamp(y + dy * step) };
 }
 
+
+/**
+ * Which layer is painted last, and therefore appears on top (DG3.4).
+ *
+ * The order used to be implicit - the text layer was written at one point in `clip-player.tsx` and the captions at
+ * another - so captions always landed over a title card. That was never chosen. It fell out of a real constraint: a clip
+ * with no captions on screen can still have a title, so the text is drawn before the `visible.length === 0` early return.
+ * The consequence, that a caption can cover the title being positioned, was nobody's decision.
+ *
+ * The rule:
+ *   - unselected: `overlay` then `captions`, so the captions are on top. This matches the export, and the preview must
+ *     match the export or it is showing a composition the file does not contain.
+ *   - selected: `captions` then `overlay`, so the layer being dragged stays visible. Selection is an editor affordance and
+ *     never reaches the file.
+ *
+ * Returns a list rather than a number so a caller cannot accidentally rely on an ordering it does not read.
+ */
+export function drawOrder(selected: boolean): ("overlay" | "captions")[] {
+  return selected ? ["captions", "overlay"] : ["overlay", "captions"];
+}
