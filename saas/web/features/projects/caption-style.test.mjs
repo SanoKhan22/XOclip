@@ -55,7 +55,9 @@ function engineStyles() {
 
 test("the renderer's STYLES dict still parses, so the comparison below is meaningful", () => {
   const parsed = engineStyles();
-  assert.deepEqual(Object.keys(parsed).sort(), ["bounce", "clean", "hype"]);
+  // The style list is asserted explicitly so adding one on the engine side without the browser side (or the reverse) fails
+  // here rather than at runtime, where it would show as a missing option in the picker.
+  assert.deepEqual(Object.keys(parsed).sort(), ["bounce", "clean", "hype", "one", "onecalm"]);
 });
 
 test("every caption style exists in the browser with the engine's exact values", () => {

@@ -38,6 +38,27 @@ export function saveResult(status: number, body: unknown): SaveOutcome {
   return { kind: "failed", message: "Couldn't save. Check your connection and try again." };
 }
 
+type RevisionPayload = { base_revision: number; document: EditDocument };
+export type RevisionWrite = { payload: string; mutationId: string };
+
+export function prepareRevisionWrite(payload: RevisionPayload, pending?: RevisionWrite): RevisionWrite {
+  const serialized = JSON.stringify(payload);
+  return pending?.payload === serialized ? pending : { payload: serialized, mutationId: crypto.randomUUID() };
+}
+
+export async function putRevision(path: string, token: string, write: RevisionWrite): Promise<SaveOutcome> {
+  const response = await fetch(path, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...JSON.parse(write.payload), mutation_id: write.mutationId }),
+  });
+  const result = saveResult(response.status, await response.json().catch(() => null));
+  if (result.kind === "saved" && (!result.document?.geometry || !Number.isInteger(result.revision))) {
+    return saveResult(0, null);
+  }
+  return result;
+}
+
 type Storage = { getItem(key: string): string | null; setItem(key: string, value: string): void;
                  removeItem(key: string): void };
 

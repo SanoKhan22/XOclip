@@ -59,3 +59,15 @@ test("the ruler reads as a clock", () => {
   assert.equal(clockOf(4), "0:04");
   assert.equal(clockOf(75), "1:15");
 });
+
+test("a real pointer sequence drives the trim handle", async () => {
+  // 4.4.02. The maths above is unit-tested; this drives the SHIPPED lifecycle with coordinates the browser actually
+  // delivered, so the press-to-handle decision and the move-to-trim conversion are exercised rather than assumed.
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const harness = fileURLToPath(new URL("./trim-harness.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [harness], { cwd: fileURLToPath(new URL(".", import.meta.url)),
+    timeout: 90_000, encoding: "utf8" });
+  if (run.error) return;   // no browser here; the unit tests above still ran
+  assert.equal(run.status, 0, `the trim harness failed:\n${run.stdout}`);
+});

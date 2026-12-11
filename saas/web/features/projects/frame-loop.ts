@@ -21,7 +21,9 @@ export function paintKey(document: EditDocument, words: Word[], atSeconds: numbe
   const lines = captionLines(document, words, atSeconds);
   const style = (document.geometry as Record<string, unknown>).caption_style ?? "";
   const crop = (document.geometry as Record<string, unknown>).crop ?? "";
-  return JSON.stringify({ lines, style, crop });
+  // The overlay is part of what gets painted: without it here, editing a text layer while its time range is on screen
+  // would not repaint, and the change would appear only after a seek.
+  return JSON.stringify({ lines, style, crop, overlay: document.overlay ?? null });
 }
 
 /** Whether the key differs from the last one painted. `null` last means nothing has been painted yet. */

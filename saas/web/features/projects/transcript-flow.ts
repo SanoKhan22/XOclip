@@ -14,8 +14,18 @@
  */
 import type { Word } from "./caption-painter.ts";
 
-/** A gap shorter than this is ordinary speech rhythm, not a pause worth showing. */
-export const PAUSE_THRESHOLD = 0.35;
+/**
+ * The shortest gap worth offering as a cut (DG3.5).
+ *
+ * This was 0.35 s, which hid every pause on fast-paced material: across the six clips of one real project the largest
+ * inter-word gap measured 0.34 s, so the transcript showed chips for pauses the clip did not contain while the audio lane
+ * showed no silence at all. 0.15 s is still comfortably longer than a natural breath between words, and it makes the
+ * lane and the transcript agree on real material.
+ */
+export const PAUSE_FLOOR = 0.15;
+
+/** @deprecated Kept so existing callers keep compiling; `PAUSE_FLOOR` is the threshold now. */
+export const PAUSE_THRESHOLD = PAUSE_FLOOR;
 
 export type FlowItem =
   | { kind: "word"; word: Word }
@@ -23,7 +33,7 @@ export type FlowItem =
   | { kind: "pause"; seconds: number; at: number; until: number };
 
 /** Shape a run of words into words-with-pauses, in time order. */
-export function transcriptFlow(words: Word[], threshold = PAUSE_THRESHOLD): FlowItem[] {
+export function transcriptFlow(words: Word[], threshold = PAUSE_FLOOR): FlowItem[] {
   const ordered = [...words].sort((a, b) => a.s - b.s);
   const out: FlowItem[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
@@ -35,6 +45,24 @@ export function transcriptFlow(words: Word[], threshold = PAUSE_THRESHOLD): Flow
     if (gap >= threshold) out.push({ kind: "pause", seconds: gap, at: word.e, until: next.s });
   }
   return out;
+}
+
+/**
+ * The pauses a clip can actually cut (DG3.5).
+ *
+ * The transcript covers the WHOLE source video, but a clip plays one window of it. Offering every pause as a button meant
+ * that most of them threw when pressed - `cutGap` refuses a range outside the segments, which the creator saw as a click
+ * that silently did nothing. On one real project 55 chips were offered for a 15-second clip.
+ *
+ * `window` is in SOURCE seconds and is the clip's own range. A pause must sit wholly inside it: one that straddles an edge
+ * would remove footage the clip does not contain.
+ */
+export function cuttablePauses(
+  items: FlowItem[], window: { start: number; end: number } | null,
+): Extract<FlowItem, { kind: "pause" }>[] {
+  if (!window) return [];
+  return items.filter((item): item is Extract<FlowItem, { kind: "pause" }> =>
+    item.kind === "pause" && item.at >= window.start && item.until <= window.end);
 }
 
 /**

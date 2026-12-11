@@ -80,3 +80,76 @@ export function clockOf(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/**
+ * The pointer lifecycle for a drag (Goals.md 4.4.02).
+ *
+ * Extracted from the component so it can be driven by real events in a test, and because the inline version had a leak: the
+ * `pointermove` and `pointerup` listeners went on `window` and were removed only when `pointerup` fired. A component that
+ * unmounted mid-drag - closing the editor while dragging a handle - left them attached, so the next move called `setState`
+ * on a dead component.
+ *
+ * Returns a `cancel` the caller runs on unmount. Idempotent, so a `pointerup` followed by an unmount is not an error.
+ */
+export function beginDrag(options: {
+  /** The element that captured the pointer, if any. */
+  element?: { releasePointerCapture?: (id: number) => void } | null;
+  pointerId?: number;
+  /** Where the pointer is now, as the caller's unit (a fraction, a pixel, anything). */
+  at: (clientX: number, clientY: number) => number;
+  /** What to do at each position. */
+  apply: (value: number) => void;
+  /** The window to listen on. Injected so a test does not need a browser. */
+  target: {
+    addEventListener: (type: string, fn: (event: PointerEvent) => void) => void;
+    removeEventListener: (type: string, fn: (event: PointerEvent) => void) => void;
+  };
+  /** Called once when the drag ends, so the caller can drop its reference. */
+  onDone?: () => void;
+}): { cancel: () => void } {
+  const { element, pointerId, at, apply, target, onDone } = options;
+  let live = true;
+
+  const onMove = (event: PointerEvent) => {
+    if (!live) return;
+    apply(at(event.clientX, event.clientY));
+  };
+  const finish = () => {
+    if (!live) return;
+    live = false;
+    target.removeEventListener("pointermove", onMove);
+    target.removeEventListener("pointerup", finish);
+    // Releasing a capture the element no longer holds throws; the drag is over either way.
+    try {
+      if (element?.releasePointerCapture && pointerId !== undefined) element.releasePointerCapture(pointerId);
+    } catch { /* the pointer was already released */ }
+    onDone?.();
+  };
+
+  target.addEventListener("pointermove", onMove);
+  target.addEventListener("pointerup", finish);
+  return { cancel: finish };
+}
+
+/**
+ * Where a dragged text bar lands, in document microseconds (DG4.2).
+ *
+ * The text overlay has a start and an end of its own - `overlay.from_us`/`to_us`, which `edl.py` validates and
+ * `render_clip` honours. Dragging the bar moves the whole span, keeping its length, so a title that shoulders a 2-second
+ * hold still lasts 2 seconds after it is moved.
+ *
+ * `grabOffsetUs` is where inside the bar the drag began. Without it the first pointer move snaps the bar's start to the
+ * cursor and the title jumps under the hand holding it.
+ *
+ * The span is kept inside `[0, totalUs]`: a title that starts before the clip or ends after it would render partly
+ * nowhere, which looks like a bug in the renderer rather than a mistake in the drag.
+ */
+export function spanAfterDrag(startUs: number, endUs: number, grabOffsetUs: number, atSeconds: number,
+                              totalUs: number): { from_us: number; to_us: number } {
+  const length = Math.max(100_000, endUs - startUs);
+  // The bar cannot be longer than the clip, or there is nowhere legal to put it.
+  const span = Math.min(length, totalUs);
+  const wanted = Math.round(atSeconds * 1_000_000 - grabOffsetUs);
+  const from = Math.min(Math.max(0, wanted), Math.max(0, totalUs - span));
+  return { from_us: from, to_us: from + span };
+}

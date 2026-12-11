@@ -7,8 +7,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trim, setHidden, correctWord, setCrop, setCaptionStyle, setLayout, cutGap, LAYOUTS,
-         MIN_SECONDS, MAX_SECONDS } from "./edit-operations.ts";
+import { trim, setHidden, correctWord, setCrop, setCaptionStyle, setLayout, cutGap, splitAt, mergeAt,
+         totalUs, setOverlay, setAudio, OVERLAY_MAX_SIZE, LAYOUTS, MIN_SECONDS, MAX_SECONDS } from "./edit-operations.ts";
 
 function doc(overrides = {}) {
   return {
@@ -146,4 +146,104 @@ test("a pause at the edge is refused, because that is a trim not a cut", () => {
 
 test("a gap that would leave a clip too short is refused", () => {
   assert.throws(() => cutGap(doc(), 12_000_000, 19_800_000), /at least/);
+});
+
+test("splitting marks a place without changing what plays", () => {
+  // G3.5.4. A split is a marking, not a cut: the segments must be untouched or the export would drop footage.
+  const before = doc();
+  const after = splitAt(before, 4_000_000);
+  assert.deepEqual(after.segments, before.segments);
+  assert.deepEqual(after.marks, [4_000_000]);
+});
+
+test("marks are kept in order however they arrive", () => {
+  const once = splitAt(doc(), 6_000_000);
+  const twice = splitAt(once, 2_000_000);
+  assert.deepEqual(twice.marks, [2_000_000, 6_000_000]);
+});
+
+test("a split at either edge is refused", () => {
+  // A mark at zero or at the end has nothing on one side, and could never be dragged.
+  assert.throws(() => splitAt(doc(), 0), /away from the ends/);
+  assert.throws(() => splitAt(doc(), 10_000_000), /away from the ends/);
+});
+
+test("two splits a frame apart are refused", () => {
+  const once = splitAt(doc(), 4_000_000);
+  assert.throws(() => splitAt(once, 4_050_000), /already a split/);
+});
+
+test("merging removes exactly the mark it names", () => {
+  const twice = splitAt(splitAt(doc(), 2_000_000), 6_000_000);
+  const merged = mergeAt(twice, 2_000_000);
+  assert.deepEqual(merged.marks, [6_000_000]);
+});
+
+test("merging somewhere with no split is refused", () => {
+  assert.throws(() => mergeAt(doc(), 5_000_000), /no split there/);
+});
+
+test("the total is summed from the segments", () => {
+  // Not `end - start`: a document with a gap removed has segments that do not span one continuous range.
+  const withGap = cutGap(doc(), 13_000_000, 15_000_000);
+  assert.equal(totalUs(withGap), 8_000_000);
+});
+
+test("a text layer is clamped to what the server will accept", () => {
+  // edl.py enforces the same bounds. A 422 after a creator has positioned their text is a bad trade for saving a few
+  // lines of validation here.
+  const next = setOverlay(doc(), { text: "Hello", x: 2, y: -1, size: 99, colour: "#ff0000",
+                                   from_us: 0, to_us: 5_000_000 });
+  assert.equal(next.overlay.x, 1, "x cannot leave the frame");
+  assert.equal(next.overlay.y, 0);
+  assert.equal(next.overlay.size, OVERLAY_MAX_SIZE);
+  assert.equal(next.overlay.colour, "#FF0000", "a colour is normalised to upper case");
+});
+
+test("a text layer's time range is bounded by the clip", () => {
+  const next = setOverlay(doc(), { text: "Hello", x: 0.5, y: 0.5, size: 0.08, colour: "#FFFFFF",
+                                   from_us: 0, to_us: 99_000_000 });
+  assert.equal(next.overlay.to_us, 10_000_000, "clamped to the clip's length, not stored past it");
+});
+
+test("an empty text layer is refused rather than stored blank", () => {
+  assert.throws(() => setOverlay(doc(), { text: "   ", x: 0.5, y: 0.5, size: 0.08, colour: "#FFFFFF",
+                                          from_us: 0, to_us: 1_000_000 }), /needs some text/);
+});
+
+test("a layer that ends before it starts is refused", () => {
+  assert.throws(() => setOverlay(doc(), { text: "x", x: 0.5, y: 0.5, size: 0.08, colour: "#FFFFFF",
+                                          from_us: 5_000_000, to_us: 1_000_000 }), /end after it starts/);
+});
+
+test("null removes the text layer", () => {
+  const withText = setOverlay(doc(), { text: "x", x: 0.5, y: 0.5, size: 0.08, colour: "#FFFFFF",
+                                       from_us: 0, to_us: 1_000_000 });
+  assert.equal(setOverlay(withText, null).overlay, null);
+});
+
+test("a bad colour falls back rather than rendering black", () => {
+  const next = setOverlay(doc(), { text: "x", x: 0.5, y: 0.5, size: 0.08, colour: "red",
+                                   from_us: 0, to_us: 1_000_000 });
+  assert.equal(next.overlay.colour, "#FFFFFF");
+});
+
+test("a fade is bounded so the server will accept it", () => {
+  const next = setAudio(doc(), { fade_in_ms: 500, fade_out_ms: 500 });
+  assert.deepEqual(next.audio, { fade_in_ms: 500, fade_out_ms: 500 });
+});
+
+test("two fades longer than the clip are refused", () => {
+  // On a 10 s clip, 6 + 6 would leave no sound in the middle; edl.py refuses the same thing.
+  assert.throws(() => setAudio(doc(), { fade_in_ms: 6000, fade_out_ms: 6000 }), /longer than the clip/);
+});
+
+test("a negative fade and a silly gain are refused", () => {
+  assert.throws(() => setAudio(doc(), { fade_in_ms: -1 }), /cannot be negative/);
+  assert.throws(() => setAudio(doc(), { gain_db: 40 }), /between -30 and \+12/);
+});
+
+test("clearing the fades clears the stored audio", () => {
+  // Not `{fade_in_ms: 0}` left behind: the renderer treats an empty object as untouched audio.
+  assert.deepEqual(setAudio(doc(), {}).audio, {});
 });

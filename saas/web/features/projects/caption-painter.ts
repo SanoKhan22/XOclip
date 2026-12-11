@@ -23,10 +23,12 @@ export const CAPTION_WINDOW_US = 2_500_000;
 const US = 1_000_000;
 
 function insideDocument(document: EditDocument, atUs: number): boolean {
-  const start = (document.segments[0]?.source_start_us ?? 0);
-  const end = (document.segments[document.segments.length - 1]?.source_end_us ?? 0);
-  // Half-open, matching the edit document's own convention.
-  return atUs >= start && atUs < end;
+  // Inside ANY segment, not between the first start and the last end. A clip with a removed gap has two segments and the
+  // range between them is not in the clip: words there were cut away, so a caption showing over them would describe
+  // speech the file does not contain.
+  return document.segments.some(
+    (segment) => atUs >= segment.source_start_us && atUs < segment.source_end_us,
+  );
 }
 
 function displayText(document: EditDocument, word: Word): string {

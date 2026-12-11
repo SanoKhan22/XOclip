@@ -19,6 +19,8 @@ export type EditDocument = {
   audio: Record<string, unknown>;
   overlay: unknown;
   source: Record<string, unknown>;
+  /** Split points in the OUTPUT timeline, microseconds, ascending. Purely a marking: they change nothing that plays. */
+  marks?: number[];
 };
 
 export type Revision = { revision: number; document: EditDocument };

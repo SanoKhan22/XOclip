@@ -13,15 +13,27 @@ export type Clip = { id: string; title: string; start: number; end: number;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
   hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null;
   recommendation_rank?: number | null; media_revision?: string | null;
+  // The four-dimension breakdown and its state (G4.1). `breakdown` is "absent" / "sparse" / "complete", derived by the
+  // server so a client does not re-implement the rule. `score: null` and `score: 0` are different: not judged, versus
+  // judged worthless.
+  dimensions?: Record<string, { score: number; comment?: string }> | null; breakdown?: string | null;
   preview_url?: string; preview_expires_at?: number };
+import { OUTCOME_KINDS, type OutcomeKind } from "./outcome-kinds";
+export { OUTCOME_KINDS, type OutcomeKind };
+
 export type ClipChoice = {
   clip_id: string;
   media_revision: string;
-  kind: "impression" | "download_requested";
+  kind: OutcomeKind;
   surface: "grid" | "list" | "dialog";
   position: number | null;
   sort: "score" | "new" | "longest" | "title";
   filters: { score?: string; len?: string; caps?: string };
+  /**
+   * Replay protection (C5.1). The server deduplicates on this, so a retry after a dropped response must reuse the SAME id -
+   * a fresh one per attempt would defeat the whole mechanism.
+   */
+  event_id?: string;
 };
 export type TrackChoices = (choices: ClipChoice[]) => void;
 export type ClipDetails = { title: string; description: string };

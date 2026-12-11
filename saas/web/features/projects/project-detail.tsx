@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Copy, Download, Film, Grid2x2, LayoutGrid, List, Loader2, Pencil, Play, Redo2, Scissors, Undo2, X } from "lucide-react";
+import { ArrowLeft, CircleAlert, Copy, Download, Film, Grid2x2, LayoutGrid, List, Loader2, Play, Redo2, Scissors, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -14,8 +14,11 @@ import { LocalClipControls } from "./local-clip-controls";
 import { RecordedTranscript } from "./recorded-transcript";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
 import { ClipTimeline } from "./clip-timeline";
+import type { AudioInput, OverlayInput } from "./edit-operations";
 import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABELS } from "./caption-style";
+import { TOOLS, DEFAULT_TOOL, type ToolKey } from "./editor-tools";
 import { ClipPlayer } from "./clip-player";
+import { QuickLayout, type QuickMedia } from "./quick-layout";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
@@ -36,9 +39,10 @@ function useClipView() {
   return [view, setView] as const;
 }
 
-export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript, editor }: {
+export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks, hostedId, hostedRemake, trackChoices, transcript, editor, quickMedia }: {
   // A renderer, not a node: the panel needs the selected clip's range, and only ClipReview knows it.
   transcript?: (clip: Clip) => ReactNode;
+  quickMedia?: QuickMedia;
   trackChoices?: TrackChoices;
   clips: Clip[]; localId?: string; updateJob?: (job: LocalJob) => void;
   hostedMarks?: HostedMarks; hostedId?: string; hostedRemake?: HostedRemake;
@@ -54,9 +58,13 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   // The full editor is a second, larger dialog rather than a different mode of the first one. Keeping them apart is
   // what lets the quick dialog stay quick: nothing in it grows into a timeline.
   const fullEditor = useRef<HTMLDialogElement>(null);
+  const [editorClipId, setEditorClipId] = useState<string | null>(null);
   // Undo/redo/save/export live in the edit document, which ClipEditor owns. It publishes them here so the dialog
   // header can draw them where the reference puts them, without the store leaving the component that guards it.
   const [editorActions, setEditorActions] = useState<EditorActions | null>(null);
+  // Which tool the inspector is showing (Goals.md 4.5.01). Kept here rather than in the editor so it survives the editor
+  // remounting when the clip changes, which is what stops the panel snapping back to Captions mid-edit.
+  const [activeTool, setActiveTool] = useState<ToolKey>(DEFAULT_TOOL);
   // Source seconds, published by the clip player so the transcript can mark what has already been said.
   const [playhead, setPlayhead] = useState<number | null>(null);
   // A seek the timeline asked for. The player owns its own time, so the request is a value it watches rather than a
@@ -174,6 +182,25 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
   }, [selected]);
 
   useEffect(() => {
+    if (!editorClipId) return;
+    if (editorClipId !== selectedId) {
+      setEditorClipId(null);
+      return;
+    }
+    const element = fullEditor.current;
+    if (element && !element.open) element.showModal();
+  }, [editorClipId, selectedId]);
+
+  function openEditor(clipId: string) {
+    setLocalPreview(null);
+    setEditorActions(null);
+    setPlayhead(null);
+    setSeekRequest(null);
+    setActiveTool(DEFAULT_TOOL);
+    setEditorClipId(clipId);
+  }
+
+  useEffect(() => {
     if (!localId) return;
     const controller = new AbortController();
     fetch("/api/library", { cache: "no-store", signal: controller.signal }).then(async (response) => {
@@ -191,7 +218,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
     surface: ClipChoice["surface"], kind: ClipChoice["kind"]): ClipChoice => ({
     clip_id: clipId, media_revision: revision, kind, surface, position, sort: clipSort,
     filters: { score: choiceScore || undefined, len: choiceLength || undefined, caps: choiceCaptions || undefined },
+    // One id per EVENT, minted here rather than per request: the server deduplicates on it, so a retry of the same event
+    // has to carry the same id. Minting at send time would make every retry look like a new event and defeat C5.1.
+    event_id: crypto.randomUUID(),
   }), [clipSort, choiceScore, choiceLength, choiceCaptions]);
+  // Stable, so `ExportOutcome`'s effect does not re-run on every render of this panel.
+  const recordExported = useCallback((clipId: string, revision: string) => {
+    trackChoices?.([choiceFor(clipId, revision, null, "dialog", "exported")]);
+  }, [choiceFor, trackChoices]);
   const placements = trackChoices ? JSON.stringify(displayedClips.map((clip) => [clip.id, clip.mediaRevision])) : "";
   const selectedPosition = displayedClips.findIndex((clip) => clip.id === selectedId) + 1 || null;
   const selectedRevision = selected?.mediaRevision;
@@ -217,7 +251,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
 
   useEffect(() => {
     if (trackChoices && selectedId && selectedRevision) {
-      trackChoices([choiceFor(selectedId, selectedRevision, selectedPosition, "dialog", "impression")]);
+      // `opened`, not `impression`: opening the dialog is the outcome G4.5 wants to know about - "was this clip worth
+      // looking at" - and it is a different fact from "we showed you this card". Recording it as an impression left the
+      // outcome the ranking is judged against unrecorded, which is why the kind existed and nothing sent it.
+      trackChoices([choiceFor(selectedId, selectedRevision, selectedPosition, "dialog", "opened")]);
     }
   }, [choiceFor, selectedId, selectedPosition, selectedRevision, trackChoices]);
 
@@ -296,8 +333,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
         anchor.download = `xoclip-${clip.id}.mp4`;
         anchor.click();
       } else {
+        const href = selectedMedia?.download ?? clip.assets?.download ?? clipAsset(clip, "mp4");
+        // A fixture project with no sample file has nothing to fetch. Saying so beats a dead link (DG5.1).
+        if (!href) { setMessage("That clip has no file to download yet."); return; }
         const anchor = document.createElement("a");
-        anchor.href = selectedMedia?.download ?? clip.assets?.download ?? clipAsset(clip, "mp4");
+        anchor.href = href;
         anchor.download = clip.assets ? "" : `xoclip-${clip.id}.mp4`;
         anchor.click();
       }
@@ -430,9 +470,12 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 {/* The row the reference puts under the picture: score on the left, actions as icons on the right. It sits
                     ABOVE the title so a creator scanning a grid reads "how good, what can I do" before the words. */}
                 <div className="clip-bar">
-                  {(!hostedMedia || clip.score !== undefined) && (
-                    <span className="clip-score" aria-label={clip.score === undefined ? "Clipped by hand" : `AI score ${clip.score}`}>
-                      {clip.score ?? "Hand"}
+                  {/* `score === 0` is a judgement, not an absence, so the nullish fallback must not turn it into "Hand".
+                      Both the badge and its label ask "is this a number" rather than "is it truthy" for that reason. */}
+                  {(!hostedMedia || typeof clip.score === "number" || clip.score === null) && (
+                    <span className="clip-score"
+                      aria-label={typeof clip.score === "number" ? `AI score ${clip.score}` : "Not scored"}>
+                      {typeof clip.score === "number" ? clip.score : "—"}
                     </span>
                   )}
                   {(localId || hostedMedia) && clip.local && marked(clip.id) ? (
@@ -487,33 +530,39 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
         </div>
       )}
       {selected && (<>
+        <QuickLayout key={selected.id} token={hostedRemake?.token} active={editorClipId !== selected.id} media={quickMedia}
+          path={hostedRemake && hostedId ? `${hostedRemake.endpoint}/jobs/${encodeURIComponent(hostedId)}/clips/${encodeURIComponent(selected.id)}/edit` : undefined}>
+          {({ controls, preview, saving }) => (
         <dialog ref={dialog} className={hostedMedia ? "clip-dialog studio-surface studio-inspector" : "clip-dialog"} aria-labelledby={titleId}
-          onCancel={(event) => { event.preventDefault(); closeClip(); }}
-          onClick={(event) => { if (event.target === event.currentTarget) closeClip(); }}>
+          onCancel={(event) => { event.preventDefault(); if (!saving) closeClip(); }}
+          onClick={(event) => { if (!saving && event.target === event.currentTarget) closeClip(); }}>
           {/* No heading across the top. The reference names the clip inside its text panel, beside the clip number, so a
               big title here only repeated it and ate a row the three panels needed. */}
           {hostedMedia && <header className="studio-inspector-header studio-inspector-header-bare">
             <div className="studio-inspector-header-actions">
-              <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" onClick={closeClip}>
+              <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" disabled={saving} onClick={closeClip}>
                 <X size={20} aria-hidden="true" />
               </Button>
             </div>
           </header>}
           <div className="clip-editor">
             <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
-              {hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
+              {editorClipId === selected.id ? null : preview ?? (hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
-                  : <p className="clip-stage-state" role="status">Loading clip…</p>
+                  : <>
+                    {selected.thumbnail && <img className="clip-stage-poster" src={selected.thumbnail} alt="" />}
+                    <p className={selected.thumbnail ? "clip-stage-state clip-stage-loading" : "clip-stage-state"} role="status">Loading clip…</p>
+                  </>
               ) : playable(selected) ? <video aria-label={`Preview ${selected.title}`} controls autoPlay key={videoUrl ?? clipAsset(selected, "mp4")} playsInline
-                poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="metadata" src={videoUrl ?? clipAsset(selected, "mp4")}
+                poster={hostedMedia ? selected.thumbnail : clipAsset(selected, "jpg")} preload="auto" src={videoUrl ?? clipAsset(selected, "mp4")}
                 onError={hostedMedia ? () => {
                   if (inlinePreview) setRejectedPreview(inlinePreview);
                   else setMediaError("Couldn’t play the clip.");
                 } : undefined} /> : (
                 <p className="clip-stage-state" role="status">{selected.local?.status === "error"
                   ? selected.local.error || "Could not make this clip." : "Re-making the clip…"}</p>
-              )}
+              ))}
             </div>
             {/* The reference's three panels, left to right: what the clip is, how good it is, and what to do with it.
                 Everything here already existed; what was missing was the arrangement, so a creator had to scroll one long
@@ -526,13 +575,6 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   {selectedNumber && <span className="clip-details-number">#{selectedNumber}</span>}
                   {selected.title}
                 </h2>
-                {editor && selected.id && (
-                  <button type="button" className="clip-details-edit" aria-label="Edit the caption text"
-                    title="Edit the caption text"
-                    onClick={() => fullEditor.current?.showModal()}>
-                    <Pencil size={15} aria-hidden="true" />
-                  </button>
-                )}
               </div>
               {/* "Scene analysis" in the reference is where the clip's words go. We show the description, as asked, with a
                   copy button in place of their "Transcript only" checkbox. */}
@@ -554,15 +596,18 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               {hostedMedia && selected.score !== undefined && <div className="studio-inspector-score">
                 <div><span>{selected.score}<small>/100</small></span></div>
                 <meter aria-label="AI score" min={0} max={100} value={selected.score} />
-                {/* The reference breaks the score into Hook / Flow / Value / Trend. We have no such split - the score is
-                    one number - so the rows are absent rather than drawn empty with fake grades in them. */}
+                {/* The reference breaks the score into Hook / Flow / Value / Trend; we do the same from the stored
+                    breakdown (G4.1). The three states are kept apart on purpose: `complete` draws every row, `sparse`
+                    draws the ones the model actually judged and says how many are missing, and `absent` draws nothing
+                    rather than four empty grades. A clip the model never judged is not a clip it judged worthless. */}
+                <BreakdownRows breakdown={selected.local?.breakdown} dimensions={selected.local?.dimensions} />
               </div>}
               {/* One option per row, top to bottom, as the reference lists them. Each one does something real; nothing here
                   is a placeholder. */}
               {editor && selected.id && (
                 <Button variant="secondary" type="button" className="clip-action-row" autoFocus={!hostedMedia}
-                  onClick={() => fullEditor.current?.showModal()}>
-                  <Scissors size={15} aria-hidden="true" /> Edit clip
+                  disabled={saving} onClick={() => openEditor(selected.id)}>
+                  <Scissors size={15} aria-hidden="true" /> Edit view
                 </Button>
               )}
               {playable(selected) && <Button variant="secondary" type="button" className="clip-action-row"
@@ -572,17 +617,21 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               <Button variant="secondary" type="button" className="clip-action-row" onClick={() => void copyPost(selected)}>
                 <Copy size={15} aria-hidden="true" /> Copy post text
               </Button>
-              {/* The editor itself lives in the full editor dialog, not here. It was briefly mounted in both places, and two
-                  ClipEditors on one clip each autosave the same document - which is a conflict the creator never caused. */}
+              {controls}
               {(localId || hostedMedia) && selected.local ? (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} layoutViaEdit={Boolean(controls)} />
               ) : null}
             </div>
           </div>
         </dialog>
+          )}
+        </QuickLayout>
         {/* The full editor. Same two surfaces as the quick dialog - the finished clip and the live composite - with the
             room a timeline needs. Reached only by asking for it. */}
-        <dialog ref={fullEditor} className="clip-dialog studio-full-editor" aria-labelledby={fullTitleId}
+        {editorClipId === selected.id && <dialog ref={fullEditor} className="clip-dialog studio-full-editor" aria-labelledby={fullTitleId}
+          onClose={() => {
+            if (!fullEditor.current?.open) setEditorClipId(null);
+          }}
           onCancel={(event) => { event.preventDefault(); fullEditor.current?.close(); }}
           onClick={(event) => { if (event.target === event.currentTarget) fullEditor.current?.close(); }}>
           {/* The reference's header, left to right: a back arrow to the clip, the clip's name, then the actions that
@@ -593,7 +642,12 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               onClick={() => fullEditor.current?.close()}>
               <ArrowLeft size={18} aria-hidden="true" />
             </Button>
-            <h2 id={fullTitleId}>{selected.title}</h2>
+            {/* The title is editable in place (4.5.01). It writes through the same `saveDetails` the details panel uses, so
+                there is one path to the server rather than a second one that can disagree with it. */}
+            <EditableTitle id={fullTitleId} title={selected.title}
+              onSave={hostedRemake ? (title) => hostedRemake.saveDetails(selected.id, {
+                title, description: selected.local?.description ?? "",
+              }).then(() => { hostedRemake.refresh(); }) : undefined} />
             {/* The reference's header actions: undo, redo, Save changes, Export. All four come from the edit document and
                 cost no render except Export. */}
             <div className="studio-inspector-header-actions">
@@ -619,6 +673,31 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 {editorActions?.exporting ? "Exporting…" : "Export"}
               </Button>
             </div>
+            {/* An export that says nothing looks like an export that did nothing. The clip re-renders in place, so the
+                creator needs to be told it finished and given the file rather than being left to guess.
+
+                A BUTTON, not a link (DG5.1). The finished render changes `media_revision`, which invalidates the cached
+                grant - so an `href` built at render time was either stale or, worse, fell through to a fixture path with
+                `undefined` in it. Clicking re-reads the grant, which is what the other download controls already do. */}
+            {editorActions?.exported && (
+              <p className="studio-export-done" role="status">
+                Exported.{" "}
+                {hostedMedia ? (
+                  <button type="button" className="studio-export-link" onClick={() => void startDownload(selected)}>
+                    Download the clip
+                  </button>
+                ) : clipAsset(selected, "mp4") ? (
+                  <a href={clipAsset(selected, "mp4")} download>Download the clip</a>
+                ) : (
+                  <span role="status">Preparing the download…</span>
+                )}
+              </p>
+            )}
+            {/* The export outcome (G4.5 C5.3), fired once per finished export. Recorded here because this is where the
+                clip's media revision and the event builder are both in scope; it carries the revision the file was
+                rendered from, so an export of a clip re-rendered meanwhile is not attributed to the wrong one. */}
+            <ExportOutcome fired={Boolean(editorActions?.exported)} clipId={selected.id}
+              revision={selected.mediaRevision} record={recordExported} />
           </div>
           <div className="studio-full-editor-body">
             <div className="studio-full-editor-stage">
@@ -626,9 +705,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   this very panel, which is what the old surface toggle was working around. */}
               {localPreview ? (
                 <ClipPlayer src={localPreview.src} document={localPreview.document} words={localPreview.words}
+                  guides
                   coverage={localPreview.coverage} sourceSize={localPreview.sourceSize}
                   onPosition={setPlayhead} seekRequest={seekRequest}
                   fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
+                  // The layer is selectable only while the Text tool is open, so the canvas does not steal clicks from the
+                  // video during ordinary playback (4.3.02).
+                  selected={activeTool === "text" && Boolean(editorActions?.overlay)}
+                  onDragLayer={(x, y) => editorActions?.moveOverlay(x, y)}
                   revision={localPreview.revision} />
               ) : playable(selected) ? (
                 <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"
@@ -643,25 +727,107 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 for: "we can place it below caption and layout. There is much space and we can just eliminate the third
                 window." */}
             <div className="studio-editor-side">
-              <div className="studio-editor-rail" role="group" aria-label="Clip appearance">
-                <label className="studio-rail-field">
-                  <span>Captions</span>
-                  <select value={editorActions?.captionStyle ?? "bounce"} disabled={!editorActions}
-                    onChange={(event) => editorActions?.setCaptionStyle(event.target.value)}>
-                    {Object.values(CAPTION_STYLES).map((style) => (
-                      <option key={style.key} value={style.key}>{style.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="studio-rail-field">
-                  <span>Layout</span>
-                  <select value={editorActions?.layout ?? "blur"} disabled={!editorActions}
-                    onChange={(event) => editorActions?.setLayout(event.target.value)}>
-                    {Object.entries(LAYOUT_LABELS).map(([key, label]) => (
-                      <option key={key} value={key}>{label}</option>
-                    ))}
-                  </select>
-                </label>
+              {/* One tool at a time (Goals.md 4.5.01). The rail used to stack captions, layout, text and audio in a single
+                  column, which is what produced "not all the things are visible... some are very big and it doesn't make
+                  sense". A tab strip means the open tool gets the whole width and the rest do not compete for it. */}
+              <div className="studio-editor-tools" role="tablist" aria-label="Clip tools">
+                {TOOLS.map((tool) => (
+                  <button key={tool.key} type="button" role="tab" title={tool.hint}
+                    aria-selected={activeTool === tool.key} aria-controls={`tool-${tool.key}`}
+                    className={activeTool === tool.key ? "studio-editor-tool is-active" : "studio-editor-tool"}
+                    onClick={() => setActiveTool(tool.key)}>{tool.label}</button>
+                ))}
+              </div>
+              <div className="studio-editor-active" id={`tool-${activeTool}`} role="tabpanel">
+                {activeTool === "captions" && (
+                  <div className="studio-editor-rail" role="group" aria-label="Caption appearance">
+                    <label className="studio-rail-field">
+                      <span>Style</span>
+                      <select value={editorActions?.captionStyle ?? "bounce"} disabled={!editorActions}
+                        onChange={(event) => editorActions?.setCaptionStyle(event.target.value)}>
+                        {Object.values(CAPTION_STYLES).map((style) => (
+                          <option key={style.key} value={style.key}>{style.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="studio-rail-field">
+                      <span>Words per line</span>
+                      {/* Read-only: the count belongs to the style, and two controls for one setting is how they drift. */}
+                      <output>{CAPTION_STYLES[editorActions?.captionStyle ?? "bounce"]?.per ?? 3}</output>
+                    </label>
+                  </div>
+                )}
+                {activeTool === "layout" && (
+                  <>
+                    <div className="studio-editor-rail" role="group" aria-label="Layout">
+                      {/* The output frame (4.5.01). Both halves reach the renderer: `plan_export` reads them from the
+                          document and `frame_for` turns them into the numbers `render_clip(frame_size=...)` draws into. */}
+                      <label className="studio-rail-field">
+                        <span>Aspect</span>
+                        <select value={editorActions?.aspect ?? "9:16"} disabled={!editorActions}
+                          onChange={(event) => editorActions?.setAspect(event.target.value)}>
+                          <option value="9:16">9:16 vertical</option>
+                          <option value="1:1">1:1 square</option>
+                          <option value="16:9">16:9 landscape</option>
+                          <option value="4:5">4:5 portrait</option>
+                        </select>
+                      </label>
+                      <label className="studio-rail-field">
+                        <span>Quality</span>
+                        <select value={editorActions?.resolution ?? "1080p"} disabled={!editorActions}
+                          onChange={(event) => editorActions?.setResolution(event.target.value)}>
+                          <option value="480p">480p</option>
+                          <option value="720p">720p</option>
+                          <option value="1080p">1080p</option>
+                          <option value="4k">4K</option>
+                        </select>
+                      </label>
+                      <label className="studio-rail-field">
+                        <span>Fill</span>
+                        <select value={editorActions?.layout ?? "blur"} disabled={!editorActions}
+                          onChange={(event) => editorActions?.setLayout(event.target.value)}>
+                          {Object.entries(LAYOUT_LABELS).map(([key, label]) => (
+                            <option key={key} value={key}>{label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {/* Crop belongs in the tab called Layout, not only in the panel below the transcript. The 4.4.01 control
+                        was built and then left one screen away from the control it belongs with. */}
+                    <div className="clip-edit-crop">
+                      <label>
+                        <span>Zoom <b>{`${Math.round((editorActions?.cropZoom ?? 1) * 100)}%`}</b></span>
+                        <input type="range" min={100} max={200} step={5}
+                          value={Math.round((editorActions?.cropZoom ?? 1) * 100)} aria-label="Zoom"
+                          disabled={!editorActions}
+                          onChange={(event) => editorActions?.setCropZoom(Number(event.currentTarget.value) / 100)} />
+                      </label>
+                      <div className="clip-edit-crop-pan">
+                        <Button type="button" variant="secondary" className="px-2" aria-label="Move the picture left"
+                          onClick={() => editorActions?.panCropBy(-0.05, 0)}>←</Button>
+                        <Button type="button" variant="secondary" className="px-2" aria-label="Move the picture up"
+                          onClick={() => editorActions?.panCropBy(0, -0.05)}>↑</Button>
+                        <Button type="button" variant="secondary" className="px-2" aria-label="Move the picture down"
+                          onClick={() => editorActions?.panCropBy(0, 0.05)}>↓</Button>
+                        <Button type="button" variant="secondary" className="px-2" aria-label="Move the picture right"
+                          onClick={() => editorActions?.panCropBy(0.05, 0)}>→</Button>
+                        <Button type="button" variant="secondary" className="px-2"
+                          onClick={() => editorActions?.resetCropTo()}>Reset to 100%</Button>
+                      </div>
+                      {(editorActions?.cropZoom ?? 1) !== 1 && (
+                        <p className="sub">Showing {Math.round(100 / (editorActions?.cropZoom ?? 1))}% of the picture.</p>
+                      )}
+                    </div>
+                  </>
+                )}
+                {/* The text layer's authoring surface (G3.5.2). It edits the same document the renderer reads, so what is
+                    set here is what the export burns in - there is no separate preview state to fall out of step. */}
+                {activeTool === "text" && (
+                  <TextLayerField overlay={editorActions?.overlay ?? null} setOverlay={editorActions?.setOverlay} />
+                )}
+                {activeTool === "audio" && (
+                  <AudioField audio={editorActions?.audio ?? {}} setAudio={editorActions?.setAudio} />
+                )}
               </div>
               <div className="studio-full-editor-panel">
                 {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
@@ -675,17 +841,213 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           </div>
           {/* The timeline spans the bottom of the editor, as the reference's does. */}
           <div className="studio-editor-timeline">
+            {/* The bounds come from the OPEN document, not from the artifact row. `selected.local` is the clip as it was
+                rendered: a trim changes the document and the export, and the timeline used to keep drawing the original
+                range - which is why the owner reported "clip length I cannot adjust". The artifact row is the fallback only
+                while the editor has not opened yet. */}
             <ClipTimeline from={localPreview?.coverage.startUs ? localPreview.coverage.startUs / 1_000_000 : (selected.local?.start ?? 0)}
               to={localPreview?.coverage.endUs ? localPreview.coverage.endUs / 1_000_000 : (selected.local?.end ?? 0)}
-              start={selected.local?.start ?? 0} end={selected.local?.end ?? 0}
+              start={(editorActions?.trimStartUs ?? (selected.local?.start ?? 0) * 1_000_000) / 1_000_000}
+              end={(editorActions?.trimEndUs ?? (selected.local?.end ?? 0) * 1_000_000) / 1_000_000}
               playhead={playhead} minSeconds={3}
               disabled={!selected.local || Boolean(localPreview && !localPreview.coverage)}
               onTrim={(next) => editorActions?.setTrim(next)}
-              onSeek={(seconds) => setSeekRequest(seconds)} />
+              onSeek={(seconds) => setSeekRequest(seconds)}
+              words={localPreview?.words}
+              document={localPreview?.document}
+              // Dragging the text bar changes WHEN the title is up (DG4.2). It writes real document times, so the
+              // exported file says the same thing the timeline shows.
+              onMoveOverlay={(fromUs, toUs) => editorActions?.moveOverlaySpan(fromUs, toUs)}
+              // A silence on the audio lane cuts the gap (DG3.4). `editorActions.removeSilence` runs the same `cutGap`
+              // the transcript's pause chip runs, so the two surfaces cannot drift apart.
+              onRemoveSilence={(fromUs, toUs) => editorActions?.removeSilence(fromUs, toUs)}
+              onWord={(id) => {
+                // Clicking a caption block seeks to the word and opens it, which is what makes the track a control rather
+                // than a picture of one.
+                const at = localPreview?.words.find((word) => word.id === id);
+                if (at) setSeekRequest(at.s);
+              }} />
           </div>
-        </dialog>
+        </dialog>}
       </>)}
     </div>
+  );
+}
+
+/**
+ * The text layer's controls (Goals.md G3.5.2).
+ *
+ * One control set, one stored overlay: whatever is typed here is the document's `overlay`, which the Canvas2D painter draws
+ * and the FFmpeg renderer burns in. There is deliberately no preview-only draft, because a draft is exactly how a preview
+ * comes to disagree with its export.
+ *
+ * Position is a 3x3 grid rather than two sliders. A creator is choosing "top", "middle" or "bottom", not 0.37 - and a grid
+ * cannot produce the off-screen values a free slider can.
+ */
+const TEXT_POSITIONS: { key: string; label: string; x: number; y: number }[] = [
+  { key: "tl", label: "Top left", x: 0.25, y: 0.12 }, { key: "tc", label: "Top", x: 0.5, y: 0.12 },
+  { key: "tr", label: "Top right", x: 0.75, y: 0.12 },
+  { key: "ml", label: "Left", x: 0.25, y: 0.5 }, { key: "mc", label: "Middle", x: 0.5, y: 0.5 },
+  { key: "mr", label: "Right", x: 0.75, y: 0.5 },
+  { key: "bl", label: "Bottom left", x: 0.25, y: 0.88 }, { key: "bc", label: "Bottom", x: 0.5, y: 0.88 },
+  { key: "br", label: "Bottom right", x: 0.75, y: 0.88 },
+];
+
+function TextLayerField({ overlay, setOverlay }: {
+  overlay: OverlayInput | null;
+  setOverlay?: (next: OverlayInput | null) => void;
+}) {
+  const [text, setText] = useState("");
+  const [colour, setColour] = useState("#FFFFFF");
+  const [size, setSize] = useState(0.08);
+  const [at, setAt] = useState("mc");
+  // The stored value is the source of truth; local state is only what is being typed. Re-syncing when the document
+  // changes keeps the two from drifting if an undo lands while the field has focus.
+  useEffect(() => {
+    setText(overlay?.text ?? "");
+    setColour(overlay?.colour ?? "#FFFFFF");
+    setSize(overlay?.size ?? 0.08);
+    if (!overlay) return;
+    const match = TEXT_POSITIONS.find((p) => Math.abs(p.x - overlay.x) < 0.02 && Math.abs(p.y - overlay.y) < 0.02);
+    setAt(match?.key ?? "mc");
+  }, [overlay]);
+
+  const place = (key: string) => {
+    setAt(key);
+    const spot = TEXT_POSITIONS.find((p) => p.key === key);
+    if (!spot || !overlay || !setOverlay) return;
+    setOverlay({ ...overlay, x: spot.x, y: spot.y });
+  };
+
+  return (
+    <div className="studio-rail-field studio-text-layer">
+      <span>Text</span>
+      <input value={text} maxLength={280} placeholder="Add text on the video"
+        onChange={(event) => setText(event.currentTarget.value)}
+        onBlur={() => {
+          if (!setOverlay) return;
+          if (!text.trim()) { setOverlay(null); return; }
+          setOverlay({ text, x: overlay?.x ?? 0.5, y: overlay?.y ?? 0.12, size,
+                       colour, from_us: overlay?.from_us ?? 0, to_us: overlay?.to_us ?? Number.MAX_SAFE_INTEGER });
+        }} />
+      {overlay && (
+        <>
+          <div className="studio-text-grid" role="group" aria-label="Where the text sits">
+            {TEXT_POSITIONS.map((spot) => (
+              <button key={spot.key} type="button" aria-label={spot.label} title={spot.label}
+                aria-pressed={at === spot.key} onClick={() => place(spot.key)}>{spot.key}</button>
+            ))}
+          </div>
+          <div className="studio-text-row">
+            <input type="color" aria-label="Text colour" value={colour}
+              onChange={(event) => {
+                setColour(event.currentTarget.value.toUpperCase());
+                setOverlay?.({ ...overlay, colour: event.currentTarget.value.toUpperCase() });
+              }} />
+            <input type="range" aria-label="Text size" min={0.03} max={0.25} step={0.01} value={size}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                setSize(next);
+                setOverlay?.({ ...overlay, size: next });
+              }} />
+            <button type="button" onClick={() => setOverlay?.(null)}>Remove</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The audio controls (Goals.md G3.5.3).
+ *
+ * Fades and a gain trim only. A music bed is a second input plus a ducking rule, which is a separate piece of work; the
+ * `audio` schema refuses a "music" key by name rather than accepting one nothing reads.
+ *
+ * Every change posts through `setAudio`, which applies the same bounds `edl.py` enforces - so the slider cannot build a
+ * document the server will refuse after the creator let go of it.
+ */
+function AudioField({ audio, setAudio }: { audio: AudioInput; setAudio?: (next: AudioInput) => void }) {
+  const [error, setError] = useState("");
+  const apply = (next: AudioInput) => {
+    try { setAudio?.(next); setError(""); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Those audio settings aren’t valid."); }
+  };
+  const fade = (key: "fade_in_ms" | "fade_out_ms") => (
+    <label className="studio-audio-row" key={key}>
+      <span>{key === "fade_in_ms" ? "Fade in" : "Fade out"}</span>
+      <input type="range" min={0} max={3000} step={100} value={audio[key] ?? 0}
+        onChange={(event) => apply({ ...audio, [key]: Number(event.currentTarget.value) })} />
+      <output>{((audio[key] ?? 0) / 1000).toFixed(1)}s</output>
+    </label>
+  );
+  return (
+    <div className="studio-rail-field studio-audio">
+      <span>Sound</span>
+      {fade("fade_in_ms")}
+      {fade("fade_out_ms")}
+      <label className="studio-audio-row">
+        <span>Volume</span>
+        <input type="range" min={-30} max={12} step={1} value={audio.gain_db ?? 0}
+          onChange={(event) => apply({ ...audio, gain_db: Number(event.currentTarget.value) })} />
+        <output>{(audio.gain_db ?? 0) > 0 ? "+" : ""}{audio.gain_db ?? 0} dB</output>
+      </label>
+      {error && <p className="studio-audio-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/**
+ * The four sub-scores behind the total (Goals.md G4.1).
+ *
+ * Three states, kept apart because a creator acts differently on each:
+ *
+ * - `complete` — all four judged, drawn with their criticisms.
+ * - `sparse` — the model answered some; those are drawn and the rest are named as not scored. Drawing empty grades for the
+ *   missing ones would invent a judgement nobody made.
+ * - `absent` (or a clip scored before the dimensions existed) — nothing is drawn. The total above still stands, because a
+ *   legacy clip does have a score; it just has no explanation, and saying so is better than four dashes.
+ */
+const DIMENSION_LABELS: { key: string; label: string }[] = [
+  { key: "hook", label: "Hook" },
+  { key: "coherence", label: "Flow" },
+  { key: "connection", label: "Value" },
+  { key: "trend", label: "Trend" },
+];
+
+function BreakdownRows({ breakdown, dimensions }: {
+  breakdown?: string | null;
+  dimensions?: Record<string, { score: number; comment?: string }> | null;
+}) {
+  // The three states must LOOK different (Goals.md C1.2). The old code returned null for both `absent` and a dimensions
+  // object with no usable scores, so "we never judged this clip" and "this panel failed to draw" were the same blank space.
+  // An unjudged clip now says so in words, which is the difference between a fact and a bug.
+  const scored = dimensions ?? {};
+  const present = DIMENSION_LABELS.filter(({ key }) => typeof scored[key]?.score === "number");
+  if (present.length === 0) {
+    return (
+      <p className="studio-inspector-breakdown is-absent" role="note">
+        {breakdown === "absent" || !dimensions
+          ? "This clip wasn’t scored, so there is no breakdown."
+          : "None of this clip’s scores were saved."}
+      </p>
+    );
+  }
+  const missing = DIMENSION_LABELS.length - present.length;
+  return (
+    <ul className="studio-inspector-breakdown" aria-label="How the score was reached">
+      {present.map(({ key, label }) => (
+        <li key={key}>
+          <span className="studio-inspector-dim-label">{label}</span>
+          <span className="studio-inspector-dim-score">{scored[key].score}<small>/10</small></span>
+          {scored[key].comment ? <span className="studio-inspector-dim-note">{scored[key].comment}</span> : null}
+        </li>
+      ))}
+      {/* Named rather than hidden: a creator looking at three rows should know the fourth was never judged. */}
+      {breakdown === "sparse" && missing > 0 && (
+        <li className="studio-inspector-dim-missing">Not scored: {missing} of 4</li>
+      )}
+    </ul>
   );
 }
 
@@ -760,6 +1122,8 @@ export function CloudProjectLoading({ filename, onBack }: { filename?: string; o
   </>;
 }
 
+const EMPTY_WORDS: QuickMedia["words"] = [];
+
 export function CloudProject({ id, endpoint, token, filename, marks, onBack, onLibraryChanged }: {
   onBack: () => void;
   onLibraryChanged: () => void;
@@ -780,15 +1144,22 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   }, [path, token]);
   // Words for the editor. Fetched once per project: the transcript is per attempt, and every clip in a project shares
   // the same attempt.
-  const [words, setWords] = useState<{ id: string; w: string; s: number; e: number }[]>([]);
+  const [transcript, setTranscript] = useState<{ words: QuickMedia["words"]; source_preview_url?: string }>();
+  const [transcriptError, setTranscriptError] = useState(false);
+  const [transcriptAttempt, setTranscriptAttempt] = useState(0);
+  const words = transcript?.words ?? EMPTY_WORDS;
   useEffect(() => {
     const controller = new AbortController();
-    request<{ words: { id: string; w: string; s: number; e: number }[] }>(`${path}/transcript`, token,
+    request<NonNullable<typeof transcript>>(`${path}/transcript`, token,
       { signal: controller.signal }).then((result) => {
-        if (!controller.signal.aborted) setWords(result.words ?? []);
-      }).catch(() => { /* The editor still works without words; only correction needs them. */ });
+        if (controller.signal.aborted) return;
+        setTranscript(result);
+        setTranscriptError(!result.source_preview_url);
+      }).catch(() => {
+        if (!controller.signal.aborted) setTranscriptError(true);
+      });
     return () => controller.abort();
-  }, [path, token]);
+  }, [path, token, transcriptAttempt]);
   const account = useHostedSession(true, "/");
   const region = useRef<HTMLElement>(null);
   useEffect(() => { region.current?.focus(); }, [id]);
@@ -805,6 +1176,8 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
       hook: c.hook ?? undefined,
       local: { id: c.id, title: c.title, start: c.start, end: c.end, description: c.description ?? undefined,
         hashtags: c.hashtags ?? undefined, reason: c.reason ?? undefined, style: c.style ?? undefined,
+        // `?? undefined` would collapse null (never judged) into absent; the server already sent the distinction.
+        breakdown: c.breakdown ?? undefined, dimensions: c.dimensions ?? undefined,
         layout: c.layout ?? undefined, hook: c.hook ?? undefined, captions: c.captions ?? undefined,
         status: "done", file: "", cover: "", version: 1 },
     }));
@@ -820,7 +1193,12 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
     {removing ? <><CloudProjectBack onBack={onBack} /><p role="status">Video pending deletion.</p></> : error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></> :
       project ? <>
         <CloudProjectBack onBack={onBack} />
-        <ProjectView project={project}
+        <ProjectView key={account.user} project={project}
+          quickMedia={{ source: transcript?.source_preview_url, words, failed: transcriptError, retry: () => {
+            setTranscript(undefined);
+            setTranscriptError(false);
+            setTranscriptAttempt((attempt) => attempt + 1);
+          } }}
           transcript={project.status === "ready" ? (clip: Clip) => (
             <RecordedTranscript key={`${path}:${clip.id}`} path={path} token={token}
               start={clip.local?.start} end={clip.local?.end} />
@@ -833,16 +1211,25 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
               userId={account.user ?? ""} words={words} onPreview={onPreview} onActions={onActions} playhead={head}
               // Export is the only path that renders. It posts an idempotency key so a double click or a retried
               // request cannot bill a second render for the same edit.
-              onExport={async (changes) => {
+              onExport={async (changes, baseRevision) => {
                 const response = await fetch(`${endpoint}/jobs/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}/remakes`,
                   { method: "POST",
                     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json",
-                               "Idempotency-Key": crypto.randomUUID() },
+                               "Idempotency-Key": crypto.randomUUID(),
+                               // The revision being exported. The server refuses a stale one rather than rendering a
+                               // document nobody is looking at.
+                               "If-Match-Revision": String(baseRevision) },
                     body: JSON.stringify(changes) });
                 if (!response.ok) {
                   const body = await response.json().catch(() => null);
                   throw new Error(body?.detail ?? "Couldn’t export this clip.");
                 }
+                // 202 means ACCEPTED, not finished (DG5.1). The worker still has to render, and until it does there is no
+                // file: the old code refreshed and reported success here, so "Exported. Download the clip" appeared over a
+                // render that had not happened. Awaiting the status means `exporting` stays true for exactly as long as
+                // there is nothing to download.
+                const accepted = await response.json().catch(() => null) as { id?: string } | null;
+                if (accepted?.id) await pollRemake(accepted.id, endpoint, token, id, clipId);
                 await refreshClips();
               }} />
           )}
@@ -850,6 +1237,34 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
           deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />
       </> : <CloudProjectLoading filename={filename} onBack={onBack} />}
   </section>;
+}
+
+/**
+ * Wait for a render to finish, and say so out loud if it fails (DG5.1).
+ *
+ * `POST …/remakes` answers 202 with a remake in `queued`. The worker then renders for seconds. Nothing on the client read
+ * that status, so every export was reported as finished the instant it was accepted, over a file that did not exist yet.
+ *
+ * The poll is bounded: a render that has not finished in three minutes is treated as failed rather than leaving the
+ * creator on a spinner forever. Two seconds between reads is fast enough to feel live and slow enough not to hammer the
+ * API while a render takes tens of seconds.
+ */
+async function pollRemake(remakeId: string, endpoint: string, token: string | null, jobId: string, clipId: string) {
+  const deadline = Date.now() + 180_000;
+  let last = "";
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    const response = await fetch(
+      `${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/remakes/${encodeURIComponent(remakeId)}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
+    if (!response.ok) throw new Error("Couldn’t check on the export. Try again.");
+    const remake = await response.json().catch(() => null) as { status?: string } | null;
+    last = String(remake?.status ?? last);
+    if (last === "done") return;
+    // `failed` is a real answer: the render ran and did not produce a file. Silence here would show a download for nothing.
+    if (last === "failed") throw new Error("The export failed. Try again, or shorten the clip.");
+  }
+  throw new Error("The export is taking longer than expected. It may still finish - reload in a minute to check.");
 }
 
 function StopGeneration({ stop }: { stop: () => Promise<void> }) {
@@ -884,7 +1299,8 @@ function StopGeneration({ stop }: { stop: () => Promise<void> }) {
   </div>;
 }
 
-function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor }: {
+function ProjectView({ project, localId: validLocalId, localLink, updateJob, jobError, report, hostedMedia, hostedMarks, hostedRemake, processingAction, trackChoices, transcript, editor, quickMedia }: {
+  quickMedia?: QuickMedia;
   transcript?: (clip: Clip) => ReactNode;
   editor?: (clipId: string, onPreview?: (preview: Preview | null) => void,
              onActions?: (actions: EditorActions) => void, playhead?: number | null) => ReactNode;
@@ -929,7 +1345,7 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
             </div>
           </div>
           {transcript}
-          {project.status === "ready" && <ClipReview key={project.id} transcript={transcript} editor={editor} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
+          {project.status === "ready" && <ClipReview key={project.id} quickMedia={quickMedia} transcript={transcript} editor={editor} clips={project.clips} trackChoices={trackChoices} hostedMedia={hostedMedia} hostedMarks={hostedMarks} hostedRemake={hostedRemake} hostedId={hostedMedia ? project.id : undefined} localId={validLocalId || undefined} updateJob={updateJob} />}
           {project.status === "processing" && (
             <section className="state-panel" aria-label="Project progress">
               <div className="state-icon"><Film size={22} aria-hidden="true" /></div>
@@ -962,5 +1378,77 @@ function ProjectView({ project, localId: validLocalId, localLink, updateJob, job
         <div className="page-heading"><h1>Project unavailable</h1><p>{localLink ? "Open the full dashboard to view this video." : "Choose a project from your workspace."}</p></div>
       )}
     </>
+  );
+}
+
+
+/**
+ * Records the export outcome exactly once per completed export.
+ *
+ * A component rather than an effect in the parent because the parent re-renders for many reasons and an effect keyed on
+ * `exported` would fire again on every one of them - inflating the counts a ranking is judged against, which is the failure
+ * C5.4 measures.
+ */
+function ExportOutcome({ fired, clipId, revision, record }: {
+  fired: boolean; clipId: string; revision?: string; record: (id: string, revision: string) => void;
+}) {
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fired || !revision) return;
+    // One event per (clip, revision, export). A re-export after another edit is a new revision and a new event.
+    const key = `${clipId}:${revision}`;
+    if (last.current === key) return;
+    last.current = key;
+    record(clipId, revision);
+  }, [fired, clipId, revision, record]);
+  return null;
+}
+
+
+/**
+ * The clip's title, editable where it is shown (Goals.md 4.5.01).
+ *
+ * It edits on blur and on Enter rather than on every keystroke: each save is a request, and a title typed at 40 words a
+ * minute would be 40 requests. Escape abandons the change, which is the behaviour a creator expects from an inline field.
+ *
+ * When `onSave` is absent - a local project with no server - the title is plain text. A field that accepts typing and
+ * silently discards it would be worse than one that does not accept typing.
+ */
+function EditableTitle({ id, title, onSave }: { id: string; title: string; onSave?: (title: string) => Promise<void> }) {
+  const [value, setValue] = useState(title);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { setValue(title); }, [title]);
+
+  if (!onSave) return <h2 id={id}>{title}</h2>;
+  const save: (title: string) => Promise<void> = onSave;
+
+  async function commit() {
+    const next = value.trim();
+    if (!next || next === title || busy) { setValue(title); return; }
+    setBusy(true);
+    setError("");
+    try {
+      await save(next);
+    } catch (failure) {
+      // Put the real title back: leaving the typed one in the field reads as an accepted edit.
+      setValue(title);
+      setError(failure instanceof Error ? failure.message : "Couldn’t rename this clip.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="studio-title-field">
+      <input id={id} value={value} disabled={busy} aria-label="Clip title"
+        onChange={(event) => setValue(event.currentTarget.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === "Escape") { setValue(title); event.currentTarget.blur(); }
+        }} />
+      {error && <span className="studio-title-error" role="alert">{error}</span>}
+    </div>
   );
 }

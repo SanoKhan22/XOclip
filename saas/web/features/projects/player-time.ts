@@ -26,10 +26,64 @@ export function proxyToSource(proxySeconds: number, coverage: ProxyCoverage): nu
   return Math.round(coverage.startUs + proxySeconds * US);
 }
 
+/**
+ * The document as a list of PLAYED ranges, in output order (G3.2.2, corrected).
+ *
+ * The bug this replaces: `documentRange` took the first segment's start and the LAST segment's end and treated everything
+ * between as continuous. So a clip with a removed gap played the gap. The export correctly cut it (`_join` in
+ * `studio/render.py` builds one trim per segment), so the preview showed footage the file would not contain, and captions
+ * appeared over words the creator had deliberately removed.
+ *
+ * Segments are already in output order and carry their own `output_start_us`, so the mapping is a lookup rather than an
+ * assumption: output time is what a creator sees, source time is what the video element seeks to.
+ */
+export type Piece = { startUs: number; endUs: number; outputStartUs: number; outputEndUs: number };
+
+export function piecesOf(document: EditDocument): Piece[] {
+  return [...document.segments]
+    .sort((a, b) => a.output_start_us - b.output_start_us)
+    .map((segment) => ({
+      startUs: segment.source_start_us,
+      endUs: segment.source_end_us,
+      outputStartUs: segment.output_start_us,
+      outputEndUs: segment.output_start_us + (segment.source_end_us - segment.source_start_us),
+    }));
+}
+
+/** Total length of the finished clip, summed from the segments rather than taken as a span. */
+export function outputDurationUs(document: EditDocument): number {
+  return piecesOf(document).reduce((total, piece) => total + (piece.endUs - piece.startUs), 0);
+}
+
+/**
+ * Source microseconds for an OUTPUT instant, or null when the instant is not inside any segment.
+ *
+ * This is the function that makes a cut real in the preview: an instant that used to fall in the removed gap now returns
+ * null, so the player skips instead of showing footage the export drops.
+ */
+export function outputToSource(document: EditDocument, outputUs: number): number | null {
+  for (const piece of piecesOf(document)) {
+    if (outputUs >= piece.outputStartUs && outputUs < piece.outputEndUs) {
+      return piece.startUs + (outputUs - piece.outputStartUs);
+    }
+  }
+  return null;
+}
+
+/** The reverse, for the playhead: a source instant as an output instant, or null when it was cut away. */
+export function sourceToOutput(document: EditDocument, sourceUs: number): number | null {
+  for (const piece of piecesOf(document)) {
+    if (sourceUs >= piece.startUs && sourceUs < piece.endUs) {
+      return piece.outputStartUs + (sourceUs - piece.startUs);
+    }
+  }
+  return null;
+}
+
 function documentRange(document: EditDocument): { startUs: number; endUs: number } {
-  const first = document.segments[0];
-  const last = document.segments[document.segments.length - 1];
-  return { startUs: first.source_start_us, endUs: last.source_end_us };
+  const pieces = piecesOf(document);
+  if (pieces.length === 0) return { startUs: 0, endUs: 0 };
+  return { startUs: pieces[0].startUs, endUs: pieces[pieces.length - 1].endUs };
 }
 
 /**
@@ -56,4 +110,26 @@ export function seekTarget(document: EditDocument, coverage: ProxyCoverage): num
 /** Half-open: at the end bound the clip is over, and the last frame must not be shown twice. */
 export function shouldStop(nowSeconds: number, window: Window): boolean {
   return nowSeconds >= window.toSeconds;
+}
+
+/**
+ * Where the player should jump to when `sourceUs` falls in a removed gap, or null when it is inside a piece.
+ *
+ * The video element plays the proxy continuously, so it has no idea the creator cut a range out. Without this the preview
+ * runs straight through the gap - the export does not, because `_join` builds one trim per segment - and the two disagree
+ * about what the clip contains.
+ *
+ * Returns the START of the next piece, not the end of the previous one: landing on the last frame of the previous piece
+ * would show it twice.
+ */
+export function skipToAfterGap(document: EditDocument, sourceUs: number): number | null {
+  const pieces = piecesOf(document);
+  if (pieces.length === 0) return null;
+  if (sourceUs < pieces[0].startUs) return pieces[0].startUs;
+  for (const piece of pieces) {
+    if (sourceUs >= piece.startUs && sourceUs < piece.endUs) return null;
+  }
+  const next = pieces.find((piece) => piece.startUs > sourceUs);
+  // Past the last piece: nothing to jump to, and the caller stops instead.
+  return next ? next.startUs : null;
 }

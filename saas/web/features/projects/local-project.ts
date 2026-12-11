@@ -14,7 +14,10 @@ export type LocalClip = {
   hook?: string;
   description?: string;
   hashtags?: string[];
-  score?: number;
+  score?: number | null;
+  /** `absent` / `sparse` / `complete`, from the server (G4.1). */
+  breakdown?: string | null;
+  dimensions?: Record<string, { score: number; comment?: string }> | null;
   reason?: string;
   error?: string;
   style?: string;

@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PAUSE_THRESHOLD, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow.ts";
+import { PAUSE_FLOOR, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow.ts";
 
 const W = (id, w, s, e) => ({ id, w, s, e });
 
@@ -34,7 +34,9 @@ test("the chip sits between the two words it separates", () => {
 });
 
 test("the threshold is the documented one", () => {
-  assert.equal(PAUSE_THRESHOLD, 0.35);
+  // Lowered from 0.35 to 0.15 (DG3.5): at 0.35 every pause on real fast-paced material was hidden, and the largest
+  // inter-word gap measured across one project's six clips was 0.34 s - so the transcript offered no usable chip.
+  assert.equal(PAUSE_FLOOR, 0.15);
 });
 
 test("a gap exactly at the threshold is shown", () => {

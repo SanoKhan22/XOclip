@@ -1,0 +1,308 @@
+/**
+ * The timeline's track model (Goals.md 4.5.02).
+ *
+ * The strip used to be one lane: a trim range and a playhead. OpusClip's timeline is several tracks stacked, so a creator
+ * can see WHERE the captions sit and where the text layer runs, not just how long the clip is. Those blocks are already in
+ * the document - the words carry their own times, and the overlay carries `from_us`/`to_us` - so drawing them is reading
+ * data we hold rather than inventing a picture.
+ *
+ * What is NOT here, and why: no filmstrip and no waveform. We hold no per-second thumbnails and no audio peaks per clip, so
+ * a pattern of bars would be decoration pretending to be data. When peaks exist this gains a track; until then the audio
+ * track shows the clip's own fades, which we do store.
+ */
+import type { Word } from "./caption-painter";
+import { PAUSE_THRESHOLD } from "./transcript-flow.ts";
+
+/** One block on a track, as fractions of the strip. */
+export type Block = {
+  id: string;
+  label: string;
+  /** Start and end as 0..1 fractions of the strip's span. */
+  left: number;
+  width: number;
+  /** A word the creator has hidden is drawn as struck-through rather than omitted, so the gap is visible. */
+  hidden: boolean;
+  /**
+   * What the block is a picture OF, where a lane can hold more than one kind of thing (DG3.3).
+   *
+   * The audio lane uses this: `audio` is sound, `silence` is a stretch with no speech, `muted` is the clip turned all the
+   * way down. Drawing them identically is what let a silent stretch look like audio.
+   */
+  kind?: "audio" | "silence" | "muted";
+};
+
+export type Track = {
+  key: "video" | "captions" | "text" | "audio";
+  label: string;
+  blocks: Block[];
+};
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/**
+ * A block's position on the strip. Times outside the strip are CLIPPED rather than dropped: a word that begins before the
+ * trim still occupies the part of the strip it overlaps, and dropping it would make the caption track look emptier than the
+ * clip sounds.
+ */
+function blockOf(strip: { from: number; to: number }, fromUs: number, toUs: number) {
+  const span = Math.max(1e-6, strip.to - strip.from);
+  const start = clamp01((fromUs / 1_000_000 - strip.from) / span);
+  const end = clamp01((toUs / 1_000_000 - strip.from) / span);
+  return { left: start, width: Math.max(0.004, end - start) };
+}
+
+export function captionBlocks(
+  strip: { from: number; to: number }, words: Word[], hidden: readonly string[], limit = 400,
+): Block[] {
+  const hiddenSet = new Set(hidden);
+  return words
+    // Only the words the strip covers, so a 90-minute source does not build thousands of blocks nobody can see.
+    .filter((word) => word.e * 1_000_000 > strip.from * 1_000_000 && word.s * 1_000_000 < strip.to * 1_000_000)
+    .slice(0, limit)
+    .map((word) => ({
+      id: word.id,
+      label: word.w,
+      ...blockOf(strip, word.s * 1_000_000, word.e * 1_000_000),
+      hidden: hiddenSet.has(word.id),
+    }));
+}
+
+export function textBlocks(strip: { from: number; to: number }, overlay: {
+  text?: string; from_us?: number; to_us?: number;
+} | null | undefined): Block[] {
+  if (!overlay || !overlay.text?.trim()) return [];
+  // An overlay with no end is "until the clip ends", not "zero length" - a zero-width bar would say the opposite.
+  const to = Number.isFinite(overlay.to_us) ? Number(overlay.to_us) : strip.to * 1_000_000;
+  const from = Number.isFinite(overlay.from_us) ? Number(overlay.from_us) : 0;
+  if (to <= from) return [];
+  return [{ id: "overlay", label: overlay.text.trim().slice(0, 24), ...blockOf(strip, from, to), hidden: false }];
+}
+
+export function trimBlock(strip: { from: number; to: number }, start: number, end: number): Block[] {
+  const span = Math.max(1e-6, strip.to - strip.from);
+  return [{
+    id: "trim",
+    label: "Clip",
+    left: clamp01((start - strip.from) / span),
+    width: Math.max(0.004, clamp01((end - strip.from) / span) - clamp01((start - strip.from) / span)),
+    hidden: false,
+  }];
+}
+
+/**
+ * A gap between words at least this long is drawn as silence (DG3.3), and is the gap the lane offers to cut (DG3.4).
+ *
+ * It must be the SAME threshold `transcriptFlow` uses for its pause chips. When these disagreed (1.2 s here, 0.35 s
+ * there) a creator saw a `0.59s` chip in the transcript and no matching silence on the lane, so the two surfaces offered
+ * different edits for the same pause - measured on 8769 against clip02, where the lane drew 52 audio blocks and zero
+ * cuttable silences.
+ */
+const SILENCE_US = Math.round(PAUSE_THRESHOLD * 1_000_000);
+
+/** The gain floor. `setAudio` clamps at -30 dB and the renderer applies it as `volume`, so this is effectively muted. */
+const MUTE_DB = -30;
+
+/** "clip audio", plus whatever the fades say. */
+function audioLabel(audio: { fade_in_ms?: number; fade_out_ms?: number } | undefined): string {
+  const fadeIn = Math.max(0, audio?.fade_in_ms ?? 0);
+  const fadeOut = Math.max(0, audio?.fade_out_ms ?? 0);
+  return [
+    fadeIn ? `fade in ${Math.round(fadeIn)}ms` : "",
+    fadeOut ? `fade out ${Math.round(fadeOut)}ms` : "",
+  ].filter(Boolean).join(" · ") || "clip audio";
+}
+
+/**
+ * The audio lane, drawn from what we actually hold (DG3.3).
+ *
+ * It used to return ONE block at `left: 0, width: 1`, unconditionally - so a silent stretch still drew a bar, and a
+ * trimmed-away head was drawn as if it still played. That is the reported "the picture lies about what plays".
+ *
+ * We hold no per-second energy peaks, so this is deliberately NOT a waveform and must never pretend to be one. What we do
+ * hold is enough to place three honest things:
+ *
+ *   - the TRIM: outside `[start, end)` nothing plays, so nothing is drawn there;
+ *   - the TRANSCRIPT's word times: a gap of `SILENCE_US` or more is a stretch with no speech;
+ *   - `gain_db` at the floor: the clip is turned all the way down, so the whole trim is muted.
+ *
+ * A gap is evidence of no SPEECH, not of no sound - music or room tone would still play. With no transcript there is no
+ * evidence at all, so the lane draws the trim as plain audio rather than asserting a silence we never measured.
+ */
+export function audioBlocks(
+  strip: { from: number; to: number },
+  audio: { fade_in_ms?: number; fade_out_ms?: number; gain_db?: number } | undefined,
+  trim: { start: number; end: number },
+  words: Word[] = [],
+  segments: { source_start_us: number; source_end_us: number }[] = [],
+): Block[] {
+  const span = Math.max(1e-6, strip.to - strip.from);
+  // The trim, clipped to the strip. An empty or inverted range draws nothing rather than a full-width lie.
+  const from = clamp01((trim.start - strip.from) / span);
+  const to = clamp01((trim.end - strip.from) / span);
+  if (!(to > from)) return [];
+
+  /**
+   * The ranges of SOURCE that actually play, in seconds - the trim intersected with the document's segments.
+   *
+   * Without this the lane drew the whole trim even after a gap had been cut out of it, so the picture kept advertising a
+   * silence that no longer plays and a second click tried to remove it again. A cut leaves a hole between two segments,
+   * and a hole is not audio.
+   *
+   * `segments` is optional so a caller with no document still gets the trim; when it is empty the trim is the range.
+   */
+  const playable: { start: number; end: number }[] = (segments.length > 0
+    ? segments
+        .map((segment) => ({ start: segment.source_start_us / 1_000_000, end: segment.source_end_us / 1_000_000 }))
+        .sort((a, b) => a.start - b.start)
+        // Two segments that touch are one continuous stretch of sound, so merge them before drawing.
+        .reduce<{ start: number; end: number }[]>((merged, range) => {
+          const last = merged[merged.length - 1];
+          if (last && range.start <= last.end + 1e-6) last.end = Math.max(last.end, range.end);
+          else merged.push({ ...range });
+          return merged;
+        }, [])
+    : [{ start: trim.start, end: trim.end }])
+    .map((range) => ({ start: Math.max(range.start, trim.start), end: Math.min(range.end, trim.end) }))
+    .filter((range) => range.end > range.start);
+  if (playable.length === 0) return [];
+
+  /**
+   * A block spanning `[a, b]` in SOURCE SECONDS, clipped to the trim. Returns null when the span is empty after clipping,
+   * so callers can push unconditionally and never emit a zero-width block.
+   */
+  const piece = (a: number, b: number, kind: Block["kind"], label: string, id: string): Block[] => {
+    // Split the span against every surviving range, because a removed gap in the middle of a span is not audio. Without
+    // this, cutting 13s..18s out left the lane drawing straight across it.
+    const out: Block[] = [];
+    playable.forEach((range, rangeIndex) => {
+      const start = Math.max(a, range.start);
+      const end = Math.min(b, range.end);
+      if (!(end > start)) return;
+      const left = clamp01((start - strip.from) / span);
+      const right = clamp01((end - strip.from) / span);
+      if (!(right > left)) return;
+      out.push({ id: `${id}-${rangeIndex}`, label, left, width: right - left, hidden: false, kind });
+    });
+    return out;
+  };
+
+  // Turned all the way down: one muted span, because nothing in the trim plays.
+  if ((audio?.gain_db ?? 0) <= MUTE_DB) {
+    // Still split by the surviving ranges: a muted clip with a gap cut out has no sound over that gap either.
+    return playable.flatMap((range, i) => {
+      const left = clamp01((range.start - strip.from) / span);
+      const right = clamp01((range.end - strip.from) / span);
+      return right > left
+        ? [{ id: `audio-muted-${i}`, label: `muted ${audioLabel(audio)}`.trim(), left, width: right - left,
+             hidden: false, kind: "muted" as const }]
+        : [];
+    });
+  }
+
+  // A span with no speech, inside the trim, per the transcript. Words are already in source seconds.
+  const speech = words
+    .map((word) => ({ s: Math.round(word.s * 1_000_000), e: Math.round(word.e * 1_000_000) }))
+    .filter((word) => word.e > trim.start * 1_000_000 && word.s < trim.end * 1_000_000)
+    .sort((a, b) => a.s - b.s);
+
+  if (speech.length === 0) {
+    // No transcript, or nothing said inside the trim: what survives is audio, and we claim no more than that.
+    return playable.flatMap((range, i) => {
+      const left = clamp01((range.start - strip.from) / span);
+      const right = clamp01((range.end - strip.from) / span);
+      return right > left
+        ? [{ id: `audio-${i}`, label: audioLabel(audio), left, width: right - left, hidden: false, kind: "audio" as const }]
+        : [];
+    });
+  }
+
+  const blocks: Block[] = [];
+  // Source seconds. The cursor starts at the trim's leading edge, because nothing before it plays.
+  let cursor = trim.start;
+  const label = audioLabel(audio);
+  speech.forEach((word, index) => {
+    const startS = word.s / 1_000_000;
+    const endS = word.e / 1_000_000;
+    if ((startS - cursor) * 1_000_000 >= SILENCE_US) {
+      const silent = piece(cursor, startS, "silence", "silent", `silence-${index}`);
+      if (silent.length > 0) { blocks.push(...silent); cursor = startS; }
+    }
+    // A gap shorter than the threshold is folded into the audio block rather than dropped: sound still plays there, and a
+    // dropped stretch would leave the lane with a hole it cannot explain.
+    const spoken = piece(cursor, endS, "audio", label, `audio-${index}`);
+    blocks.push(...spoken);
+    cursor = Math.max(cursor, endS);
+  });
+
+  // Anything after the last word, back to the trim end.
+  if ((trim.end - cursor) * 1_000_000 >= SILENCE_US) {
+    const tail = piece(cursor, trim.end, "silence", "silent", "silence-tail");
+    blocks.push(...tail);
+  } else {
+    // A short tail is still audible, so it stays audio.
+    const tail = piece(cursor, trim.end, "audio", label, "audio-tail");
+    blocks.push(...tail);
+  }
+
+  // A stretch that closes exactly at the trim end needs no tail; if nothing was produced at all, fall back to the trim.
+  return blocks;
+}
+
+/** One lane's blocks, for a caller that needs a single track rather than all four. */
+export function trackBlocksFor(
+  strip: { from: number; to: number },
+  document: {
+    captions?: { hidden?: string[] };
+    overlay?: { text?: string; from_us?: number; to_us?: number } | null;
+    audio?: { fade_in_ms?: number; fade_out_ms?: number; gain_db?: number };
+  },
+  words: Word[],
+  start: number,
+  end: number,
+  key: Track["key"],
+): Block[] {
+  return tracks(strip, document, words, start, end).find((track) => track.key === key)?.blocks ?? [];
+}
+
+/**
+ * The SOURCE range a block covers, in microseconds - the inverse of the fraction `blockOf` produced.
+ *
+ * This is what makes the audio lane actionable (DG3.4). `cutGap` indexes `segment.source_start_us`, so it needs SOURCE
+ * microseconds; handing it an OUTPUT instant would be off by every cut already made, and would throw or remove the wrong
+ * range. Measured on this checkout, for one segment 10s..30s, `cutGap(doc, 5_000_000, 7_000_000)` throws outright.
+ *
+ * Rounded because the strip is a float: a block drawn at 30.0000001% must not come back as a fractional microsecond and
+ * fail `cutGap`'s integer check.
+ */
+export function sourceRangeOf(strip: { from: number; to: number }, block: Block): { fromUs: number; toUs: number } {
+  const span = strip.to - strip.from;
+  return {
+    fromUs: Math.round((strip.from + block.left * span) * 1_000_000),
+    toUs: Math.round((strip.from + (block.left + block.width) * span) * 1_000_000),
+  };
+}
+
+/**
+ * Every track, in the order they stack. Video first because it is the clip itself; captions and text above it because that
+ * is where they sit on the picture; audio last.
+ */
+export function tracks(
+  strip: { from: number; to: number },
+  document: {
+    captions?: { hidden?: string[] };
+    overlay?: { text?: string; from_us?: number; to_us?: number } | null;
+    audio?: { fade_in_ms?: number; fade_out_ms?: number; gain_db?: number };
+    segments?: { source_start_us: number; source_end_us: number; output_start_us?: number }[];
+  },
+  words: Word[],
+  start: number,
+  end: number,
+): Track[] {
+  const hidden = document.captions?.hidden ?? [];
+  return [
+    { key: "video", label: "Clip", blocks: trimBlock(strip, start, end) },
+    { key: "captions", label: "Captions", blocks: captionBlocks(strip, words, hidden) },
+    { key: "text", label: "Text", blocks: textBlocks(strip, document.overlay) },
+    { key: "audio", label: "Audio", blocks: audioBlocks(strip, document.audio, { start, end }, words, document.segments ?? []) },
+  ];
+}

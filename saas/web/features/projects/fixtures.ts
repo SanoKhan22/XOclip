@@ -49,7 +49,18 @@ export const projects: Project[] = [
 
 export const statusLabel = { ready: "Ready", processing: "Processing", cancelled: "Cancelled", failed: "Failed" } as const;
 
-export function clipAsset(clip: Clip, extension: "jpg" | "mp4") {
+/**
+ * A still or a video for a clip that has no hosted grant — the sample files the fixture project ships with.
+ *
+ * Returns `undefined` when the clip has neither, and the type says so. It used to interpolate `clip.media` unconditionally,
+ * and a hosted clip has no `media`, so the result was `/sample/xoclip-demo-undefined.mp4`: a link that looks real, that
+ * nginx answers with its 404 HTML page, and that the browser saves as a broken `.mp4` (DG5.1).
+ *
+ * A caller that gets `undefined` must show nothing rather than a dead link.
+ */
+export function clipAsset(clip: Clip, extension: "jpg" | "mp4"): string | undefined {
   if (clip.assets) return extension === "jpg" ? clip.assets.cover : clip.assets.video;
+  // No fixture media name means no sample file exists for this clip.
+  if (!clip.media) return undefined;
   return `/sample/xoclip-demo-${clip.media}.${extension}`;
 }

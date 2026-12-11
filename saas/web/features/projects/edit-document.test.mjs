@@ -10,6 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditStore, _resetStoreForTests } from "./edit-document.ts";
+import { setOverlay, setCrop, setAudio, splitAt, setLayout, setCaptionStyle } from "./edit-operations.ts";
 
 function document() {
   return {
@@ -119,3 +120,32 @@ test("the four states are distinct", () => {
   store.markSaved(1, store.document);
   assert.equal(store.state, "saved");
 });
+
+// G3.5's own criterion: "Each feature adds an edit fixture, one expected frame or audio check on both surfaces, undo/redo
+// and fallback on device capability." Undo is generic, but the criterion is per feature - so each operation gets a fixture
+// proving it is undoable and redoable rather than assuming the generic stack covers it.
+const FEATURE_EDITS = [
+  ["text layer", (d) => setOverlay(d, { text: "HELLO", x: 0.5, y: 0.5, size: 0.1, colour: "#FFFFFF",
+                                        from_us: 0, to_us: 3_000_000 })],
+  ["custom reframe", (d) => setCrop(d, { x: 0.1, y: 0.1, w: 0.5, h: 0.5 })],
+  ["audio fades", (d) => setAudio(d, { fade_in_ms: 500, gain_db: -6 })],
+  ["split", (d) => splitAt(d, 2_000_000)],
+  ["layout", (d) => setLayout(d, "zoom")],
+  ["caption style", (d) => setCaptionStyle(d, "clean")],
+];
+
+for (const [name, apply] of FEATURE_EDITS) {
+  test(`a ${name} change is undoable and redoable`, () => {
+    const original = document();
+    const store = new EditStore(original, 0);
+    // The editor wraps this in `update(change)`; `apply` is the store's own entry point and takes a full document.
+    store.apply(apply(store.document));
+    const edited = JSON.parse(JSON.stringify(store.document));
+    assert.notDeepEqual(edited, original, `${name} must actually change the document`);
+
+    store.undo();
+    assert.deepEqual(store.document, original, `${name} undo must restore the previous document exactly`);
+    store.redo();
+    assert.deepEqual(store.document, edited, `${name} redo must reapply it`);
+  });
+}

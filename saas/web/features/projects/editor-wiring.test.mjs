@@ -74,7 +74,9 @@ test("the editor can put an edit on a file, and only on request", () => {
   // saved edit, so a creator could hide a word and never get a clip without it. Export is the one action that costs a
   // render, and it saves first so the file matches what was on screen.
   const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
-  assert.match(editor, /onExport\?:\s*\(changes: object\)/, "the editor must accept an export handler");
+  // G3.3.1: the handler now also receives the revision being exported, so the server can refuse a stale one.
+  assert.match(editor, /onExport\?:\s*\(changes: object, revision: number\)/,
+    "the editor must accept an export handler, and tell it which revision");
   assert.match(editor, /async function exportNow\(\)/, "there must be an export action");
   assert.match(editor, /await save\("manual"\)/, "the document is saved before it is rendered");
   assert.match(editor, /Export clip/, "the button says what it does");
@@ -88,12 +90,10 @@ test("export posts an idempotency key so a double click cannot bill twice", () =
 
 test("there is a full editor, and it is reached by asking for it", () => {
   // The owner's split, in their words: the quick dialog keeps "simple options" and the full editor is behind a button.
-  // In the reference that button is "Edit clip" in the action list and a pencil beside the clip's name.
-  assert.match(source, /Edit clip/, "the action that opens the full editor");
-  assert.match(source, /aria-label="Edit the caption text"/, "and the pencil beside the title");
-  assert.match(source, /ref=\{fullEditor\}/, "a second dialog, not a mode flag on the first");
-  assert.match(source, /studio-full-editor/);
-  assert.match(source, /fullEditor\.current\?\.showModal\(\)/);
+  assert.match(source, /onClick=\{\(\) => openEditor\(selected.id\)\}>\s*<Scissors[^>]*\/> Edit view/);
+  assert.match(source, /editorClipId === selected.id && <dialog ref=\{fullEditor\}/);
+  assert.match(source, /if \(element && !element.open\) element.showModal\(\)/);
+  assert.match(source, /if \(!fullEditor.current\?\.open\) setEditorClipId\(null\)/);
 });
 
 test("the editor has the reference's header: back, title, and a way out", () => {
@@ -138,4 +138,132 @@ test("correction did not get lost when the transcript became a flow", () => {
   assert.match(editor, /correctWord/, "the correction operation is still called");
   assert.match(editor, /Fix wording/, "and it is reachable");
   assert.match(editor, /clip-transcript-fix/);
+});
+
+test("the text layer has an authoring surface, and it edits the stored document", () => {
+  // G3.5.2 shipped renderable but with no way to create one. This is the gap closing: a control that writes the same
+  // `overlay` the painter draws and the renderer burns in - never a preview-only draft, because a draft is how a preview
+  // comes to disagree with its export.
+  assert.match(source, /function TextLayerField/);
+  assert.match(source, /<TextLayerField overlay=\{editorActions\?\.overlay \?\? null\}/);
+  assert.match(source, /studio-text-grid/, "a 3x3 position picker, not two free sliders");
+  assert.match(source, /aria-label="Text colour"/);
+  assert.match(source, /aria-label="Text size"/);
+  assert.doesNotMatch(source, /previewOnly/, "no preview-only state exists");
+});
+
+test("setting the text layer goes through the document, not local state", () => {
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /overlay: \(store\.document\.overlay as OverlayInput \| null\) \?\? null/);
+  assert.match(editor, /setOverlay: \(next\) => \{/);
+  assert.match(editor, /update\(\(document\) => setOverlay\(document, next\)\)/);
+});
+
+test("the reframe is drawn by the preview AND the renderer, from one stored crop", () => {
+  // Found by audit: geometry.crop was stored, validated and read by NEITHER surface. "Crop to 80%" wrote a value nothing
+  // drew, so a creator could crop and get an uncropped export with no error at any point.
+  const player = readFileSync(new URL("./clip-player.tsx", import.meta.url), "utf8");
+  assert.match(player, /document\.geometry\.crop/, "the preview reads the stored crop");
+  assert.match(player, /transform: `scale\(/, "and applies it as a transform on the video itself");
+
+  const render = readFileSync(new URL("../../../../studio/render.py", import.meta.url), "utf8");
+  assert.match(render, /def _crop_chain/, "the renderer has the equivalent");
+  assert.match(render, /crop_text, crop_w, crop_h = _crop_chain\(clip\.get\("crop"\)/, "and is called with the stored crop");
+
+  const exportPlan = readFileSync(new URL("../../../workers/export.py", import.meta.url), "utf8");
+  assert.match(exportPlan, /crop=_crop_of\(geometry\)/, "the plan carries it from the document to the renderer");
+});
+
+test("the length control describes the whole clip, not its first part", () => {
+  // A document with a removed gap has several segments. Reading `segments[0]` here showed the wrong length AND let
+  // `trim()` rebuild the document as one continuous range, silently undoing the cut.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /const pieces = piecesOf\(store\.document\)/);
+  assert.match(editor, /pieces\[0\]\.startUs/);
+  assert.match(editor, /pieces\[pieces\.length - 1\]\.endUs/);
+  assert.match(editor, /const clipSeconds = pieces\.reduce/, "the length is summed, not a span");
+  // The span between the outer bounds counts the removed gap as if it were still there.
+  assert.doesNotMatch(editor, /This clip is <b>\{formatClock\(\(segment\.source_end_us - segment\.source_start_us\)/);
+});
+
+test("the trim handler and the export payload use the outer bounds too", () => {
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  // `indexOf("setTrim:")` finds the TYPE declaration first, so this anchors on the implementation's own signature.
+  const from = editor.indexOf("setTrim: ({ start: nextStart, end: nextEnd }) =>");
+  assert.ok(from > 0, "the trim handler must exist");
+  const handler = editor.slice(from, from + 1200);
+  assert.match(handler, /const outerStart = pieces\[0\]\.startUs/, "the trim's other edge is the clip's, not the piece's");
+  const exporter = editor.slice(editor.indexOf("async function exportNow"));
+  assert.match(exporter, /const pieces = piecesOf\(store!\.document\)/);
+});
+
+test("the inspector renders the stored breakdown, in three distinct states", () => {
+  // G4.1 C1.1/C1.2. The panel used to say "We have no such split - the score is one number", which stopped being true the
+  // moment migration 0022 landed; the comment outlived the fact.
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /function BreakdownRows/);
+  assert.match(detail, /<BreakdownRows breakdown=/, "the inspector uses it");
+  assert.match(detail, /breakdown === "sparse"/, "sparse is named, not silently hidden");
+  assert.match(detail, /Not scored: \{missing\} of 4/);
+  assert.doesNotMatch(detail, /We have no such split/, "the stale claim must be gone");
+});
+
+test("a zero score is drawn as zero, not as 'Hand'", () => {
+  // The old badge used `clip.score ?? "Hand"`, so 0 would render as "Hand" - turning "judged worthless" into "unscored".
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /typeof clip\.score === "number" \? clip\.score/);
+  assert.doesNotMatch(detail, /\{clip\.score \?\? "Hand"\}/);
+});
+
+test("the breakdown survives the hosted-to-local mapping", () => {
+  // `?? undefined` would have collapsed an explicit null into absent, which is the distinction the server just made.
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /breakdown: c\.breakdown \?\? undefined, dimensions: c\.dimensions \?\? undefined/);
+});
+
+test("the timeline draws the document's trim, not the artifact row", () => {
+  // 4.4.02. The timeline was handed `selected.local.start`/`end`, which is the artifact's immutable range. A trim changed
+  // the document and the export, and the timeline went on drawing the original clip - the owner's "clip length I cannot
+  // adjust". The fix is that the editor publishes its live bounds and the timeline prefers them.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /trimStartUs: piecesOf\(store!\.document\)\[0\]\?\.startUs/);
+  assert.match(editor, /trimEndUs: piecesOf\(store!\.document\)\.at\(-1\)\?\.endUs/);
+
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /start=\{\(editorActions\?\.trimStartUs \?\?/,
+    "the timeline must prefer the live trim");
+  assert.match(detail, /end=\{\(editorActions\?\.trimEndUs \?\?/);
+});
+
+test("trim bounds come from the document even when it has several segments", () => {
+  // A gapped document's bounds are the OUTER edges of its pieces, which `piecesOf` gives and `segments[0]` did not.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  const block = editor.slice(editor.indexOf("trimStartUs:"));
+  assert.doesNotMatch(block.slice(0, 400), /segments\[0\]/);
+});
+
+test("a finished export is shown, not swallowed", () => {
+  // 4.6.01. `setExported(true)` ran on success and `exported` was read by NOTHING: the button said "Exporting…", returned to
+  // "Export", and that was all. The owner's "nothing is exporting, nothing is changing" was accurate - the render was
+  // dispatched and its result discarded.
+  const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
+  assert.match(editor, /^\s*exported: boolean;/m, "the editor must publish the outcome");
+  assert.match(editor, /^\s*exported,$/m, "and fill it in");
+
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  assert.match(detail, /editorActions\?\.exported &&/, "the header must render it");
+  assert.match(detail, /studio-export-done/, "and render it visibly");
+});
+
+test("the export confirmation offers the file", () => {
+  // "Exported" without a link leaves the creator to hunt for the download they just made.
+  const detail = readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8");
+  const block = detail.slice(detail.indexOf("studio-export-done"));
+  assert.match(block.slice(0, 400), /download/);
+});
+
+test("the full editor occupies space only while its dialog is open", () => {
+  const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.clip-dialog\.studio-full-editor:not\(\[open\]\)\s*\{\s*display: none;/);
+  assert.match(css, /\.clip-dialog\.studio-full-editor\[open\]\s*\{\s*display: flex;/);
 });

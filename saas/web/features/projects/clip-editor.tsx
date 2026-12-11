@@ -5,8 +5,13 @@ import { Clapperboard, Loader2, Redo2, Save, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap } from "./edit-operations";
-import { isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
+import { formatClockMs, parseClock } from "./clip-time";
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio,
+  zoomOf, cropForZoom, panCrop, resetCrop,
+         type AudioInput, type OverlayInput } from "./edit-operations";
+import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
+import { searchTranscript } from "./transcript-search";
+import { piecesOf } from "./player-time";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
 import { classifyLoadFailure, loadMessage, shouldRetry, type LoadFailure } from "./edit-load";
@@ -52,6 +57,20 @@ export const STATE_LABEL: Record<EditState, string> = {
  * without the store becoming React state (it is a ref on purpose; see below).
  */
 export type EditorActions = {
+  /** Move the text layer to a stored position, for a drag on the canvas (4.3.02). */
+  moveOverlay: (x: number, y: number) => void;
+  /** Move the text layer's span on the timeline, in document microseconds (DG4.2). */
+  moveOverlaySpan: (fromUs: number, toUs: number) => void;
+  /** Cut a silence out of the clip, in SOURCE microseconds (DG3.4). Same operation as the transcript's pause chip. */
+  removeSilence: (fromUs: number, toUs: number) => void;
+  /**
+   * Whether the last export finished.
+   *
+   * `setExported(true)` ran on success and `exported` was never read by anything: the button said "Exporting…", went back to
+   * "Export", and nothing else happened. The owner's "nothing is exporting, nothing is changing" was exactly right - the
+   * work was being dispatched and the result thrown away. Published here so the header can say so and offer the file.
+   */
+  exported: boolean;
   version: number;
   undo: () => void;
   redo: () => void;
@@ -64,21 +83,61 @@ export type EditorActions = {
   conflict: boolean;
   exporting: boolean;
   state: EditState;
+  /**
+   * The clip's CURRENT bounds, in microseconds, from the document rather than from the artifact row.
+   *
+   * `project-detail.tsx` used to hand the timeline `selected.local.start`/`end`, which is the artifact's immutable range: a
+   * trim changed the document, the exporter honoured it, and the timeline went on drawing the original clip. That is the
+   * owner's "clip length I cannot adjust" - the control moved, the picture did not.
+   */
+  trimStartUs: number;
+  trimEndUs: number;
+  /** The ARTIFACT's own start/end, the only range with footage in it. A trim can widen back to these, never past. */
+  boundsStartUs: number;
+  boundsEndUs: number;
   // The two things the reference's right rail offers that we actually have.
   captionStyle: string;
   layout: string;
+  /** The crop window's zoom, 1 = the whole frame. */
+  cropZoom: number;
+  /** Set the zoom, keeping the centre the creator panned to. */
+  setCropZoom: (zoom: number) => void;
+  /** Nudge the crop window by a fraction of the source. */
+  panCropBy: (dx: number, dy: number) => void;
+  /** Back to the whole frame. Removes the crop rather than storing a full-frame one. */
+  resetCropTo: () => void;
   setCaptionStyle: (name: string) => void;
   setLayout: (name: string) => void;
+  /** The output aspect, as stored: "9:16", "1:1", "16:9" or "4:5". */
+  aspect: string;
+  setAspect: (name: string) => void;
+  /** The output height profile: "480p", "720p", "1080p" or "4k". */
+  resolution: string;
+  setResolution: (name: string) => void;
   /** Move one edge of the trim, from the timeline's handles. */
   setTrim: (next: { start?: number; end?: number }) => void;
+  /** The text layer as stored, or null. Published so the editor's panel can edit it like any other setting. */
+  overlay: OverlayInput | null;
+  setOverlay: (next: OverlayInput | null) => void;
+  /** Fades and gain, as stored. Published so the panel can edit them like any other setting. */
+  audio: AudioInput;
+  setAudio: (next: AudioInput) => void;
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onActions, playhead }: {
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onExported, onActions, playhead }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
   /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
   onPreview?: (preview: Preview | null) => void;
-  /** Renders the saved document to a new MP4. The only action in the editor that costs a render. */
-  onExport?: (changes: object) => Promise<void>;
+  /**
+   * Renders the saved document to a new MP4. The only action in the editor that costs a render.
+   *
+   * `revision` travels with the request so the server renders the revision the creator was looking at. Without it a
+   * second tab could move head between the press and the worker picking the row up, and the file would not be the one
+   * that was approved.
+   */
+  onExport?: (changes: object, revision: number) => Promise<void>;
+  /** Called once the export was ACCEPTED, so the caller can record the outcome event (G4.5). */
+  onExported?: () => void;
   /** Publishes undo/redo/save/export so the header can draw them where the reference puts them. */
   onActions?: (actions: EditorActions) => void;
   /** The playhead in SOURCE seconds, so spoken words can be marked. Null before the player has reported one. */
@@ -99,6 +158,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   const attempts = useRef(0);
   const [hiddenOnly, setHiddenOnly] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [query, setQuery] = useState("");
   const [autosave, setAutosave] = useState(false);
   const [proxy, setProxy] = useState<{ url: string; kind: string; fallback: boolean } | null>(null);
   const saver = useRef<Autosaver | null>(null);
@@ -202,6 +262,12 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     if (!onActions || !store) return;
     onActions({
       version: renderTick,
+      trimStartUs: piecesOf(store!.document)[0]?.startUs ?? 0,
+      trimEndUs: piecesOf(store!.document).at(-1)?.endUs ?? 0,
+      // `coverage` is what the proxy covers, and the proxy is encoded from the artifact's window. It is therefore the
+      // widest range the editor can legitimately grow a trim back to.
+      boundsStartUs: coverage?.startUs ?? 0,
+      boundsEndUs: coverage?.endUs ?? 0,
       undo: () => { store.undo(); rerender(); },
       redo: () => { store.redo(); rerender(); },
       save: () => void save(),
@@ -212,22 +278,68 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       saving: store.state === "saving",
       conflict: store.state === "conflict",
       exporting,
+      exported,
       state: store.state,
       captionStyle: String((store.document.geometry as Record<string, unknown>).caption_style ?? "bounce"),
       layout: String((store.document.geometry as Record<string, unknown>).layout ?? "blur"),
+      aspect: String((store.document.geometry as Record<string, unknown>).aspect ?? "9:16"),
+      resolution: String((store.document.geometry as Record<string, unknown>).resolution ?? "1080p"),
+      setAspect: (name) => edit((document) => ({
+        ...document, geometry: { ...document.geometry, aspect: name },
+      })),
+      setResolution: (name) => edit((document) => ({
+        ...document, geometry: { ...document.geometry, resolution: name },
+      })),
+      cropZoom: zoomOf(store.document.geometry.crop as { w?: number } | undefined),
+      setCropZoom: setCropTo,
+      panCropBy: (dx, dy) => edit((document) => panCrop(document, dx, dy)),
+      resetCropTo: () => edit(resetCrop),
       setCaptionStyle: (name) => { update((document) => setCaptionStyle(document, name)); setError(""); },
       setLayout: (name) => {
         try { update((document) => setLayout(document, name)); setError(""); }
         catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }
       },
+      audio: (store.document.audio as AudioInput) ?? {},
+      setAudio: (next) => {
+        try { update((document) => setAudio(document, next)); setError(""); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : "Those audio settings aren’t valid."); }
+      },
+      overlay: (store.document.overlay as OverlayInput | null) ?? null,
+      setOverlay: (next) => {
+        try { update((document) => setOverlay(document, next)); setError(""); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : "That text layer isn’t valid."); }
+      },
+      moveOverlay: (x, y) => {
+        const current = store.document.overlay;
+        if (!current) return;
+        // Position only: a drag must not disturb the text, colour or timing.
+        edit((document) => setOverlay(document, { ...(current as OverlayInput), x, y }));
+      },
+      moveOverlaySpan: (fromUs, toUs) => {
+        const current = store.document.overlay;
+        if (!current) return;
+        // Timing only, for the same reason: dragging the bar on the timeline says WHEN the title is up, not what it says.
+        edit((document) => setOverlay(document, { ...(current as OverlayInput), from_us: fromUs, to_us: toUs }));
+      },
+      removeSilence: (fromUs, toUs) => {
+        // The timeline's silence block and the transcript's pause chip must be the SAME edit (DG3.4), so both go through
+        // `cutGap` with SOURCE microseconds. `setTrim` above already uses `update` for the same reason: an undo step and
+        // an autosave touch are part of what makes an edit real.
+        edit((document) => cutGap(document, fromUs, toUs));
+      },
       setTrim: ({ start: nextStart, end: nextEnd }) => {
-        // One edge at a time: the segment already carries the other one, so passing both would fight the stored value.
-        const segment = store.document.segments[0];
-        if (!segment) return;
+        // One edge at a time: the document already carries the other one, so passing both would fight the stored value.
+        // The edges are the OUTER bounds, not segments[0]'s: on a document with a removed gap, using the first segment's
+        // far edge would rebuild the clip as one continuous range and silently undo the cut.
+        const pieces = piecesOf(store.document);
+        if (pieces.length === 0) return;
+        const outerStart = pieces[0].startUs;
+        const outerEnd = pieces[pieces.length - 1].endUs;
         try {
           update((document) => trim(document,
-            nextStart !== undefined ? Math.round(nextStart * 1_000_000) : segment.source_start_us,
-            nextEnd !== undefined ? Math.round(nextEnd * 1_000_000) : segment.source_end_us));
+            nextStart !== undefined ? Math.round(nextStart * 1_000_000) : outerStart,
+            nextEnd !== undefined ? Math.round(nextEnd * 1_000_000) : outerEnd,
+            { boundsStartUs: coverage?.startUs, boundsEndUs: coverage?.endUs }));
           setError("");
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : "That trim isn’t valid.");
@@ -244,6 +356,21 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   }
   const store = storeRef.current;
   if (!store) return <p role="status">Loading the edit…</p>;
+
+  // Crop/zoom state, read from the document rather than held locally, so undo and a reopened editor agree with the picture.
+  const cropZoom = zoomOf(store?.document.geometry.crop as { w?: number } | undefined);
+  function setCropTo(zoom: number) {
+    // Zooming keeps the centre the creator already panned to, so a zoom does not silently jump back to the middle.
+    const current = store?.document.geometry.crop as { x?: number; y?: number; w?: number; h?: number } | undefined;
+    const centreX = current ? (current.x ?? 0) + (current.w ?? 1) / 2 : 0.5;
+    const centreY = current ? (current.y ?? 0) + (current.h ?? 1) / 2 : 0.5;
+    if (zoom <= 1) edit(resetCrop);
+    else edit((document) => setCrop(document, cropForZoom(zoom, centreX, centreY)));
+  }
+  function edit(change: (document: EditDocument) => EditDocument) {
+    try { update(change); setError(""); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "That change isn’t valid."); }
+  }
 
   function update(change: (document: EditDocument) => EditDocument) {
     // The operations return a whole document, so apply it as a full replacement. Going through `apply` keeps history
@@ -265,18 +392,31 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     setExported(false);
     setError("");
     try {
-      await save("manual");
+      // Export reads the SAVED document. Continuing after a failed save would send the revision from before the edit, and
+      // the server would render a file that does not match the screen - quietly, since it succeeds.
+      const saved = await save("manual");
+      if (!saved) {
+        setError("This edit is not saved, so exporting would render an older version. Save it, then export.");
+        return;
+      }
       if (store?.state === "conflict") {
         setError("Resolve the conflicting save before exporting, so the file matches what you see.");
         return;
       }
+      const pieces = piecesOf(store!.document);
       await onExport({
-        start: store!.document.segments[0].source_start_us / 1_000_000,
-        end: store!.document.segments[0].source_end_us / 1_000_000,
+        // The OUTER bound of the clip, which is what these flat fields mean. A document with a removed gap has several
+        // segments, and `segments[0]` alone would have described only the first of them. The document is authoritative
+        // anyway - the server renders from `clip_edits` - so this is a summary, not the instruction.
+        start: (pieces[0]?.startUs ?? 0) / 1_000_000,
+        end: (pieces[pieces.length - 1]?.endUs ?? 0) / 1_000_000,
         style: (store!.document.geometry.caption_style as string) ?? undefined,
         layout: (store!.document.geometry.layout as string) ?? undefined,
-      });
+      }, store!.revision);
       setExported(true);
+      // The outcome event (G4.5 C5.3), AFTER the server accepted. An export that was refused is not an outcome, and
+      // counting it would teach the ranking from something that did not happen.
+      onExported?.();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Couldn’t export this clip.");
     } finally {
@@ -284,7 +424,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     }
   }
 
-  async function save(mode: "manual" | "auto" = "manual") {
+  /**
+   * Save the document.
+   *
+   * Returns whether it actually saved. Export depends on that answer: a failed save used to set a message and return
+   * normally, so the export went ahead with the revision from BEFORE the edit and the file did not match the screen.
+   */
+  async function save(mode: "manual" | "auto" = "manual"): Promise<boolean> {
     const current = store!;
     current.markSaving();
     rerender();
@@ -302,19 +448,24 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         current.markSaved(outcome.revision, outcome.document);
         clearDraft(window.sessionStorage, draft.current);
         saver.current?.cancel();
-      } else if (outcome.kind === "conflict") {
+        return true;
+      }
+      if (outcome.kind === "conflict") {
         current.markConflict(outcome.head ?? { revision: current.revision, document: current.document });
         // Autosaving through a conflict would overwrite the other tab without anyone choosing to.
         saver.current?.suspend();
-      } else {
-        setError(outcome.message);
-        if (mode === "auto") saver.current?.suspend();
+        return false;
       }
+      setError(outcome.message);
+      if (mode === "auto") saver.current?.suspend();
+      return false;
     } catch {
       setError("Couldn’t save. Check your connection and try again.");
       if (mode === "auto") saver.current?.suspend();
+      return false;
+    } finally {
+      rerender();
     }
-    rerender();
   }
 
   async function reloadHead() {
@@ -322,9 +473,26 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     await load();
   }
 
-  const segment = store.document.segments[0];
+  // The clip's OUTER bounds, not `segments[0]`'s. A document with a removed gap has several segments, and the length
+  // control describes the whole clip - using the first piece's far edge here would have shown the wrong length and let
+  // `trim()` rebuild the document as one continuous range, silently undoing the cut.
+  const pieces = piecesOf(store.document);
+  const segment = pieces.length === 0 ? null
+    : { source_start_us: pieces[0].startUs, source_end_us: pieces[pieces.length - 1].endUs };
+  const clipSeconds = pieces.reduce((total, piece) => total + (piece.endUs - piece.startUs), 0) / 1_000_000;
   const visible = words.filter((word) => !hiddenOnly || store.document.captions.hidden.includes(word.id));
   const flow = transcriptFlow(visible);
+  // The transcript covers the whole source video; the clip plays one window of it. A chip outside that window used to be
+  // offered and then throw when pressed, which reads as a click that did nothing (DG3.5).
+  const clipWindow = segment
+    ? { start: segment.source_start_us / 1_000_000, end: segment.source_end_us / 1_000_000 }
+    : null;
+  const cuttable = new Set(
+    cuttablePauses(flow, clipWindow).map((pause) => `${pause.at}:${pause.until}`));
+  // Matching runs over every word, not just the visible ones: a creator searching for a word they hid needs to find it.
+  // `store` is non-null past the loading guard above; the empty-list default is only so this cannot run before it exists.
+  const hits = query.trim() === "" || !store ? [] : searchTranscript(store.document, words, query);
+  const matched = new Set(hits.map((hit) => hit.id));
 
 
   return (
@@ -396,7 +564,55 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
                 catch (failure) { setError(failure instanceof Error ? failure.message : "That trim isn’t valid."); }
               }} />
           </label>
-          <p className="sub">This clip is <b>{formatClock((segment.source_end_us - segment.source_start_us) / 1_000_000)}</b> long.</p>
+          {/* The exact fields (4.4.02). The sliders above are for "a bit later"; these are for "1:02.500", which a slider
+              with a 0.1 step cannot express and the old `0:15` clock could not show. */}
+          <div className="clip-edit-times">
+            <label>
+              <span>Start</span>
+              <input type="text" inputMode="decimal" aria-label="Clip start time"
+                defaultValue={formatClockMs(segment.source_start_us / 1_000_000)}
+                key={`start-${segment.source_start_us}`}
+                onBlur={(event) => {
+                  const typed = parseClock(event.currentTarget.value);
+                  if (typed === null) {
+                    // Put the real time back: leaving a refused value in the field reads as an accepted edit.
+                    event.currentTarget.value = formatClockMs(segment.source_start_us / 1_000_000);
+                    setError("That isn’t a time. Write it like 1:02.5.");
+                    return;
+                  }
+                  try {
+                    update((document) => trim(document, Math.round(typed * 1_000_000), segment.source_end_us));
+                    setError("");
+                  } catch (failure) {
+                    event.currentTarget.value = formatClockMs(segment.source_start_us / 1_000_000);
+                    setError(failure instanceof Error ? failure.message : "That trim isn’t valid.");
+                  }
+                }} />
+            </label>
+            <label>
+              <span>End</span>
+              <input type="text" inputMode="decimal" aria-label="Clip end time"
+                defaultValue={formatClockMs(segment.source_end_us / 1_000_000)}
+                key={`end-${segment.source_end_us}`}
+                onBlur={(event) => {
+                  const typed = parseClock(event.currentTarget.value);
+                  if (typed === null) {
+                    event.currentTarget.value = formatClockMs(segment.source_end_us / 1_000_000);
+                    setError("That isn’t a time. Write it like 1:02.5.");
+                    return;
+                  }
+                  try {
+                    update((document) => trim(document, segment.source_start_us, Math.round(typed * 1_000_000)));
+                    setError("");
+                  } catch (failure) {
+                    event.currentTarget.value = formatClockMs(segment.source_end_us / 1_000_000);
+                    setError(failure instanceof Error ? failure.message : "That trim isn’t valid.");
+                  }
+                }} />
+            </label>
+          </div>
+          <p className="sub">This clip is <b>{formatClockMs(clipSeconds)}</b> long.
+            {pieces.length > 1 && <> It plays in {pieces.length} parts.</>}</p>
           <details>
             <summary>Exact times</summary>
             <div className="clip-edit-pair">
@@ -421,6 +637,17 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         </fieldset>
       )}
 
+      {/* Search over the words we already hold: no request, no index (G3.5.6). The match count is shown because a search
+          that silently finds nothing is indistinguishable from a search that did not run. */}
+      <div className="clip-transcript-search">
+        <input value={query} onChange={(event) => setQuery(event.currentTarget.value)}
+          placeholder="Search the transcript" aria-label="Search the transcript" />
+        {query.trim() !== "" && (
+          <span className="clip-transcript-count" role="status">
+            {hits.length === 0 ? "No matches" : `${hits.length} ${hits.length === 1 ? "match" : "matches"}`}
+          </span>
+        )}
+      </div>
       <div className="clip-transcript-tools">
         <label className="clip-option-check">
           <input type="checkbox" checked={hiddenOnly} onChange={(event) => setHiddenOnly(event.target.checked)} />
@@ -443,8 +670,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       {/* The transcript as the reference draws it: running text, with a chip wherever the speaker stopped. Clicking a
           word still hides or shows it in the captions, which is the existing behaviour - only the shape changed. */}
       <div className="clip-transcript" role="group" aria-label="Transcript">
-        {flow.map((item) => item.kind === "pause" ? (
-          <button key={`pause-${item.at}`} type="button" className="clip-transcript-pause"
+        {flow.map((item) => item.kind === "pause" ? (() => {
+          // A pause outside this clip's own window is NOT drawn at all (DG3.6).
+          //
+          // It used to render as a struck-through span, and with 160 of them on a 15-second clip the transcript read as
+          // though someone had crossed out most of the video. A pause the clip does not contain is not information about
+          // this clip; the words around it still render, so the sentence reads normally.
+          if (!cuttable.has(`${item.at}:${item.until}`)) return null;
+          return <button key={`pause-${item.at}`} type="button" className="clip-transcript-pause"
             title={`Cut this ${pauseLabel(item.seconds)} of silence out of the clip`}
             aria-label={`Cut the ${pauseLabel(item.seconds)} of silence`}
             onClick={() => {
@@ -454,8 +687,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
               } catch (failure) {
                 setError(failure instanceof Error ? failure.message : "That pause can’t be cut.");
               }
-            }}>{pauseLabel(item.seconds)}</button>
-        ) : (() => {
+            }}>{pauseLabel(item.seconds)}</button>;
+        })() : (() => {
           const word = item.word;
           const hidden = store.document.captions.hidden.includes(word.id);
           const text = store.document.captions.text[word.id] ?? word.w;
@@ -473,7 +706,7 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           }
           return (
             <button key={word.id} type="button"
-              className={`clip-transcript-word${hidden ? " is-hidden" : ""}${isSpoken(word, playhead ?? null) ? " is-spoken" : ""}`}
+              className={`clip-transcript-word${hidden ? " is-hidden" : ""}${isSpoken(word, playhead ?? null) ? " is-spoken" : ""}${matched.has(word.id) ? " is-match" : ""}`}
               aria-pressed={!hidden} title={`${hidden ? "Show" : "Hide"} “${word.w}” in the captions`}
               onClick={() => update((document) => setHidden(document, word.id, !hidden))}>{text}</button>
           );
@@ -481,23 +714,9 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       </div>
 
 
-      {/* Caption style and Layout live in the editor's rail, next to the video, and the options there come from the same
-          table. They used to be drawn here as well, which is two controls for one setting. */}
-      <div className="clip-edit-pair">
-        <Button type="button" variant="secondary" className="px-2" onClick={() => {
-          try { update((document) => setCrop(document, { x: 0, y: 0, w: 0.8, h: 1 })); setError(""); }
-          catch (failure) { setError(failure instanceof Error ? failure.message : "That crop isn’t valid."); }
-        }}>Crop to 80%</Button>
-        {(store.document.geometry.crop as { w?: number } | undefined) !== undefined && (
-          <Button type="button" variant="secondary" className="px-2" onClick={() => {
-            try {
-              const next = { ...store.document };
-              delete (next.geometry as Record<string, unknown>).crop;
-              update(() => next); setError("");
-            } catch (failure) { setError(failure instanceof Error ? failure.message : "Couldn’t reset the crop."); }
-          }}>Reset crop</Button>
-        )}
-      </div>
+      {/* Crop and caption style now live in the inspector's tabs, which is where a creator looks for them. Keeping a second
+          copy here would be two controls for one setting - the defect the rail was built to remove. */}
+
     </section>
   );
 }

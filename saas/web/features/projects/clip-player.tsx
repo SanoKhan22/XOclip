@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
-import { playWindow, proxyToSource, shouldStop, type ProxyCoverage } from "./player-time";
+import { playWindow, proxyToSource, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
-  FRAME_H, FRAME_W, geometryOf, hexOf, LAYOUTS, styleOf, type Geometry, type Layout,
+  FRAME_H, FRAME_W, HOOK, geometryOf, hexOf, LAYOUTS, styleOf, type Geometry, type Layout,
 } from "./caption-style";
 import { activeGroup, groupWords, layoutLine, type Measure } from "./caption-layout";
+import { dragOverlayTo, hitOverlay, nudgeOverlay, overlayBounds, overlayBox, overlayOf, overlayVisibleAt } from "./overlay";
 import { SkipBack, SkipForward } from "lucide-react";
 
 /** Clock text for the transport. */
@@ -17,6 +18,8 @@ function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+const US = 1_000_000;
 
 /** Source time in SECONDS, which is what the caption painter works in. */
 function sourceSeconds(proxySeconds: number, coverage: ProxyCoverage): number {
@@ -39,6 +42,9 @@ function sourceSeconds(proxySeconds: number, coverage: ProxyCoverage): number {
  * so does this.
  */
 
+/** The selection ring's colour. Amber, the editor's accent, and distinct from every caption style's own colours. */
+const SELECTION_COLOUR = "#FF8B33";
+
 type Props = {
   src: string;
   document: EditDocument;
@@ -48,6 +54,13 @@ type Props = {
   onEnded?: () => void;
   /** Why the preview fell back to a rendered clip, when it did. */
   fallbackReason?: string;
+  onMediaError?: () => void;
+  /** Whether the text layer is the selected thing on the canvas (4.3.02). Drives the ring and what a drag moves. */
+  selected?: boolean;
+  /** Called with the new stored position while the layer is dragged. */
+  onDragLayer?: (x: number, y: number) => void;
+  /** Draw the platform safe-zone guides over the stage. Off for the small thumbnails. */
+  guides?: boolean;
   revision: number;
   /** Intrinsic source size, once known, so the layout geometry matches what the renderer will produce. */
   sourceSize?: { w: number; h: number } | null;
@@ -77,7 +90,8 @@ function makeMeasure(context: CanvasRenderingContext2D): Measure {
   };
 }
 
-export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, revision, sourceSize, onPosition, seekRequest }: Props) {
+export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, onMediaError, revision, sourceSize, onPosition, seekRequest,
+  selected = false, onDragLayer, guides = false }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
@@ -113,7 +127,16 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
   // The inner video box is the foreground band; the blurred fill (if any) is a CSS backdrop behind it. Doing the fill
   // with CSS rather than a canvas keeps cross-origin pixels out of the caption canvas, which is what makes it safe.
-  const isFill = layout === "blur" || layout === "zoom";
+  /**
+   * Whether to draw the blurred fill.
+   *
+   * `resolved.layout`, NOT the raw `layout`. `geometryOf` resolves the requested layout: a vertical or square source asked
+   * for "blur" is drawn as `crop`, because a fill of an already-vertical video gains nothing - and the renderer does the
+   * same (`studio/render.py::geometry`). Reading the raw value drew a blurred band with a shrunk foreground on top of a
+   * video the renderer had already filled the frame with. That is the owner's "we again did full frame plus blurred fill...
+   * it is making it more smaller": the preview composed an arrangement the export never had.
+   */
+  const isFill = resolved !== null && (resolved.layout === "blur" || resolved.layout === "zoom");
   const bandTop = resolved && isFill ? resolved.fgTop : 0;
   const bandH = resolved && isFill ? resolved.fgH : FRAME_H;
 
@@ -134,13 +157,45 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const context = canvasEl.getContext("2d");
     if (!context) return;
 
+    // The last frame left the drawing transform scaled. Clear in backing pixels.
+    context.resetTransform();
     context.clearRect(0, 0, canvasEl.width, canvasEl.height);
-    const visible = captionLines(document, words, atSeconds);
-    if (visible.length === 0) return;
 
     // Work in the renderer's 1080 x 1920 space, then scale to the box in one transform.
     const scale = (width / FRAME_W) * ratio;
     context.setTransform(scale, 0, 0, scale, 0, 0);
+
+    // The text layer is drawn BEFORE the early return below, because a clip with no captions on screen at this instant -
+    // or with captions switched off entirely - can still have a title card. Drawing it after the return would make the
+    // overlay disappear between caption groups.
+    const layer = overlayOf(document);
+    if (layer && overlayVisibleAt(layer, Math.round(atSeconds * 1_000_000))) {
+      const box = overlayBox(layer, FRAME_W, FRAME_H);
+      context.save();
+      context.fillStyle = layer.colour;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      // The same font the renderer uses for the overlay style row (`Style: Overlay`), so the faces match.
+      context.font = `${box.fontPx}px "${HOOK.font}", system-ui, sans-serif`;
+      // Same anchor as the renderer's \an5: the centre of the text, at the stored fraction of the frame.
+      context.fillText(layer.text, box.centreX, box.centreY, box.maxWidthPx);
+      // The selection ring. Without it there is no way to tell which layer a control is about to change, and the 9-point grid
+      // gives no feedback about what it moved.
+      if (selected) {
+        const bounds = overlayBounds(layer, FRAME_W, FRAME_H);
+        const pad = 10;
+        context.strokeStyle = SELECTION_COLOUR;
+        context.lineWidth = 3;
+        context.setLineDash([10, 6]);
+        context.strokeRect(bounds.left - pad, bounds.top - pad,
+                           bounds.width + pad * 2, bounds.height + pad * 2);
+        context.setLineDash([]);
+      }
+      context.restore();
+    }
+
+    const visible = captionLines(document, words, atSeconds);
+    if (visible.length === 0) return;
 
     // The moments the painter's line covers: every non-hidden word already begun, within its window.
     const hidden = new Set(document.captions.hidden);
@@ -236,6 +291,19 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     const paint = () => {
       if (stopped) return;
       const at = sourceSeconds(videoEl.currentTime, coverage);
+      // The proxy plays continuously, so a removed gap has to be skipped here or the preview shows footage the export
+      // cuts. `skipToAfterGap` answers null while inside a piece, so the common case costs one comparison.
+      // `at` is SOURCE seconds; the mapping works in microseconds. A null answer means "inside a piece", which is the
+      // normal case and costs one comparison.
+      const jump = skipToAfterGap(document, Math.round(at * 1_000_000));
+      if (jump !== null) {
+        const proxy = (jump - coverage.startUs) / 1_000_000;
+        // Only ever forwards: seeking backwards inside the frame loop would spin.
+        if (proxy > videoEl.currentTime) {
+          videoEl.currentTime = proxy;
+          scheduler.current.reset();
+        }
+      }
       draw(at);
       if (shouldStop(videoEl.currentTime, bounds)) {
         videoEl.pause();
@@ -281,19 +349,43 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   }, [draw, ready, coverage]);
 
   // A request from the timeline. Compared against the element's own time so re-rendering does not re-seek in a loop.
+  //
+  // `seekRequest` is SOURCE seconds, because that is the clock every caller speaks: word times from the transcript, trim
+  // edges and the playhead. The video element plays the PROXY, which starts at `coverage.startUs`. Assigning the request
+  // straight to `currentTime` was right only when the proxy happened to start at zero; for a clip cut from 00:10 of the
+  // source, a click at source 15s sought to proxy 15s = source 25s, ten seconds past the pointer (DG2.1). That is what
+  // made the editor feel unresponsive - the picture never landed where the click was.
   useEffect(() => {
     const videoEl = video.current;
     if (seekRequest === null || seekRequest === undefined || !videoEl || !ready) return;
-    if (Math.abs(videoEl.currentTime - seekRequest) < 0.05) return;
-    videoEl.currentTime = seekRequest;
+    const target = Math.max(0, sourceToProxy(seekRequest * US, coverage));
+    if (Math.abs(videoEl.currentTime - target) < 0.05) return;
+    videoEl.currentTime = target;
     scheduler.current.reset();
-    draw(sourceSeconds(seekRequest, coverage));
+    draw(sourceSeconds(target, coverage));
   }, [seekRequest, ready, coverage, draw]);
 
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }
     catch { window_.current = { fromSeconds: 0, toSeconds: 0 }; }
   }, [document, coverage, revision]);
+
+  // Repaint when the DOCUMENT changes, even while paused (DG3.1).
+  //
+  // Every other draw is triggered by a seek, a load or a resize, and the paint loop below only runs
+  // `if (!videoEl.paused)`. requestVideoFrameCallback fires for PRESENTED frames, and a paused video presents none - so
+  // nothing redrew when a creator changed a caption style, an overlay or a hidden word without playing. The style select
+  // updated and the canvas stayed byte-identical, which is exactly the reported "choosing a caption style does nothing".
+  //
+  // `draw` is in the dependency list and already closes over `document`, `words`, `style` and `layout`, so a change to any
+  // of them produces a new `draw` and re-runs this. `revision` covers a save, and `fontsReady` covers the first paint
+  // after the renderer's fonts arrive.
+  useEffect(() => {
+    if (!ready) return;
+    const videoEl = video.current;
+    scheduler.current.reset();
+    draw(sourceSeconds(videoEl?.currentTime ?? bounds.fromSeconds, coverage));
+  }, [draw, ready, coverage, revision]);
 
   // The blurred fill, drawn in CSS behind the sharp band. `blur(28px)` on a scaled copy is the browser equivalent of the
   // renderer's `scale=270:480, boxblur=6:2, scale=1080:1920, brightness=-0.14, saturation=1.15`.
@@ -309,6 +401,18 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   } : undefined;
 
   // Where the sharp band sits, as a fraction of the 1920-tall frame, so the same numbers hold at any box size.
+  // The custom reframe (G3.5.1). `geometry.crop` was stored and drawn by NOTHING here or in the renderer, so "Crop to 80%"
+  // wrote a value nobody read. This is the preview half; `studio/render.py::_crop_chain` is the export half, and both take
+  // the same fractions of the source.
+  const crop = document.geometry.crop as { x?: number; y?: number; w?: number; h?: number } | undefined;
+  const reframe = crop && crop.w && crop.h && (crop.w < 0.999 || crop.h < 0.999)
+    ? {
+        // Scale so the chosen window fills the box, then shift so its corner lands at the box corner.
+        transform: `scale(${1 / crop.w}, ${1 / crop.h}) translate(${-((crop.x ?? 0) * 100)}%, ${-((crop.y ?? 0) * 100)}%)`,
+        transformOrigin: "top left" as const,
+      }
+    : undefined;
+
   const bandStyle = isFill ? {
     position: "absolute" as const,
     left: 0,
@@ -320,10 +424,19 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
   return (
     <div className="clip-player">
+      {/* The safe-zone guides (Goals.md 4.5.01). Platforms crop a 9:16 clip at the top and bottom - a hook in the first
+          tenth of the frame is under the platform's header. Drawing the bound is the only way a creator can see that
+          before exporting, and they are guides: nothing is burned into the file. */}
+      {guides && (
+        <div className="clip-player-guides" aria-hidden="true">
+          <span className="clip-player-guide clip-player-guide--top" />
+          <span className="clip-player-guide clip-player-guide--bottom" />
+        </div>
+      )}
       {isFill && <video aria-hidden="true" className="clip-player-fill" src={src} tabIndex={-1} muted playsInline style={fillStyle} />}
       <div className={isFill ? "clip-player-band" : "clip-player-band-full"} style={bandStyle}>
         <video ref={video} src={src} playsInline preload="auto" controls={false} onClick={toggle}
-          style={isFill ? { width: "100%", height: "100%", objectFit: "cover" } : undefined}
+          style={{ width: "100%", height: "100%", objectFit: "cover", ...reframe }}
           onLoadedMetadata={() => {
             const videoEl = video.current;
             if (!videoEl) return;
@@ -335,7 +448,10 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             setPosition(target);
             setReady(true);
           }}
-          onError={() => setError("Couldn’t load the preview. The rendered clip is shown instead.")}
+          onError={() => {
+            if (onMediaError) onMediaError();
+            else setError("Couldn’t load the preview.");
+          }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onTimeUpdate={() => {
@@ -347,7 +463,56 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           }}
           onEnded={() => { setPlaying(false); onEnded?.(); }} />
       </div>
-      <canvas ref={canvas} className="clip-player-captions" aria-hidden="true" />
+      <canvas ref={canvas} className={selected ? "clip-player-captions is-selected" : "clip-player-captions"}
+        aria-hidden="true"
+        // Focusable only while a layer is selected: a canvas that always takes focus would swallow the arrow keys the page
+        // uses for scrolling, and the layer is the only thing here the keyboard can move.
+        tabIndex={selected ? 0 : undefined}
+        onKeyDown={(event) => {
+          // Move the text layer with the arrow keys (DG4.1). Shift takes a bigger step, which is the usual accelerator for
+          // "move it a visible amount"; the plain step is a fine nudge for lining text up with something in the frame.
+          if (!selected || !onDragLayer) return;
+          const layer = overlayOf(document);
+          if (!layer) return;
+          const step = event.shiftKey ? 0.05 : 0.01;
+          const deltas: Record<string, [number, number]> = {
+            ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+          };
+          const delta = deltas[event.key];
+          if (!delta) return;
+          // Stopping the default only for the keys actually handled: Tab and Escape must still reach the browser.
+          event.preventDefault();
+          const next = nudgeOverlay(layer.x, layer.y, delta[0], delta[1], step);
+          onDragLayer(next.x, next.y);
+        }}
+        onPointerDown={(event) => {
+          // Drag the text layer (4.3.02). The pointer is converted to FRAME pixels first, because the stored position is a
+          // fraction of the 1080x1920 frame and the canvas on screen is some other size.
+          if (!selected || !onDragLayer) return;
+          const layer = overlayOf(document);
+          if (!layer) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          const toFrame = (clientX: number, clientY: number) => ({
+            x: ((clientX - rect.left) / rect.width) * FRAME_W,
+            y: ((clientY - rect.top) / rect.height) * FRAME_H,
+          });
+          const start = toFrame(event.clientX, event.clientY);
+          // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer.
+          if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          const move = (moveEvent: PointerEvent) => {
+            const at = toFrame(moveEvent.clientX, moveEvent.clientY);
+            const next = dragOverlayTo(layer, FRAME_W, FRAME_H, at.x, at.y);
+            onDragLayer(next.x, next.y);
+          };
+          const up = () => {
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+          };
+          window.addEventListener("pointermove", move);
+          window.addEventListener("pointerup", up);
+        }} />
       {/* The reference's transport: skip to the start, play/pause, skip to the end, then the clock. The two skips were
           missing; before them the only way to get back to the beginning was to drag the scrubber by hand. */}
       <div className="clip-player-transport">

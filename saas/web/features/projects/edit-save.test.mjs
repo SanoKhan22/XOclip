@@ -8,7 +8,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { saveResult, draftKey, writeDraft, readDraft, clearDraft } from "./edit-save.ts";
+import { saveResult, draftKey, writeDraft, readDraft, clearDraft, prepareRevisionWrite, putRevision } from "./edit-save.ts";
+import { setLayout } from "./edit-operations.ts";
 
 function document(hidden = []) {
   return { schema_version: 1, segments: [{ source_start_us: 1_000_000, source_end_us: 5_000_000, output_start_us: 0 }],
@@ -91,3 +92,36 @@ class MapStorage {
   setItem(k, v) { this.map.set(k, v); }
   removeItem(k) { this.map.delete(k); }
 }
+
+test("one layout write keeps every other edit and retries the same mutation after a lost reply", async (t) => {
+  const existing = {
+    ...document(["w9"]),
+    captions: { hidden: ["w9"], text: { w1: "Edited" } },
+    geometry: { layout: "crop", crop: { x: 0, y: 0, w: 0.9, h: 0.9 } },
+    overlay: { kind: "text", text: "Existing overlay" },
+    marks: [1_000_000],
+  };
+  const expected = { ...existing, geometry: { ...existing.geometry, layout: "zoom" } };
+  const payload = { base_revision: 3, document: setLayout(existing, "zoom") };
+  const first = prepareRevisionWrite(payload);
+  const retry = prepareRevisionWrite({ ...payload }, first);
+  const writes = [];
+  const path = "/v1/workspaces/sample/jobs/job/clips/clip/edit";
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, path);
+    assert.equal(init.method, "PUT");
+    assert.equal(init.headers.Authorization, "Bearer fixture");
+    writes.push(JSON.parse(init.body));
+    if (writes.length === 1) throw new TypeError("Connection lost");
+    if (writes.length === 3) return Response.json({ head: { revision: 5, document: existing } }, { status: 409 });
+    return Response.json({ revision: 4, document: expected }, { status: 201 });
+  });
+  await assert.rejects(putRevision(path, "fixture", first), /Connection lost/);
+  assert.deepEqual(await putRevision(path, "fixture", retry), { kind: "saved", revision: 4, document: expected });
+  assert.deepEqual(writes, Array(2).fill({ base_revision: 3, mutation_id: first.mutationId, document: expected }));
+  const newBase = prepareRevisionWrite({ ...payload, base_revision: 4 }, retry);
+  assert.notEqual(newBase.mutationId, first.mutationId);
+  assert.deepEqual(await putRevision(path, "fixture", newBase),
+    { kind: "conflict", head: { revision: 5, document: existing } });
+  assert.equal(writes.length, 3);
+});

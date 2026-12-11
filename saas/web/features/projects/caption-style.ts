@@ -51,6 +51,16 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
     key: "hype", label: "Hype", font: "Anton", size: 152,
     base: "FFFFFF", active: "3C3CFF", strong: "00D7FF", outline: 7, pop: 114, upper: true, per: 2,
   },
+  // `per: 1` modes (Goals.md 4.2.02). The product had no way to ask for one word at a time: every style showed 2-4, so the
+  // dominant short-form look was unavailable. These change the WORD COUNT rather than only the colour.
+  one: {
+    key: "one", label: "One word", font: "Poppins ExtraBold", size: 168,
+    base: "FFFFFF", active: "FFE066", strong: "FFFFFF", outline: 8, pop: 118, upper: true, per: 1,
+  },
+  onecalm: {
+    key: "onecalm", label: "One word calm", font: "Archivo Black", size: 156,
+    base: "FFFFFF", active: "FFFFFF", strong: "FFE066", outline: 6, pop: 104, upper: false, per: 1,
+  },
   clean: {
     key: "clean", label: "Clean", font: "Poppins ExtraBold", size: 100,
     base: "FFFFFF", active: "6BD7FF", strong: "FFFFFF", outline: 5, pop: 106, upper: false, per: 4,

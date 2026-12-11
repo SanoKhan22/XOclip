@@ -20,7 +20,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake, hideReason = false }: { hideReason?: boolean; hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake, hideReason = false, layoutViaEdit = false }: { layoutViaEdit?: boolean; hideReason?: boolean; hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const remake = useHostedRemake(hostedRemake, jobId, clip.id);
   const balance = useProcessingUsage(hostedRemake?.token ?? "", hostedRemake?.endpoint);
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
@@ -189,7 +189,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     <div className="local-clip-controls">
       {!hideReason && clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
-        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options}
+        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} layoutViaEdit={layoutViaEdit}
           onSaveDetails={hostedRemake ? saveDetails : undefined} remaining={balance.usage?.remaining_seconds}
           balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
         <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
@@ -271,11 +271,17 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   );
 }
 
-function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balanceError }: {
+function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balanceError, layoutViaEdit }: {
   clip: LocalClip; options: Data["options"]; disabled: boolean;
   onSaveDetails?: (form: HTMLFormElement) => void;
-  remaining?: number | null; balanceError: boolean;
+  remaining?: number | null; balanceError: boolean; layoutViaEdit: boolean;
 }) {
+  // The catalogues come from `GET …/clip-options`, and a failed request leaves them undefined. Dereferencing that
+  // threw "Cannot convert undefined or null to object" and took the WHOLE review page to its error boundary - so one
+  // failed options call made the clip uneditable and unexportable. The defaults are the renderer's own lists, so a
+  // degraded page still offers choices that can actually be drawn.
+  const styles = options?.styles ?? FALLBACK_STYLES;
+  const layouts = options?.layouts ?? FALLBACK_LAYOUTS;
   const [captions, setCaptions] = useState(clip.captions !== false);
   const [layout, setLayout] = useState(clip.layout || "blur");
   const [mode, setMode] = useState(clip.facecam_mode || "overlay");
@@ -291,13 +297,13 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">
         <label>Caption style<select name="style" disabled={!captions} defaultValue={clip.style || "bounce"}>
-          {Object.entries(options.styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          {Object.entries(styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>
-        <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
-          {Object.entries(options.layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select></label>
+        {!layoutViaEdit && <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
+          {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select></label>}
       </div>
-      <div hidden={layout !== "gameplay"} className="clip-edit-fields">
+      <div hidden={layoutViaEdit || layout !== "gameplay"} className="clip-edit-fields">
         <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
         </select></label>
@@ -352,3 +358,20 @@ function PostStatuses({ posts }: { posts: NonNullable<LocalClip["posts"]>[string
     </div>
   );
 }
+
+/**
+ * What the controls offer when the options request failed.
+ *
+ * These are `render.LAYOUTS` and the caption styles in `STYLES`, copied by hand because the browser cannot import Python.
+ * Keeping the ids identical matters: a fallback offering a layout the engine cannot draw would be a choice that produces a
+ * broken export rather than none.
+ */
+const FALLBACK_STYLES: Record<string, string> = {
+  bounce: "Bounce", hype: "Hype", clean: "Clean",
+};
+const FALLBACK_LAYOUTS: Record<string, string> = {
+  blur: "Full frame + blurred fill",
+  zoom: "Zoomed in + blurred fill",
+  crop: "Fill the screen (centre crop)",
+  gameplay: "Gameplay + facecam with placement options",
+};

@@ -10,10 +10,12 @@
  * and no audio peaks for a clip, so anything drawn would be decoration pretending to be data. The strip shows the real
  * span, the real trim and the real playhead, and the goal records the two missing parts rather than faking them.
  */
-import { useCallback, useRef } from "react";
-import { clockOf, fractionOf, narrow, secondsAt, targetFor, trimAfterDrag, type DragTarget } from "./clip-timeline-math";
+import { useCallback, useEffect, useRef } from "react";
+import { beginDrag, clockOf, fractionOf, narrow, secondsAt, spanAfterDrag, targetFor, trimAfterDrag, type DragTarget } from "./clip-timeline-math";
+import { sourceRangeOf, tracks } from "./timeline-tracks";
 
-export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek }: {
+export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek,
+  words, document, onWord, onMoveOverlay, onRemoveSilence }: {
   /** The strip's own span in source seconds; usually the proxy's coverage. */
   from: number;
   to: number;
@@ -26,6 +28,25 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   disabled?: boolean;
   onTrim: (next: { start?: number; end?: number }) => void;
   onSeek: (seconds: number) => void;
+  /** The clip's words, for the caption track. Absent until the transcript has loaded. */
+  words?: Array<{ id: string; w: string; s: number; e: number; }>;
+  /** The open document, for the text and audio tracks. */
+  // The open document. Typed loosely because the caller passes the whole `EditDocument`, whose captions and audio carry
+  // more fields than the tracks read; the tracks only consume the few named here.
+  // Typed as `unknown` on purpose: the caller passes the whole `EditDocument`, whose document is validated by `edl.py` and
+  // whose overlay is `unknown` until `overlayOf` narrows it. The tracks narrow it themselves, so this stays permissive here
+  // rather than casting at the call site.
+  document?: {
+    captions?: { hidden?: string[] };
+    overlay?: unknown;
+    audio?: { fade_in_ms?: number; fade_out_ms?: number };
+  };
+  /** Clicking a caption block seeks to that word and opens it for editing. */
+  onWord?: (id: string) => void;
+  /** Dragging the text bar moves when the title is up, in document microseconds (DG4.2). */
+  onMoveOverlay?: (fromUs: number, toUs: number) => void;
+  /** Cutting a silence out of the clip, in SOURCE microseconds (DG3.4). */
+  onRemoveSilence?: (fromUs: number, toUs: number) => void;
 }) {
   const track = useRef<HTMLDivElement | null>(null);
   const strip = narrow(from, to);
@@ -42,22 +63,31 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
     onTrim(trimAfterDrag(target, seconds, start, end, minSeconds));
   }, [strip, start, end, minSeconds, onTrim, onSeek]);
 
-  // One pointer handler for press, move and release: a drag that only listened while pressed is what stops a handle
-  // "sticking" to the cursor after the button is released outside the strip.
+  // One drag at a time, cancelled on unmount. The inline version put its listeners on `window` and removed them only on
+  // `pointerup`, so closing the editor mid-drag left them attached and the next move called setState on a dead component.
+  const drag = useRef<{ cancel: () => void } | null>(null);
+  useEffect(() => () => { drag.current?.cancel(); drag.current = null; }, []);
+
   const onPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (disabled) return;
     const fraction = at(event.clientX);
     const target = targetFor(strip, start, end, fraction);
     event.currentTarget.setPointerCapture(event.pointerId);
     apply(fraction, target);
-    const move = (moveEvent: PointerEvent) => apply(at(moveEvent.clientX), target);
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    drag.current?.cancel();
+    drag.current = beginDrag({
+      element: event.currentTarget as unknown as { releasePointerCapture?: (id: number) => void },
+      pointerId: event.pointerId,
+      at: (clientX: number) => at(clientX),
+      apply: (value: number) => apply(value, target),
+      target: window,
+      onDone: () => { drag.current = null; },
+    });
   }, [at, apply, disabled, strip, start, end]);
+
+  // The track model, narrowed to the strip. `words` and `document` are optional so a caller that has not loaded a
+  // transcript still gets the trim lane rather than nothing.
+  const lanes = tracks(strip, (document ?? {}) as Parameters<typeof tracks>[1], (words ?? []).map((word) => ({ ...word })), start, end);
 
   const startPct = fractionOf(strip, start) * 100;
   const endPct = fractionOf(strip, end) * 100;
@@ -77,9 +107,107 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
         <div className="clip-timeline-handle" style={{ left: `${endPct}%` }} aria-hidden="true" />
         {headPct !== null && <div className="clip-timeline-head" style={{ left: `${headPct}%` }} aria-hidden="true" />}
       </div>
+      {/* The other tracks, for Goals.md 4.5.02. Each block is where the thing it represents actually is: a caption block sits
+          over its word's own times and a text bar over the overlay's stored span. Clicking a caption block seeks to that
+          word, which is what makes the track useful rather than decorative. */}
+      {lanes.filter((lane) => lane.key !== "video").map((lane) => (
+        <div key={lane.key} className={`clip-timeline-lane clip-timeline-lane--${lane.key}`}>
+          <span className="clip-timeline-lane-name">{lane.label}</span>
+          <div className="clip-timeline-lane-body">
+            {lane.blocks.length === 0 && <span className="clip-timeline-lane-empty">nothing yet</span>}
+            {lane.blocks.map((block) => {
+              // The TEXT lane is draggable (DG4.2). It used to be `disabled` for every lane except captions, so the title
+              // bar could not be moved at all - even though the document stores `overlay.from_us`/`to_us` and the renderer
+              // honours both. Moving it changes WHEN the title is up; what it says is edited in the Text tab.
+              if (lane.key === "text" && onMoveOverlay && !disabled) {
+                const span = overlaySpan(document);
+                return (
+                  <button key={block.id} type="button" className="clip-timeline-block is-movable"
+                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                    onPointerDown={(event) => {
+                      if (!span) return;
+                      const box = event.currentTarget.getBoundingClientRect();
+                      if (box.width <= 0) return;
+                      // Where inside the bar the drag started, so the bar does not jump to the cursor on the first move.
+                      const grab = (event.clientX - box.left) / box.width;
+                      const grabUs = Math.max(0, Math.min(1, grab)) * (span.to_us - span.from_us);
+                      const element = event.currentTarget;
+                      element.setPointerCapture(event.pointerId);
+                      drag.current?.cancel();
+                      drag.current = beginDrag({
+                        element: element as unknown as { releasePointerCapture?: (id: number) => void },
+                        pointerId: event.pointerId,
+                        at: (clientX: number) => at(clientX),
+                        apply: (fraction: number) => {
+                          const next = spanAfterDrag(span.from_us, span.to_us, grabUs,
+                            secondsAt(strip, fraction), strip.to * 1_000_000);
+                          onMoveOverlay(next.from_us, next.to_us);
+                        },
+                        target: window,
+                        onDone: () => { drag.current = null; },
+                      });
+                    }}
+                    title={`Text: ${block.label} — drag to change when it appears`}
+                    aria-label={`Text layer from ${Math.round(block.left * 100)}% to ${Math.round((block.left + block.width) * 100)}%: ${block.label}`}>
+                    {block.label}
+                  </button>
+                );
+              }
+              // An audio block carries what it is a picture OF (DG3.3): a silent stretch must not look like sound.
+              const kind = block.kind ? ` is-${block.kind}` : "";
+              // A silence on the audio lane is a CONTROL, not a picture (DG3.4): clicking it removes the gap, the same edit
+              // the transcript's pause chip makes. Muted spans and plain audio are not cuttable, so they stay inert.
+              const cuttable = lane.key === "audio" && block.kind === "silence" && Boolean(onRemoveSilence) && !disabled;
+              if (cuttable) {
+                return (
+                  <button key={block.id} type="button"
+                    className={`clip-timeline-block is-cuttable${kind}`}
+                    style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                    onClick={(event) => {
+                      // The strip seeks on pointerdown further up this tree. Cutting must not also move the playhead, or
+                      // the picture jumps away from the edit the creator just made.
+                      event.stopPropagation();
+                      const range = sourceRangeOf(strip, block);
+                      onRemoveSilence?.(range.fromUs, range.toUs);
+                    }}
+                    // Keyboard users get the same action: the block is a real button, so Enter and Space already fire it.
+                    title={`${block.label} — click to cut this silence out of the clip`}
+                    aria-label={`Silence from ${Math.round(block.left * 100)}% to ${Math.round((block.left + block.width) * 100)}%: cut it out`}>
+                    {block.label}
+                  </button>
+                );
+              }
+              return (
+                <button key={block.id} type="button"
+                  className={`clip-timeline-block${block.hidden ? " is-hidden" : ""}${kind}`}
+                  style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%` }}
+                  disabled={disabled || !onWord || lane.key !== "captions"}
+                  onClick={() => onWord?.(block.id)}
+                  // A caption block is anchored to its word: it sits on that word's own timestamps, so moving it would
+                  // desync the caption from the speech it transcribes. Saying so beats a block that silently ignores drags.
+                  title={lane.key === "captions"
+                    ? `Captions: ${block.label} — follows the word, so it cannot be moved`
+                    : `${lane.label}: ${block.label}`}
+                  aria-label={`${lane.label} at ${Math.round(block.left * 100)}%: ${block.label}`}>
+                  {lane.key === "captions" ? block.label : ""}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
       <p className="clip-timeline-label">
         {clockOf(start)} – {clockOf(end)} · {clockOf(end - start)} long
       </p>
     </div>
   );
+}
+
+/** The text layer's stored span, or null when there is no layer. */
+function overlaySpan(document: { overlay?: unknown } | undefined): { from_us: number; to_us: number } | null {
+  const overlay = document?.overlay as { from_us?: number; to_us?: number } | null | undefined;
+  if (!overlay) return null;
+  const from = Number.isFinite(overlay.from_us) ? Number(overlay.from_us) : 0;
+  const to = Number.isFinite(overlay.to_us) ? Number(overlay.to_us) : from;
+  return to > from ? { from_us: from, to_us: to } : null;
 }
