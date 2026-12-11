@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from saas.data import artifacts, jobs, ops, remakes, workspaces
+from saas.data import artifacts, edits, jobs, ops, remakes, workspaces
 from saas.events import emit
 from saas.workers.remake import ClipEdit
 
@@ -25,6 +25,16 @@ class Remake(BaseModel):
     clip_id: str
     status: Literal["queued", "running", "done", "failed"]
     created_at: datetime
+
+
+class RemakeEntry(Remake):
+    """One row of an export history (G3.3.4).
+
+    `edit_revision` is nullable because rows created before 0033 have no pinned revision. Saying "null" there is more
+    honest than pretending they were pinned to revision 0.
+    """
+
+    edit_revision: int | None = None
 
 
 def _clip_for_member(conn, workspace_id, job_id, user_id, clip_id):
@@ -67,19 +77,45 @@ def latest(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn
 @router.post(CLIP_REMAKES, response_model=Remake, status_code=202)
 def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, request: Request,
            response: Response, background: BackgroundTasks, user_id: UserId, conn: Database,
-           key: Annotated[UUID, Header(alias="Idempotency-Key")]):
+           key: Annotated[UUID, Header(alias="Idempotency-Key")],
+           # `Annotated[int, Header(...)] | None` is NOT the same as `Annotated[int | None, Header(...)]`: with the
+           # union OUTSIDE the annotation FastAPI never registers the header, so it is always None and the 428 fires on
+           # every request - the stale-revision 409 could not be reached at all. Measured: the two forms return
+           # 99 and None respectively.
+           base_revision: Annotated[int | None, Header(alias="If-Match-Revision")] = None):
     if workspaces.get_for_user(conn, workspace_id, user_id) is None:
         raise HTTPException(404, "Workspace not found.")
     jobs.lock_admission(conn, workspace_id)
     clip = _clip_for_member(conn, workspace_id, job_id, user_id, clip_id)
     attempt_id = clip["attempt_id"]
     payload = edit.model_dump(mode="json", exclude_none=True)
+
+    # The export must render the revision the creator was looking at, not whatever the server happens to hold. Without
+    # this a second tab could move head between the creator pressing Export and the worker picking the row up, and the
+    # file would not match the preview they approved. Revision 0 means "nothing saved yet", which is what a clip derived
+    # from the render is, so it is a real answer rather than "unset".
+    head = edits.head(conn, workspace_id, attempt_id, clip_id)
+    head_revision = head["revision"] if head is not None else 0
+    if base_revision is None:
+        raise HTTPException(428, "Say which revision you are exporting. The clip is at revision "
+                                 f"{head_revision}; send If-Match-Revision.")
+    if base_revision != head_revision:
+        raise HTTPException(409, f"That clip changed since you opened it: it is at revision {head_revision}, "
+                                 f"not {base_revision}. Reload before exporting.")
     response.headers["Cache-Control"] = "no-store"
     existing = remakes.by_key(conn, workspace_id, user_id, key)
     if existing is not None:
         if (existing["attempt_id"], existing["clip_id"], existing["edit"]) != (attempt_id, clip_id, payload):
             raise HTTPException(409, "This idempotency key belongs to a different edit.")
         return existing
+
+    # The same document exported twice is one render, not two. The idempotency key only helps a client that reuses its
+    # key; a second press with a fresh key would otherwise charge the creator again for a file they already have. A
+    # remake that is still running is returned as-is so the caller polls rather than queues a duplicate.
+    same = remakes.by_document(conn, workspace_id, attempt_id, clip_id, payload)
+    if same is not None:
+        response.status_code = 200
+        return same
 
     settings = request.app.state.settings
     if settings.operator_emails is not None and ops.admission(conn, lock=True)["paused"]:
@@ -114,13 +150,29 @@ def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, reque
                 raise HTTPException(429, "This remake exceeds your remaining processing time. Use a shorter range or try again after midnight UTC.",
                                     headers={"Retry-After": str(retry_after)})
 
-    revision = remakes.create(conn, workspace_id, attempt_id, clip_id, user_id, key, payload)
+    # The revision the creator was looking at, stored with the row so the worker renders THAT one rather than whatever
+    # head has become by the time it claims. Without this the pin above guards the request and not the render.
+    revision = remakes.create(conn, workspace_id, attempt_id, clip_id, user_id, key, payload,
+                              edit_revision=head_revision)
     remakes.reserve_usage(conn, revision, user_id, seconds)
     background.add_task(emit, "remake.admitted", job_id=job_id, attempt_id=attempt_id,
                         component="api", clip_id=clip_id, remake_id=str(revision["id"]), processing_seconds=seconds)
     if request.app.state.remake_dispatch is not None:
         background.add_task(_notify, request.app.state.remake_dispatch, job_id, attempt_id, revision["id"])
     return revision
+
+
+@router.get(CLIP_REMAKES + "/history", response_model=list[RemakeEntry])
+def history(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, conn: Database,
+            response: Response):
+    """Every export of this clip, newest first.
+
+    Declared BEFORE the `/{remake_id}` route: FastAPI matches in declaration order, so a `{remake_id}` route declared
+    first would swallow "history" and answer 422 for a malformed UUID rather than serving this.
+    """
+    clip = _clip_for_member(conn, workspace_id, job_id, user_id, clip_id)
+    response.headers["Cache-Control"] = "no-store"
+    return remakes.history_for_clip(conn, workspace_id, clip["attempt_id"], clip_id)
 
 
 @router.get(CLIP_REMAKES + "/{remake_id}", response_model=Remake)

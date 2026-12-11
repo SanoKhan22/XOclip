@@ -1,5 +1,7 @@
 """Store workspace-scoped upload sessions in PostgreSQL."""
 
+from psycopg.types.json import Jsonb
+
 
 def create(conn, upload_id, workspace_id, user_id, filename, size, key, multipart_id):
     return conn.execute(
@@ -76,9 +78,16 @@ def for_member(conn, workspace_id, upload_id, user_id, *, lock=False):
     return conn.execute(query, (workspace_id, upload_id, user_id)).fetchone()
 
 
-def finish(conn, upload_id, status, etag=None, source_seconds=None):
+def finish(conn, upload_id, status, etag=None, source_seconds=None, media_facts=None):
+    """Settle an upload.
+
+    `media_facts` is the rotation/frame-rate/VFR record (G3.1.1). It is written with COALESCE so a settle path that did not
+    probe does not blank facts an earlier probe already stored - "not measured now" must not erase "measured before".
+    """
     return conn.execute(
-        """UPDATE xoclip.upload_sessions SET status = %s, object_etag = %s, source_seconds = %s
-        WHERE id = %s RETURNING *""",
-        (status, etag, source_seconds, upload_id),
+        """UPDATE xoclip.upload_sessions
+              SET status = %s, object_etag = %s, source_seconds = %s,
+                  media_facts = COALESCE(%s, media_facts)
+            WHERE id = %s RETURNING *""",
+        (status, etag, source_seconds, Jsonb(media_facts) if media_facts is not None else None, upload_id),
     ).fetchone()

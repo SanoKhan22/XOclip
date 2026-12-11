@@ -1,5 +1,6 @@
 """Workspace upload routes. Video bytes go directly to object storage."""
 
+import math
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -221,7 +222,14 @@ def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadD
 
     if obj["upload_id"] != str(upload_id):
         raise HTTPException(409, "The stored object does not match this upload.")
-    source_seconds = store.video_seconds(key, obj["etag"]) if obj["size"] == row["size_bytes"] else None
+    # One probe, not two: `media_facts` carries the duration as well as rotation, frame rate and the VFR flag, so the
+    # admission check below and the compositor downstream are reading the same measurement of the same bytes (G3.1.1).
+    facts = store.media_facts(key, obj["etag"]) if obj["size"] == row["size_bytes"] else None
+    # Rounded UP, matching `probe_mp4`: a 59.4 second file counts as 60, so the "at least 60 seconds" gate does not refuse
+    # a video that is a fraction short in the container but a full minute to a creator.
+    source_seconds = None
+    if facts is not None and facts.duration_seconds is not None:
+        source_seconds = max(1, math.ceil(facts.duration_seconds))
     if source_seconds is None:
         store.delete(key)
         uploads.finish(conn, upload_id, "rejected")
@@ -234,4 +242,5 @@ def finalize(workspace_id: UUID, upload_id: UUID, user_id: UserId, conn: UploadD
         uploads.finish(conn, upload_id, "rejected")
         return JSONResponse({"detail": f"This video is only {_clock(source_seconds)} long. Upload a video that is at "
                                        f"least {_clock(min_seconds)} long."}, status_code=422)
-    return _view(uploads.finish(conn, upload_id, "ready", obj["etag"], source_seconds))
+    return _view(uploads.finish(conn, upload_id, "ready", obj["etag"], source_seconds,
+                                media_facts=facts.as_dict() if facts is not None else None))

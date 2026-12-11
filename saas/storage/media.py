@@ -131,6 +131,19 @@ class MediaProbe:
     def oriented_height(self) -> int:
         return self.width if self.rotation in (90, 270) else self.height
 
+    def as_dict(self) -> dict:
+        """The record stored on the source row. The ORIENTED size, not the stored one, because every consumer downstream
+        wants the display size and a second place to remember the swap is a second place to get it wrong."""
+        return {
+            "oriented_width": self.oriented_width,
+            "oriented_height": self.oriented_height,
+            "rotation": self.rotation,
+            "frame_rate": self.frame_rate,
+            "variable_frame_rate": self.variable_frame_rate,
+            "has_audio": self.has_audio,
+            "duration_seconds": self.duration_seconds,
+        }
+
 
 def _rate(value) -> float | None:
     """ffprobe reports frame rates as a fraction, e.g. "30000/1001"."""

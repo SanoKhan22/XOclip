@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 SCHEMA_VERSION = 1
 
 # A correction is a short replacement for a misheard word, not a rewrite of the transcript.
 MAX_CORRECTION = 200
 # One overlay in v1, per the contract's "video segment list, captions and one overlay".
-ALLOWED_TOP_KEYS = {"schema_version", "segments", "captions", "geometry", "audio", "overlay", "source"}
+ALLOWED_TOP_KEYS = {"schema_version", "segments", "captions", "geometry", "audio", "overlay", "source", "marks"}
 
 
 class EdlError(ValueError):
@@ -85,6 +86,138 @@ def _normalise_captions(raw) -> dict:
     return {"hidden": list(hidden), "text": dict(text)}
 
 
+# A text layer is one pinned piece of text on top of the clip (Goals.md G3.5.2). The `overlay` key existed from the start
+# and was assigned through without validation, so a malformed overlay was stored and then silently ignored by the renderer.
+OVERLAY_KEYS = {"kind", "text", "x", "y", "size", "colour", "from_us", "to_us"}
+MAX_OVERLAY_TEXT = 280
+
+
+def _normalise_overlay(raw, total_us: int):
+    """One text layer, or None.
+
+    Position and size are FRACTIONS of the frame, not pixels. The same document has to draw correctly at 1080x1920 in the
+    browser, at 480x854 for a phone profile and at 2160x3840 for 4K; storing pixels would make the text tiny at one size and
+    enormous at another, and every consumer would need to know the frame to interpret it.
+
+    Times are output microseconds, half-open, the same convention as the segments.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EdlError("The overlay must be an object.")
+    unknown = set(raw) - OVERLAY_KEYS
+    if unknown:
+        raise EdlError(f"Unknown overlay field: {sorted(unknown)[0]}.")
+    if raw.get("kind") != "text":
+        # Named rather than inferred: a second kind later (an image, a shape) must not be guessed at from its fields.
+        raise EdlError("The only overlay we can draw is text.")
+
+    text = raw.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise EdlError("A text layer needs some text.")
+    if len(text) > MAX_OVERLAY_TEXT:
+        raise EdlError(f"Keep a text layer under {MAX_OVERLAY_TEXT} characters.")
+    if "\x00" in text:
+        raise EdlError("Text cannot contain a null character.")
+
+    def fraction(key: str, default: float) -> float:
+        value = raw.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise EdlError(f"The overlay's {key} must be a number.")
+        if not 0 <= value <= 1:
+            raise EdlError(f"The overlay's {key} is a fraction of the frame, between 0 and 1.")
+        return float(value)
+
+    size = fraction("size", 0.08)
+    if not 0.02 <= size <= 0.4:
+        raise EdlError("The overlay's text size is a fraction of the frame height, between 0.02 and 0.4.")
+
+    colour = raw.get("colour", "#FFFFFF")
+    if not isinstance(colour, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", colour):
+        raise EdlError("The overlay's colour must be a hex value like #FFFFFF.")
+
+    start = _int(raw.get("from_us", 0), "overlay start")
+    end = _int(raw.get("to_us", total_us), "overlay end")
+    if start < 0 or end <= start:
+        raise EdlError("The overlay must end after it starts.")
+    if end > total_us:
+        raise EdlError("The overlay runs past the end of the clip.")
+
+    return {"kind": "text", "text": text, "x": fraction("x", 0.5), "y": fraction("y", 0.15),
+            "size": size, "colour": colour.upper(), "from_us": start, "to_us": end}
+
+
+# Audio settings (Goals.md G3.5.3). Fades only, and only what the renderer can actually do: a gain envelope over the
+# clip's own audio. A music bed is a second input and a ducking rule, which is a different piece of work and is not
+# pretended here by storing a field nothing reads.
+AUDIO_KEYS = {"fade_in_ms", "fade_out_ms", "gain_db"}
+MAX_FADE_MS = 10_000
+
+
+def _normalise_audio(raw, total_us: int) -> dict:
+    """Fades and a gain trim, validated.
+
+    The `audio` key was accepted from the first schema and assigned through with `dict(raw.get("audio") or {})` - stored,
+    never checked. The overlay and the crop had the same shape of defect: a field a creator can set, that nothing validates
+    and nothing draws. This closes it for audio before the renderer reads it.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise EdlError("Audio settings must be an object.")
+    unknown = set(raw) - AUDIO_KEYS
+    if unknown:
+        raise EdlError(f"Unknown audio setting: {sorted(unknown)[0]}.")
+
+    total_ms = total_us / 1000
+    out = {}
+    for key in ("fade_in_ms", "fade_out_ms"):
+        if key not in raw:
+            continue
+        value = _int(raw[key], key)
+        if value < 0:
+            raise EdlError("A fade cannot be negative.")
+        if value > MAX_FADE_MS:
+            raise EdlError(f"A fade can be at most {MAX_FADE_MS // 1000} seconds.")
+        # Two fades longer than the clip cannot both happen; the renderer would produce silence.
+        out[key] = value
+    if out.get("fade_in_ms", 0) + out.get("fade_out_ms", 0) > total_ms:
+        raise EdlError("The fades are longer than the clip, so there would be no sound left in the middle.")
+
+    if "gain_db" in raw:
+        value = raw["gain_db"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise EdlError("The gain must be a number of decibels.")
+        if not -30 <= value <= 12:
+            raise EdlError("The gain must be between -30 and +12 decibels.")
+        out["gain_db"] = float(value)
+    return out
+
+
+def _normalise_marks(raw, total_us: int) -> list[int]:
+    """Split points in the output timeline (Goals.md G3.5.4).
+
+    A marking, not a cut: split points change nothing that plays, so they are kept without touching the segments. Validated
+    against the clip's own length, because a mark outside it would draw off the end of the timeline and could never be
+    dragged back.
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise EdlError("Marks must be a list of instants.")
+    out = []
+    for index, value in enumerate(raw):
+        instant = _int(value, f"mark {index}")
+        if instant <= 0 or instant >= total_us:
+            raise EdlError("A split has to be inside the clip.")
+        out.append(instant)
+    ordered = sorted(out)
+    for previous, current in zip(ordered, ordered[1:]):
+        if current - previous < 100_000:
+            raise EdlError("Two splits are too close together to tell apart.")
+    return ordered
+
+
 def _normalise_geometry(raw) -> dict:
     if raw is None:
         return {}
@@ -103,8 +236,28 @@ def _normalise_geometry(raw) -> dict:
                 if not -1 <= value <= 1:
                     raise EdlError("Crop values are fractions between 0 and 1.")
                 out.setdefault("crop", {})[key] = float(value)
+    # The layout is WHICH framing the clip uses. It was missing from this allowlist, so every "Apply" saved an edit
+    # without it and the creator saw the default come back - while the API answered 201 Created (DG1.2).
+    if "layout" in raw:
+        from studio.render import LAYOUTS
+
+        if str(raw["layout"]) not in LAYOUTS:
+            raise EdlError(f"Unknown layout {raw['layout']!r}. Choose one of {', '.join(LAYOUTS)}.")
+        out["layout"] = str(raw["layout"])
     if "aspect" in raw:
+        # Validated here rather than at the renderer: a ratio the renderer cannot draw must be a 422 naming the field, not a
+        # worker failure ten seconds later.
+        from saas.workers.interchange import RATIOS
+
+        if str(raw["aspect"]) not in RATIOS:
+            raise EdlError(f"Unknown aspect {raw['aspect']!r}. Choose one of {', '.join(RATIOS)}.")
         out["aspect"] = str(raw["aspect"])
+    if "resolution" in raw:
+        from saas.workers.interchange import PROFILE_HEIGHTS
+
+        if str(raw["resolution"]) not in PROFILE_HEIGHTS:
+            raise EdlError(f"Unknown resolution {raw['resolution']!r}. Choose one of {', '.join(PROFILE_HEIGHTS)}.")
+        out["resolution"] = str(raw["resolution"])
     if "caption_style" in raw:
         out["caption_style"] = str(raw["caption_style"])
     return out
@@ -125,13 +278,16 @@ class EdlDocument:
         version = raw.get("schema_version", SCHEMA_VERSION)
         if version != SCHEMA_VERSION:
             raise EdlError("That edit was made by a different version of the editor.")
+        segments = _normalise_segments(raw.get("segments"))
+        total_us = sum(s["source_end_us"] - s["source_start_us"] for s in segments)
         return {
             "schema_version": SCHEMA_VERSION,
-            "segments": _normalise_segments(raw.get("segments")),
+            "segments": segments,
             "captions": _normalise_captions(raw.get("captions")),
             "geometry": _normalise_geometry(raw.get("geometry")),
-            "audio": dict(raw.get("audio") or {}) if isinstance(raw.get("audio") or {}, dict) else {},
-            "overlay": raw.get("overlay"),
+            "audio": _normalise_audio(raw.get("audio"), total_us),
+            "overlay": _normalise_overlay(raw.get("overlay"), total_us),
+            "marks": _normalise_marks(raw.get("marks"), total_us),
             "source": dict(raw.get("source") or {}) if isinstance(raw.get("source") or {}, dict) else {},
         }
 

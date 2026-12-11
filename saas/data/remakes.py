@@ -12,6 +12,43 @@ def by_key(conn, workspace_id, user_id, key):
     ).fetchone()
 
 
+def by_document(conn, workspace_id, attempt_id, clip_id, edit):
+    """An existing remake that already renders this exact document (G3.3.3).
+
+    Compared with `edit = %s::jsonb`, and that comparison is *semantic*: `jsonb` normalises key order and whitespace on
+    the way in, so two payloads that mean the same thing are equal here even when their JSON text is not. That is what
+    makes this a digest lookup without a digest column - hashing the text would call `{"a":1,"b":2}` and `{"b":2,"a":1}`
+    different renders of the same edit.
+
+    Only a finished or in-flight remake counts. A failed one is left out on purpose: the creator pressing Export again
+    after a failure means "try this again", not "show me the same error".
+    """
+    return conn.execute(
+        """SELECT id, attempt_id, clip_id, status, created_at
+           FROM xoclip.clip_remakes
+           WHERE workspace_id = %s AND attempt_id = %s AND clip_id = %s
+             AND status <> 'failed' AND edit = %s::jsonb
+           ORDER BY created_at DESC LIMIT 1""",
+        (workspace_id, attempt_id, clip_id, Jsonb(edit)),
+    ).fetchone()
+
+
+def history_for_clip(conn, workspace_id, attempt_id, clip_id, limit=50):
+    """Every export of this clip, newest first (G3.3.4).
+
+    `active_revision` answers "is one running", which is what the editor polls. This answers "what has been made", which
+    is what makes an older export reachable at all - without it a clip keeps only whatever the last render produced, and a
+    creator who exported a version they preferred has no way back to it.
+    """
+    return conn.execute(
+        """SELECT id, clip_id, status, created_at, edit_revision
+           FROM xoclip.clip_remakes
+           WHERE workspace_id = %s AND attempt_id = %s AND clip_id = %s
+           ORDER BY created_at DESC LIMIT %s""",
+        (workspace_id, attempt_id, clip_id, limit),
+    ).fetchall()
+
+
 def for_clip(conn, workspace_id, attempt_id, clip_id, remake_id):
     return conn.execute(
         """SELECT id, clip_id, status, created_at FROM xoclip.clip_remakes
@@ -53,11 +90,14 @@ def daily_admissions(conn, workspace_id):
     ).fetchone()
 
 
-def create(conn, workspace_id, attempt_id, clip_id, user_id, key, edit):
+def create(conn, workspace_id, attempt_id, clip_id, user_id, key, edit, edit_revision=None):
+    """Queue a render. `edit_revision` pins which clip_edits revision is rendered, so a save in another tab between the
+    request and the claim cannot change what comes out."""
     return conn.execute(
-        """INSERT INTO xoclip.clip_remakes (workspace_id, attempt_id, clip_id, created_by, idempotency_key, edit)
-           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, clip_id, status, created_at""",
-        (workspace_id, attempt_id, clip_id, user_id, key, Jsonb(edit)),
+        """INSERT INTO xoclip.clip_remakes
+               (workspace_id, attempt_id, clip_id, created_by, idempotency_key, edit, edit_revision)
+           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, clip_id, status, created_at""",
+        (workspace_id, attempt_id, clip_id, user_id, key, Jsonb(edit), edit_revision),
     ).fetchone()
 
 
@@ -85,10 +125,14 @@ def claim(conn, remake_id, *, lease_seconds):
                      -- The saved edit document, so the export renders what the creator actually hid and retyped
                      -- rather than the flat start/end/style/layout the remake request carried. Null is legitimate:
                      -- an account that never opened the editor has no document, and the flat edit is then the truth.
+                     -- The pinned revision when there is one, else head for rows created before the column existed.
+                     -- Rendering head here was the bug: the request was pinned but the render was not.
                      (SELECT e.document FROM xoclip.clip_edits e
                        WHERE e.workspace_id = r.workspace_id AND e.attempt_id = r.attempt_id
                          AND e.clip_id = r.clip_id
-                       ORDER BY e.revision DESC LIMIT 1) AS edit_document""",
+                         AND (r.edit_revision IS NULL OR e.revision = r.edit_revision)
+                       ORDER BY e.revision DESC LIMIT 1) AS edit_document,
+                     r.edit_revision AS edit_revision""",
         (lease_seconds, remake_id),
     ).fetchone()
 

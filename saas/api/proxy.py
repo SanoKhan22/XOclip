@@ -103,7 +103,7 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
     start_us = int(clip.get("start", clip.get("start_seconds", 0)) * 1_000_000)
     end_us = int(clip.get("end", clip.get("end_seconds", 0)) * 1_000_000)
     source = conn.execute(
-        """SELECT u.object_key, u.object_etag
+        """SELECT u.object_key, u.object_etag, u.source_seconds
            FROM xoclip.job_attempts AS a
            JOIN xoclip.jobs AS j ON j.id = a.job_id
            JOIN xoclip.upload_sessions AS u ON u.workspace_id = j.workspace_id AND u.id = j.source_id
@@ -138,8 +138,17 @@ def clip_proxy(workspace_id: UUID, job_id: UUID, clip_id: str, response: Respons
         # Not an error: a fresh clip has no proxy for a few seconds and the editor should still open.
         response.headers["Cache-Control"] = "no-store"
         emit("clip.proxy_pending", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
+        # The fallback is the ORIGINAL upload, not the clip window: it starts at source zero and runs to the source's end.
+        # Reporting the clip's window here made the client believe a full-length video began at the clip's start, so the
+        # picture played the wrong moment while the captions described the right one - which reads as "captions stacked
+        # over the wrong video" (DG3.1). The client maps its timeline from these two numbers, so they must describe the
+        # file the URL actually resolves to.
+        whole_source_us = int(float(source["source_seconds"] or 0) * 1_000_000)
         return {"url": grant.url, "kind": "source", "expires_in": grant.expires_in, "fallback": True,
-                "start_us": start_us, "end_us": end_us}
+                "start_us": 0,
+                # An unknown duration (a row from before the column was filled) must not claim the clip's end either: the
+                # honest answer is the clip's window, because that is the part the creator is looking at.
+                "end_us": whole_source_us if whole_source_us > 0 else end_us}
 
     response.headers["Cache-Control"] = "no-store"
     emit("clip.proxy_issued", job_id=job_id, attempt_id=clip["attempt_id"], component="api", clip_id=clip_id)
