@@ -71,7 +71,16 @@ def _caption_words(job, clip, words, off):
             roman.needs_roman(w.get("w", "")) for w in clip["fixed_words"]):
         raw = clip["fixed_words"]          # already tidied for this exact span: no second AI call
     else:
-        raw = [w for w in words if clip["start"] - 1 <= w["s"] <= clip["end"] + 1]
+        # The words arrive on the clock the caller used. For an edit document they are already mapped onto the OUTPUT
+        # clock (`saas/workers/export.py::plan_export`), so they must be filtered against `0..duration`, not against the
+        # clip's SOURCE window. Filtering a 35 s clip's output times (7.14, 17.14) against a source range of
+        # 1032.86..1068.34 discarded every single word, and the exported file had no captions at all. The flat path
+        # still passes source-time words and keeps its own bounds.
+        if clip.get("captions_on_output_clock"):
+            low, high = -1.0, (clip["end"] - clip["start"]) + 1
+        else:
+            low, high = clip["start"] - 1, clip["end"] + 1
+        raw = [w for w in words if low <= w["s"] <= high]
         try:
             usage.set_context(job.get("creator"), job.get("title") or "")
             raw = brain.english_captions(raw, job.get("lang") or "", job.get("title") or "",

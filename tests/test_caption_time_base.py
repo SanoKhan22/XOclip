@@ -105,3 +105,38 @@ class FlatPathUnchangedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreFilterClockTests(unittest.TestCase):
+    """`_caption_words` filters BEFORE `build_ass`, so it needs the same clock.
+
+    Fixing `build_ass` alone was not enough, and an exported file with zero captions is what caught it. This is the
+    filter that runs first, and it was still comparing output-time words against a source-time window.
+    """
+
+    def test_output_clock_words_survive_the_pre_filter(self):
+        from unittest.mock import patch
+
+        from studio import recorded
+
+        plan = plan_export(document(), WORDS)
+        clip = clip_from_plan(plan, {})
+        # The shape the worker actually renders: a 35 s clip out of a 17-minute recording.
+        clip.update(start=1032.86, end=1068.34)
+
+        captured = {}
+
+        def fake_english(words, *args, **kwargs):
+            captured["words"] = list(words)
+            return list(words)
+
+        with patch.object(recorded.brain, "english_captions", side_effect=fake_english), \
+             patch.object(recorded.usage, "set_context", lambda *a, **k: None), \
+             patch.object(recorded, "roman", create=True) as roman_mod:
+            roman_mod.needs_roman.return_value = False
+            roman_mod.words.side_effect = lambda ws: list(ws)
+            out = recorded._caption_words({"creator": None, "title": ""}, clip, list(plan.words), 0.0)
+
+        self.assertEqual(len(captured.get("words", [])), 2,
+                         "both output-clock words must survive the pre-filter; a source-time window drops them all")
+        self.assertEqual(len(out), 2)
