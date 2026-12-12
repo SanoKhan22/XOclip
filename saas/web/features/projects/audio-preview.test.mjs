@@ -63,3 +63,17 @@ test("a fade longer than the clip never goes negative, and never exceeds full", 
     assert.ok(gain >= 0 && gain <= 1, `gain ${gain} at ${at}s must stay in 0..1`);
   }
 });
+
+test("the fade-out is measured from the CLIP's length, not the proxy window's", () => {
+  // A real defect in the first version of this module's caller. The player passed the PROXY window's length
+  // (`playWindow().toSeconds - fromSeconds`), which is the source span, not the clip's output length. With a removed gap the
+  // two differ: a 20 s source window with a 4 s gap cut out is a 16 s clip. The export measures `afade=t=out` back from 16 s,
+  // so the preview must too, or the fade starts four seconds early and the preview disagrees with the file.
+  //
+  // 16 s clip, 2 s fade-out: the fade window is 14..16 s. At 15 s the gain must be half.
+  assert.ok(Math.abs(gainAt({ fade_out_ms: 2000 }, 15, 16) - 0.5) < 0.001);
+  // At 14 s the fade has not started.
+  assert.equal(gainAt({ fade_out_ms: 2000 }, 14, 16), 1);
+  // And using the wrong length (20) would put the fade at 18..20, so 15 s would NOT be faded - the divergence, stated.
+  assert.equal(gainAt({ fade_out_ms: 2000 }, 15, 20), 1);
+});

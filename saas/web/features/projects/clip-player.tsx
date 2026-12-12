@@ -5,6 +5,8 @@ import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
 import { playWindow, proxyToSource, reloadTarget, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
 import { gainAt } from "./audio-preview";
+import { totalUs } from "./edit-operations";
+import { sourceToOutput } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
@@ -269,6 +271,21 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
   const bounds = window_.current;
   const duration = Math.max(0, bounds.toSeconds - bounds.fromSeconds);
+  // The CLIP's own output length, which is NOT the proxy window: with a removed gap the proxy spans the source while the clip
+  // is shorter. `studio/render.py` measures `afade=t=out` back from the clip's length, so the audio preview must too - using
+  // the proxy window made the fade start early, and the preview disagreed with the exported file.
+  const clipSeconds = totalUs(document) / US;
+  // The moment in OUTPUT seconds, which is the clock the fades live on. `currentTime - bounds.fromSeconds` is PROXY seconds:
+  // with a removed gap those differ (proxy 3.5 s of a clip with 1 s cut out is output 2.5 s), and using the proxy clock made
+  // the fade start at the wrong moment - a fade-out measured from the clip's 3 s length only begins at proxy 3 s, so a position
+  // the creator sees as "inside the fade" was not faded at all.
+  const outputAt = useCallback((proxySeconds: number): number => {
+    const source = proxyToSource(proxySeconds, coverage);
+    const outputUs = sourceToOutput(document, source);
+    // A position inside a removed gap has no output instant; the nearest thing that plays is the start of the next piece,
+    // and lasting one frame at the previous gain is better than a discontinuity.
+    return outputUs === null ? Math.max(0, Math.min(clipSeconds, proxySeconds - bounds.fromSeconds)) : outputUs / US;
+  }, [document, coverage, bounds.fromSeconds, clipSeconds]);
 
   const toggle = useCallback(() => {
     const videoEl = video.current;
@@ -311,8 +328,8 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   useEffect(() => {
     const videoEl = video.current;
     if (!videoEl) return;
-    videoEl.volume = gainAt(document.audio ?? {}, videoEl.currentTime - bounds.fromSeconds, duration);
-  }, [document.audio, bounds.fromSeconds, duration, position]);
+    videoEl.volume = gainAt(document.audio ?? {}, outputAt(videoEl.currentTime), clipSeconds);
+  }, [document.audio, outputAt, clipSeconds, position]);
 
   // Paint on every presented frame while playing, and once after any seek. requestVideoFrameCallback is what keeps the
   // caption locked to the picture instead of to the wall clock; the rAF path is the fallback for browsers without it.
@@ -327,8 +344,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
       // The audio preview (DG3.2). `studio/render.py::_audio_chain` applies volume then afade; the preview applied neither,
       // so a creator set a fade and heard nothing. `gainAt` takes seconds into the CLIP (which is what its fade-out is
       // measured back from) and the clip's own length.
-      const clipAt = videoEl.currentTime - bounds.fromSeconds;
-      videoEl.volume = gainAt(document.audio ?? {}, clipAt, duration);
+      videoEl.volume = gainAt(document.audio ?? {}, outputAt(videoEl.currentTime), clipSeconds);
       const at = sourceSeconds(videoEl.currentTime, coverage);
       // The proxy plays continuously, so a removed gap has to be skipped here or the preview shows footage the export
       // cuts. `skipToAfterGap` answers null while inside a piece, so the common case costs one comparison.
