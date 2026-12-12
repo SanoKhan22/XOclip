@@ -102,3 +102,33 @@ class FallbackWordsDirectoryTests(unittest.TestCase):
                 remake._source_words(Path("/nonexistent-source.mp4"), work, {"start": 0.0, "end": 4.0})
 
         self.assertTrue(calls.get("parent_exists"), "ffmpeg was pointed at a directory that does not exist")
+
+
+class RenderDirectoryGuardTests(unittest.TestCase):
+    """The render directory must still be FRESH, and the words scratch must not live inside it.
+
+    `_render_document` creates `work` with `exist_ok=False` on purpose: two renders sharing an output directory would
+    overwrite each other's files. The first fix for the missing `words/` directory created `work/words` BEFORE that
+    guard, so the export failed with `FileExistsError: ... /edit` instead. The transcription scratch is therefore a
+    sibling of `work`, not a child.
+    """
+
+    def test_the_words_scratch_is_not_inside_the_render_directory(self):
+        import inspect
+
+        from saas.workers import remake
+
+        source = inspect.getsource(remake._render_document)
+        self.assertIn('work.parent / (work.name + "-words")', source,
+                      "the words scratch must be a sibling of `work`, or the exist_ok=False guard raises")
+        self.assertNotIn('_source_words(source, work / "words"', source,
+                         "writing under `work` creates it before the freshness guard runs")
+
+    def test_the_guard_is_still_strict(self):
+        # If someone relaxes this to exist_ok=True, two renders could share a directory and overwrite each other.
+        import inspect
+
+        from saas.workers import remake
+
+        source = inspect.getsource(remake._render_document)
+        self.assertIn("work.mkdir(parents=True, exist_ok=False)", source)

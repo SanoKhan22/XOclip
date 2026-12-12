@@ -126,7 +126,9 @@ def _render_document(source, work, original, edit, document, stored_words, info,
     # The words the document was written against. Stored ones are preferred; transcribing here is the fallback for a
     # clip whose transcript was never published, and it runs over the source rather than the segment so the document's
     # own time map still applies.
-    source_words = stored_words or _source_words(source, work / "words", {
+    # The transcription scratch is a SIBLING of `work`, not a child. `work` is created below with `exist_ok=False` as a
+    # guard that the render directory is fresh, so writing words underneath it first made that guard raise FileExistsError.
+    source_words = stored_words or _source_words(source, work.parent / (work.name + "-words"), {
         "start": 0.0, "end": float(info["duration"])})
     try:
         # The flat edit is passed as a fallback, not as an override: a creator who never opened the full editor makes
