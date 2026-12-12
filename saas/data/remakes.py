@@ -12,13 +12,22 @@ def by_key(conn, workspace_id, user_id, key):
     ).fetchone()
 
 
-def by_document(conn, workspace_id, attempt_id, clip_id, edit):
-    """An existing remake that already renders this exact document (G3.3.3).
+def by_document(conn, workspace_id, attempt_id, clip_id, edit, edit_revision=None):
+    """An existing remake that already renders this exact edit (G3.3.3).
 
     Compared with `edit = %s::jsonb`, and that comparison is *semantic*: `jsonb` normalises key order and whitespace on
     the way in, so two payloads that mean the same thing are equal here even when their JSON text is not. That is what
     makes this a digest lookup without a digest column - hashing the text would call `{"a":1,"b":2}` and `{"b":2,"a":1}`
     different renders of the same edit.
+
+    BUT `edit` is only the FLAT payload (`start`, `end`, `style`, `layout`). It does not carry the caption document, the
+    geometry or the audio, because the render reads those from `clip_edits` by revision. So comparing `edit` alone
+    returned a render made from a DIFFERENT document whenever the change was one of those: hide a word, press Export, and
+    the old file came back untouched - which is the owner's report that caption edits never reach the export.
+
+    The revision is therefore part of the identity. `edit_revision = 0` means "nothing saved yet", the same convention the
+    submit handler uses, and it matches rows created before the column existed (NULL) so an old remake is still
+    recognised as a duplicate of a clip that has never been saved.
 
     Only a finished or in-flight remake counts. A failed one is left out on purpose: the creator pressing Export again
     after a failure means "try this again", not "show me the same error".
@@ -28,8 +37,9 @@ def by_document(conn, workspace_id, attempt_id, clip_id, edit):
            FROM xoclip.clip_remakes
            WHERE workspace_id = %s AND attempt_id = %s AND clip_id = %s
              AND status <> 'failed' AND edit = %s::jsonb
+             AND COALESCE(edit_revision, 0) = %s
            ORDER BY created_at DESC LIMIT 1""",
-        (workspace_id, attempt_id, clip_id, Jsonb(edit)),
+        (workspace_id, attempt_id, clip_id, Jsonb(edit), edit_revision or 0),
     ).fetchone()
 
 

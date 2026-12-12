@@ -114,7 +114,9 @@ def submit(workspace_id: UUID, job_id: UUID, clip_id: str, edit: ClipEdit, reque
     # The same document exported twice is one render, not two. The idempotency key only helps a client that reuses its
     # key; a second press with a fresh key would otherwise charge the creator again for a file they already have. A
     # remake that is still running is returned as-is so the caller polls rather than queues a duplicate.
-    same = remakes.by_document(conn, workspace_id, attempt_id, clip_id, payload)
+    # `head_revision` is part of the identity: `payload` is only the flat edit, so two exports that differ only in
+    # captions, geometry or audio would otherwise dedupe onto the first render.
+    same = remakes.by_document(conn, workspace_id, attempt_id, clip_id, payload, head_revision)
     if same is not None:
         response.status_code = 200
         return same
