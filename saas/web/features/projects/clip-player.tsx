@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
 import { playWindow, proxyToSource, reloadTarget, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
+import { gainAt } from "./audio-preview";
 import { FrameScheduler, paintKey } from "./frame-loop";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
@@ -303,6 +304,16 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
       && "requestVideoFrameCallback" in HTMLVideoElement.prototype,
   }));
 
+  // The audio preview must not wait for playback (DG3.2). The frame loop below applies `gainAt` per presented frame, which
+  // covers a fade as it ramps - but a PAUSED video presents no frames, so moving the Volume slider while paused left the
+  // element's volume at whatever the last played frame set. A creator would change the volume, hear nothing, and conclude the
+  // control was broken. This applies the same function whenever the settings or the position change.
+  useEffect(() => {
+    const videoEl = video.current;
+    if (!videoEl) return;
+    videoEl.volume = gainAt(document.audio ?? {}, videoEl.currentTime - bounds.fromSeconds, duration);
+  }, [document.audio, bounds.fromSeconds, duration, position]);
+
   // Paint on every presented frame while playing, and once after any seek. requestVideoFrameCallback is what keeps the
   // caption locked to the picture instead of to the wall clock; the rAF path is the fallback for browsers without it.
   useEffect(() => {
@@ -313,6 +324,11 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
     const paint = () => {
       if (stopped) return;
+      // The audio preview (DG3.2). `studio/render.py::_audio_chain` applies volume then afade; the preview applied neither,
+      // so a creator set a fade and heard nothing. `gainAt` takes seconds into the CLIP (which is what its fade-out is
+      // measured back from) and the clip's own length.
+      const clipAt = videoEl.currentTime - bounds.fromSeconds;
+      videoEl.volume = gainAt(document.audio ?? {}, clipAt, duration);
       const at = sourceSeconds(videoEl.currentTime, coverage);
       // The proxy plays continuously, so a removed gap has to be skipped here or the preview shows footage the export
       // cuts. `skipToAfterGap` answers null while inside a piece, so the common case costs one comparison.
