@@ -488,8 +488,15 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     # which is the same thing offset by the seek that ffmpeg does on the input.
     pieces = clip.get("pieces")
     joined = bool(pieces) and len(pieces) > 1
-    cap_from = 0.0 if joined else start
-    cap_to = sum(b - a for a, b in pieces) if joined else end
+    # The CAPTION clock is a separate question from "is this joined". Words from an edit document are already mapped onto
+    # the output clock (`saas/workers/export.py::plan_export`), so they span `0..duration` however many segments there are.
+    # Tying this to `len(pieces) > 1` meant a one-segment document was captioned against SOURCE seconds: a 35 s clip of a
+    # 20-minute recording rejected every word and the file came out with no captions at all. The flag is explicit rather
+    # than inferred from `pieces`, because a single piece still renders through the plain seek path - only its caption
+    # timing changes.
+    caption_on_output_clock = bool(clip.get("captions_on_output_clock"))
+    cap_from = 0.0 if (caption_on_output_clock or joined) else start
+    cap_to = (sum(b - a for a, b in pieces) if pieces else (end - start)) if (caption_on_output_clock or joined) else end
     ass = build_ass(words if clip.get("captions", True) else [], cap_from, cap_to, clip.get("hook", ""),
                     clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y, cap_y,
                     # The overlay is drawn even when captions are off: they are separate layers, and a creator who turned

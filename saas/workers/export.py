@@ -204,7 +204,11 @@ def clip_from_plan(plan: ExportPlan, base: dict | None = None) -> dict:
                 highlight_words=list(plan.highlight_words),
                 overlay=plan.overlay, crop=plan.crop, audio=plan.audio,
                 frame_size=list(plan.frame_size) if plan.frame_size else None)
-    # Only multi-piece clips carry this; a plain trim keeps using start/end, so the common path is untouched.
+    # `plan.words` are in OUTPUT seconds. A single-segment clip renders through the plain seek path, so `pieces` stays
+    # absent (that path is unchanged), but the CAPTION clock still has to be the output one - otherwise every word stamp
+    # is compared against a source-time window and filtered out, and the export renders with no captions at all.
+    clip["captions_on_output_clock"] = True
+    # Only multi-piece clips carry `pieces`; a plain trim keeps using start/end, so the render path stays untouched.
     if len(plan.pieces) > 1:
         clip["pieces"] = [list(piece) for piece in plan.pieces]
     return clip
