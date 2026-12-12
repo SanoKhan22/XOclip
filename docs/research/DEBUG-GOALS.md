@@ -1,6 +1,6 @@
 # XOclip Debug Goals · implementation and verification
 
-**12 December 2026 · fourteen defects fixed; DG0, DG1.1, DG2.1, DG3.1 and DG3.3 verified in a browser.** DG0 is complete, including both reference flows and release safety. DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
+**12 December 2026 · fourteen defects fixed; DG0, DG1.1, DG2.1, DG3.1 and DG3.3 verified in a browser.** DG0 is complete, including both reference flows and release safety. DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **DG5 is now re-opened and closed again:** the export did not apply edits at all (six defects, see "The export was never rendering the edit"); it now does, verified by reading frames out of the downloaded artifact. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
 
 **Target flow** — Home → All Videos → project → thumbnail → Quick Edit. Apply basic changes here. Only **Edit view** opens the full editor for the selected clip. Back returns to Quick Edit. Save preserves edits. Export produces a playable file.
 
@@ -251,6 +251,52 @@ Verified live: the grant answers `{kind: "proxy", expires_in: 300, fallback: fal
 
 **Not done:** pending-to-ready replacement. An editor opened while a proxy is still building keeps the source fallback
 until it is reopened, because nothing watches for the proxy appearing.
+
+### The export was never rendering the edit — six defects, found by measuring the file
+
+The owner's report: edits show in the editor and the preview, but the exported video is unchanged. It was worse and
+simpler than that: **the export did not apply edits at all**, in three independent ways, plus three defects that stopped
+the export from completing so nobody could see the first three.
+
+Everything below was found by exporting a real clip, downloading the R2 artifact and measuring it. None of it was visible
+from the editor, the preview, or a passing test suite - which is why it survived several earlier "fixes".
+
+| # | Defect | Symptom | Fixed in |
+| --- | --- | --- | --- |
+| 1 | The API image ships `saas` only; two validators imported `studio` at validation time | **every** export answered `500 ModuleNotFoundError: No module named 'studio'` | `saas/caption_styles.py`, both validators |
+| 2 | The worker never received the stored transcript, so it re-transcribed | `captions.hidden` names transcript ids (`w3320`); fresh ids matched nothing, every hidden word came back | claim query carries the transcript row; `_stored_words` |
+| 3 | `render_one`'s error was discarded (`log=lambda _: None`) | a dead export said only `RuntimeError`; the cause took a hand reproduction | reason kept in the exception and the event |
+| 4 | The transcription fallback wrote into a directory that did not exist | `Error opening output ... words/captions.wav` | `_source_words` creates it; scratch is a sibling of `work` |
+| 5 | Words were in OUTPUT seconds, filtered against SOURCE seconds - in **two** places | the file had **no captions at all** | `captions_on_output_clock`, honoured by both filters |
+| 6 | Export dedupe compared only the flat payload `{start, end, style, layout}` | a caption-only change returned the **old** render | revision is part of the identity |
+
+Defect 6 is the one that matched the owner's words most exactly. Hiding a word and pressing Export found the render made
+before the word was hidden and returned that file. The renderer was correct; the answer was the wrong render - which is
+why fixes 1-5 produced correct files that were then discarded.
+
+**Two of my own changes broke things first**, and both are recorded rather than quietly amended: creating `work/words`
+made `work` exist before its `exist_ok=False` guard (fix: sibling directory), and my first caption-clock fix touched
+`render_clip` but not the `_caption_words` pre-filter, so the export stayed caption-less.
+
+**The old dedupe test asserted this was safe, and its reasoning was wrong.** It argued the `If-Match-Revision` guard runs
+first, so every request reaching the lookup is for the current head. True, and not sufficient: "current head" is not
+"same document". It also asserted on source strings rather than behaviour, which is how the mistake survived.
+
+### Verified end to end, with the edits visible in the file
+
+Revision 26 hid five words inside the clip (`w3320`-`w3324`, "He didn't tell me this"). Revision 28 exported as remake
+`cc93c805-013a-4c19-9a93-5a66361a9744`. Frames read from the downloaded artifact, 1080x1920 H.264:
+
+```
+t = 1.35 s   caption "SEINFELD"   (last word before the hidden range)
+t = 2.30 s   caption "SEINFELD"   (still drawn through the hidden range - the hidden words never appear)
+t = 3.11 s   caption "SEEN"       (the first non-hidden word after it: "seen,")
+t = 14.0 s   caption "WHAT"       one-word style, advancing per word
+```
+
+`ffmpeg -v error -f null -` decoded the whole file with zero errors. The transcript window confirms the mapping: `w3319`
+"Seinfeld." at output 1.35 is not hidden, `w3320`-`w3324` are, and `w3327` "seen," at 3.11 is not - which is exactly what
+the frames show.
 
 ### DG3.1 · Caption paint — measured in pixels
 
