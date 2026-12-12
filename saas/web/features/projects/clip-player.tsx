@@ -612,8 +612,11 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           // fraction of the 1080x1920 frame and the canvas on screen is some other size.
           if (!selected || !onDragLayer) return;
           const layer = overlayOf(document);
-          if (!layer) return;
           const rect = event.currentTarget.getBoundingClientRect();
+          // No layer yet, or the press misses it: this canvas now covers the video (it must, or the layer could never be
+          // grabbed), so the press would otherwise do nothing at all. Hand it to the same toggle the <video> uses, which is
+          // what a click on the picture has always meant.
+          if (!layer) { toggle(); return; }
           if (rect.width <= 0 || rect.height <= 0) return;
           const toFrame = (clientX: number, clientY: number) => ({
             x: ((clientX - rect.left) / rect.width) * FRAME_W,
@@ -647,8 +650,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             return;
           }
 
-          // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer.
-          if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) return;
+          // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer, and means
+          // "play/pause" instead.
+          if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) { toggle(); return; }
           // AFTER the hit test: a press that misses the text must not open a gesture, or it records an undo step for a click
           // on empty canvas. BEFORE the first move: the entry is taken from the document as it stood when the drag began.
           onDragStart?.();

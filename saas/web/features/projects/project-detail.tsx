@@ -714,9 +714,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   coverage={localPreview.coverage} sourceSize={localPreview.sourceSize}
                   onPosition={setPlayhead} seekRequest={seekRequest}
                   fallbackReason={localPreview.fallback ? "Previewing the original video while the clip proxy is prepared." : undefined}
-                  // The layer is selectable only while the Text tool is open, so the canvas does not steal clicks from the
-                  // video during ordinary playback (4.3.02).
-                  selected={activeTool === "text" && Boolean(editorActions?.overlay)}
+                  // SELECTED whenever there is a text layer - not only while the Text tool happens to be open.
+                  //
+                  // It was gated on `activeTool === "text"`, and `.clip-player-captions` has `pointer-events: none` unless it is
+                  // `is-selected`. Measured in Chromium: the editor opens on the Captions tool, so the canvas was inert and
+                  // every press on the text fell through to the <video> and played it. The owner's report - "I cannot grab
+                  // it and I cannot select it" - is that state exactly. The manipulation tests all clicked the Text tab
+                  // first, which the product never does on open, so none of them saw it.
+                  selected={Boolean(editorActions?.overlay)}
                   onDragLayer={(x, y) => editorActions?.moveOverlay(x, y)}
                   // One drag, one undo step (DG4.2). Without these the history takes an entry per pointer move.
                   onDragStart={() => editorActions?.beginOverlayGesture()}
