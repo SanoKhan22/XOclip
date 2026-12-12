@@ -1,38 +1,57 @@
 /**
- * One setting, one control.
+ * One setting, one control - and only where a replacement actually exists.
  *
  * The owner: "in this layout we have caption style and style both does the same thing... caption style does not work for
- * now." Both were real controls. The rail's "Style" writes the edit document; the panel's "Caption style" writes the flat
- * clip field. `export.py` prefers the document, so the panel's control was silently ignored on every clip that had a saved
- * document - which is every clip anyone had edited.
+ * now." Then, after a first attempt: "we made a mistake, you actually remove the caption style from both from quick edit
+ * dialog as well as edit. but what i actually said to remove it from edit view."
+ *
+ * That correction is the whole point of this file. The two view types own DIFFERENT settings:
+ *
+ *   quick edit dialog   QuickLayout provides a Layout control, and nothing for caption style
+ *                       -> hide the panel's Layout, KEEP the panel's Caption style
+ *
+ *   full editor         the Captions tab owns style, the Layout tab owns Fill
+ *                       -> hide both in the panel
+ *
+ * A single boolean "is the editor open" cannot express that, and encoding it as one hid a control with no replacement.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { panelMustSkip, panelShows } from "./inspector-ownership.ts";
+import { panelShows } from "./inspector-ownership.ts";
 
-test("the panel drops a setting the editor's rail owns", () => {
-  // This is the defect: two controls, one setting, and the one the creator can see change nothing because the other wins.
-  assert.equal(panelShows(true, "caption_style"), false);
-  assert.equal(panelShows(true, "layout"), false);
+const QUICK_DIALOG = { layout: true, caption_style: false };
+const FULL_EDITOR = { layout: true, caption_style: true };
+
+test("the quick edit dialog keeps caption style, because nothing else offers it there", () => {
+  // THE REGRESSION. QuickLayout has a Layout select and no style select. Hiding the panel's caption dropdown left the
+  // quick dialog with no way to change caption style at all.
+  assert.equal(panelShows(QUICK_DIALOG, "caption_style"), true);
+  // Layout, though, IS provided by QuickLayout, so the panel's copy would be the duplicate.
+  assert.equal(panelShows(QUICK_DIALOG, "layout"), false);
 });
 
-test("with no editor, the panel keeps both controls", () => {
-  // A clip with no document has no rail. Hiding the panel's controls then would leave NO way to set a style at all.
-  assert.equal(panelShows(false, "caption_style"), true);
-  assert.equal(panelShows(false, "layout"), true);
+test("the full editor hides both, because its tabs own both", () => {
+  assert.equal(panelShows(FULL_EDITOR, "caption_style"), false);
+  assert.equal(panelShows(FULL_EDITOR, "layout"), false);
 });
 
-test("the rail owns layout for exactly the same reason as caption style", () => {
-  // Layout was fixed first (`layoutViaEdit`); caption style was left behind. The rule is one rule, not two special cases.
-  assert.deepEqual([...panelMustSkip(true)].sort(), ["caption_style", "layout"]);
-  assert.deepEqual([...panelMustSkip(false)], []);
+test("a view that owns neither keeps both panel controls", () => {
+  // A clip with no document and no quick layout has nowhere else to set these.
+  assert.equal(panelShows({}, "caption_style"), true);
+  assert.equal(panelShows({}, "layout"), true);
 });
 
-test("each call answers from the rule, not from a set a caller has mutated", () => {
-  // A module-level singleton would let one panel's mutation change every other panel's answer, which is the kind of bug
-  // that only shows up with two editors open. Every call builds its own set.
-  const first = panelMustSkip(true);
-  first.delete("layout");
-  assert.equal(panelShows(true, "layout"), false,
-    "mutating a returned set must not change the next call's answer");
+test("the two settings are judged independently, not as one switch", () => {
+  // Any combination must be expressible. A single boolean cannot represent "layout owned, style not" - which is exactly
+  // the case that the quick edit dialog is.
+  const cases = [
+    [{}, true, true],
+    [QUICK_DIALOG, true, false],   // style kept, layout hidden
+    [FULL_EDITOR, false, false],
+    [{ caption_style: true }, false, true],
+  ];
+  for (const [owned, styleExpected, layoutExpected] of cases) {
+    assert.equal(panelShows(owned, "caption_style"), styleExpected, JSON.stringify(owned) + " style");
+    assert.equal(panelShows(owned, "layout"), layoutExpected, JSON.stringify(owned) + " layout");
+  }
 });

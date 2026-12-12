@@ -11,6 +11,7 @@ import { useHostedJob } from "@/features/staging/hosted-library";
 import { request, type ClipChoice, type Links, type TrackChoices } from "@/features/staging/staging-client";
 import { formatTime, loadLocalProject, localProject, type LocalJob } from "./local-project";
 import { LocalClipControls } from "./local-clip-controls";
+import { FULL_EDITOR, QUICK_DIALOG } from "./inspector-ownership";
 import { RecordedTranscript } from "./recorded-transcript";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
 import { ClipTimeline } from "./clip-timeline";
@@ -619,7 +620,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               </Button>
               {controls}
               {(localId || hostedMedia) && selected.local ? (
-                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} layoutViaEdit={Boolean(controls)} />
+                // `controls` is QuickLayout's Layout select. It replaces the panel's Layout and NOTHING replaces its caption
+                // style, so only the layout control is suppressed here. Hiding caption style too - which an earlier
+                // revision did by reusing one boolean - left the quick dialog with no way to change it.
+                <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""} hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local} updateJob={updateJob} hideReason={Boolean(hostedMedia)} owned={controls ? QUICK_DIALOG : {}} />
               ) : null}
             </div>
           </div>
@@ -832,14 +836,12 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               <div className="studio-full-editor-panel">
                 {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
                 {selected.local && (
-                  // `layoutViaEdit` is set because this panel sits INSIDE the full editor, where the tool rail owns
-                  // caption style and layout on the document. Without it the older form offered a second "Caption style"
-                  // that wrote the flat clip field - which `export.py` ignores whenever the document has a value, so the
-                  // control was silently dead ("caption style does not work"). The review dialog passes the same flag for
-                  // the same reason.
+                  // This panel sits INSIDE the full editor, where the Captions tab owns style and the Layout tab owns
+                  // Fill. Both are therefore duplicates of a control that writes the document - and `export.py` prefers
+                  // the document over these flat fields, so a duplicate here is silently overruled.
                   <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
                     hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
-                    updateJob={updateJob} hideReason={Boolean(hostedMedia)} layoutViaEdit />
+                    updateJob={updateJob} hideReason={Boolean(hostedMedia)} owned={FULL_EDITOR} />
                 )}
               </div>
             </div>

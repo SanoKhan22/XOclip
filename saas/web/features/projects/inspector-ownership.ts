@@ -2,31 +2,43 @@
  * Which surface owns which clip setting.
  *
  * The editor has two columns: the tool rail (a tab per tool) and the panel underneath it, which mounts the older
- * `LocalClipControls` form. Both grew controls for the same settings, and they write to DIFFERENT places:
+ * `LocalClipControls` form. Both grew controls for the same settings, writing to DIFFERENT places:
  *
- *   rail   "Style"          -> the edit DOCUMENT (`geometry.caption_style`)
- *   panel  "Caption style"  -> the flat clip field (`clip.style`)
+ *   rail / quick layout   -> the edit DOCUMENT (`geometry.caption_style`, `geometry.layout`)
+ *   panel                 -> the flat clip fields (`clip.style`, `clip.layout`)
  *
- * The document wins on export: `saas/workers/export.py` reads
- * `geometry.caption_style ?? settings.style`. So once a clip has a saved document, the panel's dropdown is dead - the
- * creator changes it, saves, exports, and the old style comes back. That is the "caption style does not work" report, and
- * it is the same shape as the layout duplication that `layoutViaEdit` already fixed for Layout.
+ * The document wins on export (`saas/workers/export.py` reads `geometry.caption_style ?? settings.style`), so once a clip
+ * has a saved document the panel's copy is silently overruled - the creator changes it, saves, exports, and the old value
+ * comes back.
  *
- * The rule is therefore: when the editor's rail owns a setting, the panel must not offer a second control for it. This
- * module is the single place that rule lives, so a new tool cannot quietly reintroduce a duplicate by forgetting a flag.
+ * THE IMPORTANT PART IS THAT THE TWO VIEWS DO NOT OWN THE SAME SETTINGS:
+ *
+ *   quick edit dialog   `QuickLayout` renders a Layout control and NO caption-style control.
+ *   full editor         the Captions tab owns style; the Layout tab owns Fill.
+ *
+ * So "hide the panel's control" is a per-setting question per view. My first attempt collapsed it into one boolean
+ * ("is an editor open") and hid the panel's caption-style control in the quick dialog too, where nothing replaced it.
+ * The owner caught that, and this module exists so the rule is expressed once and correctly.
  */
 
-/** The settings that the editor's rail can edit on the document. */
-export type RailedSetting = "layout" | "caption_style";
+/** The settings a view can own on the document. */
+export type OwnedSetting = "layout" | "caption_style";
 
-/** Settings whose editor rail is open on this clip, and which the panel must therefore not duplicate. */
-export function panelMustSkip(hasEditor: boolean): ReadonlySet<RailedSetting> {
-  // No document editor means no rail: the panel is the only way to set these, so it keeps them.
-  if (!hasEditor) return new Set<RailedSetting>();
-  return new Set<RailedSetting>(["layout", "caption_style"]);
-}
+/** What a particular view provides a replacement control for. */
+export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
 
-/** Should the panel render its own control for this setting? */
-export function panelShows(hasEditor: boolean, setting: RailedSetting): boolean {
-  return !panelMustSkip(hasEditor).has(setting);
+/** The quick edit dialog: `QuickLayout` supplies Layout, and nothing supplies caption style. */
+export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: false };
+
+/** The full editor: the Captions tab owns style, the Layout tab owns Fill. */
+export const FULL_EDITOR: SurfaceOwnership = { layout: true, caption_style: true };
+
+/**
+ * Should the panel render its own control for this setting?
+ *
+ * True unless the surrounding view provides a replacement. A view that owns nothing (no document, no quick layout) keeps
+ * both panel controls, because the panel is then the only way to set them.
+ */
+export function panelShows(owned: SurfaceOwnership | undefined, setting: OwnedSetting): boolean {
+  return !(owned?.[setting] === true);
 }

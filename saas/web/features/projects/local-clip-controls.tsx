@@ -8,7 +8,7 @@ import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-mark
 import { processingTime, useProcessingUsage } from "@/features/staging/hosted-session";
 import { useHostedRemake, type HostedRemake } from "@/features/staging/hosted-remake";
 import { postLocal, type LocalLibrary } from "./local-library";
-import { panelShows } from "./inspector-ownership";
+import { panelShows, type SurfaceOwnership } from "./inspector-ownership";
 import type { LocalClip, LocalJob } from "./local-project";
 import type { UploadLimits } from "./local-upload";
 
@@ -21,7 +21,7 @@ async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json();
 }
 
-export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake, hideReason = false, layoutViaEdit = false }: { layoutViaEdit?: boolean; hideReason?: boolean; hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
+export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false, hostedMarks, hostedRemake, hideReason = false, owned = {} }: { owned?: SurfaceOwnership; hideReason?: boolean; hostedRemake?: HostedRemake; hostedMarks?: HostedMarks; cloudPending?: boolean; jobId: string; clip: LocalClip; updateJob?: (job: LocalJob) => void }) {
   const remake = useHostedRemake(hostedRemake, jobId, clip.id);
   const balance = useProcessingUsage(hostedRemake?.token ?? "", hostedRemake?.endpoint);
   const jobPath = `/api/jobs/${encodeURIComponent(jobId)}`;
@@ -190,7 +190,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     <div className="local-clip-controls">
       {!hideReason && clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
-        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} layoutViaEdit={layoutViaEdit}
+        <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} owned={owned}
           onSaveDetails={hostedRemake ? saveDetails : undefined} remaining={balance.usage?.remaining_seconds}
           balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
         <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
@@ -272,10 +272,10 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   );
 }
 
-function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balanceError, layoutViaEdit }: {
+function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balanceError, owned }: {
   clip: LocalClip; options: Data["options"]; disabled: boolean;
   onSaveDetails?: (form: HTMLFormElement) => void;
-  remaining?: number | null; balanceError: boolean; layoutViaEdit: boolean;
+  remaining?: number | null; balanceError: boolean; owned: SurfaceOwnership;
 }) {
   // The catalogues come from `GET …/clip-options`, and a failed request leaves them undefined. Dereferencing that
   // threw "Cannot convert undefined or null to object" and took the WHOLE review page to its error boundary - so one
@@ -297,19 +297,19 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
       <label className="clip-option-check"><input type="checkbox" name="captions" checked={captions}
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">
-        {/* The editor's tool rail owns caption style on the DOCUMENT, and `export.py` prefers the document over this flat
-            field. Showing this control there meant a creator could change it, save, export, and get the old style back -
-            "caption style does not work". Layout already had the same guard (`layoutViaEdit`); this one was missed. */}
-        {panelShows(Boolean(layoutViaEdit), "caption_style") && (
+        {/* Hidden only where a replacement exists. `export.py` prefers the document over this flat field, so a duplicate
+            here is silently overruled - but removing it where nothing replaces it (the quick edit dialog) left no way to
+            change caption style at all. `owned` says which settings this view actually provides. */}
+        {panelShows(owned, "caption_style") && (
           <label>Caption style<select name="style" disabled={!captions} defaultValue={clip.style || "bounce"}>
             {Object.entries(styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select></label>
         )}
-        {!layoutViaEdit && <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
+        {panelShows(owned, "layout") && <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
           {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>}
       </div>
-      <div hidden={layoutViaEdit || layout !== "gameplay"} className="clip-edit-fields">
+      <div hidden={panelShows(owned, "layout") === false || layout !== "gameplay"} className="clip-edit-fields">
         <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
         </select></label>
