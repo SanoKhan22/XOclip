@@ -148,3 +148,20 @@ export function skipToAfterGap(document: EditDocument, sourceUs: number): number
 export function seekPositionAt(sourceSeconds: number): number {
   return sourceSeconds;
 }
+
+/**
+ * Where the picture should be after the preview's media reloads (DG3.3).
+ *
+ * The preview reloads its media whenever the edit's grant is re-read, and `onLoadedMetadata` used to set the position to
+ * the clip's start unconditionally. So every edit threw the creator back to the beginning: a split at the midpoint moved
+ * the playhead to zero, and the Split/Merge control then read "Merge" only because the playhead had silently drifted away
+ * from the mark just made.
+ *
+ * The place the creator was looking at is kept when it is still inside the kept window. A trim can move that window past
+ * where they were, so the answer is clamped rather than trusted - landing outside the clip is not a position the editor can
+ * show.
+ */
+export function reloadTarget(fromSeconds: number, toSeconds: number, previousSeconds: number | null | undefined): number {
+  if (previousSeconds === null || previousSeconds === undefined || !Number.isFinite(previousSeconds)) return fromSeconds;
+  return Math.max(fromSeconds, Math.min(toSeconds, previousSeconds));
+}

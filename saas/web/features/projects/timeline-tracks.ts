@@ -468,3 +468,19 @@ export function markAtPlayhead(
   }
   return null;
 }
+
+/**
+ * Which half of the split control the playhead is offering: "merge" when a division is already there, otherwise "split".
+ *
+ * The ruler has room for one button, so the label and the action have to be decided together. Deciding them in JSX would let
+ * them disagree - a button reading Merge that then refuses, or Split offering to divide a place already divided - and that
+ * disagreement only shows up when a creator presses it. Both come from `markAtPlayhead`, so the 100 ms epsilon is the same
+ * one the split itself refuses inside.
+ */
+export function controlAt(
+  strip: { from: number; to: number },
+  document: { marks?: number[] | null; segments?: unknown[] },
+  playheadSeconds: number | null | undefined,
+): "split" | "merge" {
+  return markAtPlayhead(strip, document, playheadSeconds) === null ? "split" : "merge";
+}

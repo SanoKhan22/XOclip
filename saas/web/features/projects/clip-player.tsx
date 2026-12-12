@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
-import { playWindow, proxyToSource, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
+import { playWindow, proxyToSource, reloadTarget, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
@@ -96,6 +96,10 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
   const window_ = useRef(playWindow(document, coverage));
+  // Where the creator last was, in SOURCE seconds. A `src` change on an unkeyed <video> resets `currentTime` to 0 before
+  // `onLoadedMetadata` fires, so the element's own value cannot be trusted to remember the place across a reload - reading
+  // it there always gave the clip start, which is why every edit threw the creator back to the beginning (DG3.3).
+  const lastSource = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -375,6 +379,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     videoEl.currentTime = target;
     scheduler.current.reset();
     const landed = sourceSeconds(target, coverage);
+    lastSource.current = landed;
     draw(landed);
     // Publish where the seek landed. `timeupdate` does not fire while paused, so without this a click moved the picture and
     // left the editor's playhead behind - and Split then acted on the stale moment (DG3.3).
@@ -457,9 +462,11 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             const videoEl = video.current;
             if (!videoEl) return;
             if (!sourceSize && videoEl.videoWidth > 0) setIntrinsic({ w: videoEl.videoWidth, h: videoEl.videoHeight });
-            const target = window_.current.fromSeconds;
-            // Unconditionally, not "if it differs": Chrome restores a media position per URL, so a reload opened the clip
-            // already at its final frame with ended=true and the transport showing 0:15.
+            // Chrome restores a media position per URL, so the position is always assigned rather than only when it
+            // differs. But it is assigned to WHERE THE CREATOR WAS, not to the clip start: resetting to the start on every
+            // reload meant every edit threw them back to the beginning, and after a split the toggle read "Merge" only
+            // because the playhead had silently drifted off the mark (DG3.3).
+            const target = reloadTarget(window_.current.fromSeconds, window_.current.toSeconds, lastSource.current);
             videoEl.currentTime = target;
             setPosition(target);
             setReady(true);
@@ -474,6 +481,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             const t = video.current?.currentTime;
             if (t !== undefined) {
               setPosition(t);
+              lastSource.current = sourceSeconds(t, coverage);
               onPosition?.(sourceSeconds(t, coverage));
             }
           }}

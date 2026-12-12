@@ -9,8 +9,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { splitAt, mergeAt } from "./edit-operations.ts";
-import { sourceToOutput, sourceToProxy, seekPositionAt } from "./player-time.ts";
-import { splitTargetAt, markAtPlayhead } from "./timeline-tracks.ts";
+import { sourceToOutput, sourceToProxy, seekPositionAt, reloadTarget } from "./player-time.ts";
+import { splitTargetAt, markAtPlayhead, controlAt } from "./timeline-tracks.ts";
 
 const base = () => ({
   schema_version: 1,
@@ -77,4 +77,37 @@ test("a seek reports the new source position, so the playhead follows a click", 
   assert.equal(source, 20);
   // And it must be the SOURCE clock, not proxy seconds: sourceToProxy(20 s) of a clip starting at 10 s is 10 s.
   assert.equal(sourceToProxy(20_000_000, { startUs: 10_000_000, endUs: 30_000_000 }), 10);
+});
+
+test("merge removes the mark under the playhead, and refuses a spot with none", () => {
+  const marked = splitAt(base(), 5_000_000);
+  assert.deepEqual(mergeAt(marked, 5_000_000).marks, []);
+  assert.throws(() => mergeAt(base(), 5_000_000), /no split there/i);
+});
+
+test("the control is a toggle: it offers Merge only where there is a mark to remove", () => {
+  // The ruler has room for one button. Offering Merge 200 ms away from a mark would let a creator press a control that
+  // then refuses, which reads as a broken button rather than a wrong place - so the label and the action come from the same
+  // helper, and this pins that they agree at the boundary.
+  const marked = splitAt(base(), 5_000_000);
+  const strip = { from: 10, to: 30 };
+  assert.equal(controlAt(strip, marked, 15.0), "merge");    // on the mark (output 5 s = source 15 s)
+  assert.equal(controlAt(strip, marked, 15.05), "merge");   // 50 ms away, inside the 100 ms epsilon
+  assert.equal(controlAt(strip, marked, 15.3), "split");    // 300 ms away, a fresh place
+  assert.equal(controlAt(strip, base(), 15.0), "split");    // nothing marked at all
+});
+
+test("an edit does not throw the creator back to the start of the clip", () => {
+  // After a split the preview's media reloads (its grant is re-read), and `onLoadedMetadata` set the position to
+  // `window.fromSeconds` unconditionally. So every edit jumped the picture back to the clip start - and, with the toggle,
+  // made the control offer "Merge" because the playhead had silently moved away from the mark it had just made.
+  //
+  // The creator's place is preserved when it is still inside the clip.
+  assert.equal(reloadTarget(10, 30, 20), 20);
+  // Outside the kept window it is clamped, because a trim can move the window past where the playhead was.
+  assert.equal(reloadTarget(10, 30, 5), 10);
+  assert.equal(reloadTarget(10, 30, 99), 30);
+  // Before the first play there is no place to keep, so the clip opens at its start.
+  assert.equal(reloadTarget(10, 30, null), 10);
+  assert.equal(reloadTarget(10, 30, undefined), 10);
 });

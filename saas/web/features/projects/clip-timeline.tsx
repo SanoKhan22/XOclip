@@ -12,13 +12,13 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { beginDrag, clockOf, fractionOf, narrow, secondsAt, spanAfterDrag, targetFor, trimAfterDrag, type DragTarget } from "./clip-timeline-math";
-import { sourceRangeOf, markPositions, tracks } from "./timeline-tracks";
+import { controlAt, sourceRangeOf, markPositions, tracks } from "./timeline-tracks";
 
 /** One row of a lane, in pixels. The lane's height is this times its row count (DG3.3b). */
 const LANE_ROW_PX = 18;
 
 export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disabled, onTrim, onSeek,
-  words, document, onWord, onMoveOverlay, onRemoveSilence, onSplit }: {
+  words, document, onWord, onMoveOverlay, onRemoveSilence, onSplit, onMerge }: {
   /** The strip's own span in source seconds; usually the proxy's coverage. */
   from: number;
   to: number;
@@ -54,6 +54,8 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   onRemoveSilence?: (fromUs: number, toUs: number) => void;
   /** Record a division at the playhead (DG3.3). Absent until the editor has published its actions. */
   onSplit?: () => void;
+  /** Remove the division under the playhead. Same control, other half. */
+  onMerge?: () => void;
 }) {
   const track = useRef<HTMLDivElement | null>(null);
   const strip = narrow(from, to);
@@ -103,6 +105,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   // timeline stayed identical. `markPositions` does the output->source conversion; see its comment for why that is not a
   // subtraction.
   const marks = markPositions(strip, (document ?? {}) as { marks?: number[] });
+  const splitting = controlAt(strip, (document ?? {}) as { marks?: number[] }, playhead) === "split";
 
   return (
     <div className={disabled ? "clip-timeline is-disabled" : "clip-timeline"}>
@@ -114,8 +117,15 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
         <span aria-hidden="true">{clockOf((strip.from + strip.to) / 2)}</span>
         <span aria-hidden="true">{clockOf(strip.to)}</span>
         {onSplit && (
-          <button type="button" className="clip-timeline-split" onClick={onSplit} disabled={disabled}
-            title="Split the clip at the playhead">Split</button>
+          // ONE control, two labels. `controlAt` compares the playhead against the marks with the same 100 ms epsilon the
+          // split itself refuses inside, so the label can never offer Merge for a division it would then decline to remove.
+          // Deciding this in JSX rather than from the document would let the label and the action disagree, and that
+          // disagreement only shows up when a creator presses it.
+          <button type="button" className="clip-timeline-split" onClick={splitting ? onSplit : onMerge}
+            disabled={disabled || (!splitting && !onMerge)}
+            title={splitting ? "Split the clip at the playhead" : "Remove the split under the playhead"}>
+            {splitting ? "Split" : "Merge"}
+          </button>
         )}
       </div>
       <div ref={track} className="clip-timeline-track" role="presentation" onPointerDown={onPointerDown}>

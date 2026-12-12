@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { formatClockMs, parseClock } from "./clip-time";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt,
+import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt, mergeAt,
   zoomOf, cropForZoom, panCrop, resetCrop,
          type AudioInput, type OverlayInput } from "./edit-operations";
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
@@ -69,6 +69,8 @@ export type EditorActions = {
    * and the conversion plus both refusals live in `splitTargetAt` so they are testable outside a click handler.
    */
   splitAtPlayhead: () => void;
+  /** Remove the division under the playhead (DG3.3). The other half of the Split control. */
+  mergeAtPlayhead: () => void;
   /**
    * Whether the last export finished.
    *
@@ -359,6 +361,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         const target = splitTargetAt(store!.document, playhead ?? null);
         if (target.outputUs === null) { setError(target.error ?? "That split isn’t valid."); return; }
         edit((document) => splitAt(document, target.outputUs as number));
+      },
+      mergeAtPlayhead: () => {
+        // Merging needs the mark that is ALREADY there, and a mark is stored as an output instant. Reusing
+        // `splitTargetAt` would convert the playhead and then refuse inside a gap, which is not the question being asked:
+        // "is a division under the playhead?" is answered by the mark itself.
+        const target = splitTargetAt(store!.document, playhead ?? null);
+        if (target.outputUs === null) { setError(target.error ?? "There is no split there to merge."); return; }
+        edit((document) => mergeAt(document, target.outputUs as number));
       },
     });
   });
