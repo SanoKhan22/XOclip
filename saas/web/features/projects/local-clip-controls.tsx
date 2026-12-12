@@ -308,7 +308,11 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
           {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>}
       </div>
-      <div hidden={panelShows(owned, "layout") === false || layout !== "gameplay"} className="clip-edit-fields">
+      {/* Two independent reasons to hide, and they were once collapsed into one. `layout !== "gameplay"` is about
+          relevance: these options only mean anything for that layout. `panelShows(owned, "facecam")` is about ownership,
+          and no other surface offers them - so sharing the `layout` key hid them in BOTH editors and left the facecam
+          unconfigurable everywhere. */}
+      <div hidden={panelShows(owned, "facecam") === false || layout !== "gameplay"} className="clip-edit-fields">
         <label>Facecam arrangement<select name="facecam_mode" value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="overlay">Corner overlay</option><option value="split">Separate panels</option>
         </select></label>

@@ -17,6 +17,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { panelShows } from "./inspector-ownership.ts";
 
 const QUICK_DIALOG = { layout: true, caption_style: true };
@@ -55,4 +56,31 @@ test("the two settings are judged independently, not as one switch", () => {
     assert.equal(panelShows(owned, "caption_style"), styleExpected, JSON.stringify(owned) + " style");
     assert.equal(panelShows(owned, "layout"), layoutExpected, JSON.stringify(owned) + " layout");
   }
+});
+
+// --- Facecam ownership (found by audit, 2026-12-12) ---
+//
+// FOUND LIVE: with the gameplay layout selected, the dialog contained 6 facecam controls and NONE of them was visible
+// (`facecamVisible: [false,false,...]`), while the editor rail offered only Aspect / Quality / Fill. So the facecam
+// arrangement, corner, panel side and ratio could not be set ANYWHERE - the creator was stuck with the defaults.
+//
+// CAUSE: the block was hidden by `panelShows(owned, "layout") === false || layout !== "gameplay"`. No surface owns
+// "layout" in the sense the facecam needs, and nothing else owns facecam, so hiding it because the surface owns the
+// layout hid it everywhere. The same "two things share one flag" mistake as the caption-style duplicate, one layer down.
+
+test("facecam has its own ownership key, separate from layout", () => {
+  // Sharing `layout` meant "who owns the fill mode" also decided "who owns the webcam options". They are different
+  // settings and only one of them has a second control.
+  assert.equal(panelShows(QUICK_DIALOG, "facecam"), true,
+    "nothing else offers the facecam controls, so the panel must keep them");
+  assert.equal(panelShows(FULL_EDITOR, "facecam"), true,
+    "the editor rail has no facecam control, so the panel must keep them there too");
+});
+
+test("facecam controls are still gated on the gameplay layout", () => {
+  // They only mean anything for that layout; showing them for a blurred fill would offer a control that does nothing.
+  const source = readFileSync(new URL("./local-clip-controls.tsx", import.meta.url), "utf8");
+  const block = source.slice(source.indexOf("Facecam arrangement") - 400, source.indexOf("Facecam arrangement"));
+  assert.match(block, /owned, "facecam"/, "the visibility must consult the FACE CAM key, not the layout key");
+  assert.match(block, /layout !== "gameplay"/, "and still require the gameplay layout");
 });

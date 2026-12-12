@@ -22,7 +22,7 @@
  */
 
 /** The settings a view can own on the document. */
-export type OwnedSetting = "layout" | "caption_style" | "hook";
+export type OwnedSetting = "layout" | "caption_style" | "hook" | "facecam";
 
 /** What a particular view provides a replacement control for. */
 export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
@@ -34,7 +34,13 @@ export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
  * control, the only one, wrote the flat remake field that the render ignores. The fix was to move the control into
  * `QuickLayout` (which owns the document) rather than to keep a second writer. Now both settings are owned here.
  */
-export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: true, hook: true };
+export const QUICK_DIALOG: SurfaceOwnership = {
+  layout: true, caption_style: true, hook: true,
+  // NOT owned anywhere else. The panel is the only place that offers the webcam arrangement, corner, panel side and ratio,
+  // and it was hidden because this map decided "the surface owns the layout" also meant "the surface owns the webcam" -
+  // so with the gameplay layout selected there were six facecam controls in the DOM and none of them visible.
+  facecam: false,
+};
 
 /**
  * Both surfaces now own caption style, so the panel never renders it.
@@ -54,7 +60,11 @@ export const PANEL_NEVER_OWNS: OwnedSetting = "caption_style";
  */
 
 /** The full editor: the Captions tab owns style, the Layout tab owns Fill. */
-export const FULL_EDITOR: SurfaceOwnership = { layout: true, caption_style: true, hook: true };
+export const FULL_EDITOR: SurfaceOwnership = {
+  layout: true, caption_style: true, hook: true,
+  // The editor rail has no facecam control (verified live: it offers Aspect, Quality and Fill only), so the panel keeps it.
+  facecam: false,
+};
 
 /**
  * Should the panel render its own control for this setting?
