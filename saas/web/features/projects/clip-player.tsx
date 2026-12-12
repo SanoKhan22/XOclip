@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
-import { playWindow, proxyToSource, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
+import { playWindow, proxyToSource, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
@@ -374,8 +374,12 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     if (Math.abs(videoEl.currentTime - target) < 0.05) return;
     videoEl.currentTime = target;
     scheduler.current.reset();
-    draw(sourceSeconds(target, coverage));
-  }, [seekRequest, ready, coverage, draw]);
+    const landed = sourceSeconds(target, coverage);
+    draw(landed);
+    // Publish where the seek landed. `timeupdate` does not fire while paused, so without this a click moved the picture and
+    // left the editor's playhead behind - and Split then acted on the stale moment (DG3.3).
+    onPosition?.(seekPositionAt(landed));
+  }, [seekRequest, ready, coverage, draw, onPosition]);
 
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }

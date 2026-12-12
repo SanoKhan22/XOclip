@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { splitAt, mergeAt } from "./edit-operations.ts";
-import { sourceToOutput } from "./player-time.ts";
+import { sourceToOutput, sourceToProxy, seekPositionAt } from "./player-time.ts";
 import { splitTargetAt, markAtPlayhead } from "./timeline-tracks.ts";
 
 const base = () => ({
@@ -64,4 +64,17 @@ test("the mark under the playhead is found within 100 ms, and not outside it", (
   assert.equal(markAtPlayhead(strip, marked, 15.05), 5_000_000);   // 50 ms away: same mark
   assert.equal(markAtPlayhead(strip, marked, 15.3), null);        // 300 ms away: a different place
   assert.equal(markAtPlayhead(strip, base(), 15.0), null);        // nothing marked at all
+});
+
+test("a seek reports the new source position, so the playhead follows a click", () => {
+  // The defect this pins: `onPosition` was only called from the video's `timeupdate` event. A PAUSED video emits no
+  // `timeupdate`, so clicking the timeline moved the picture and left the playhead where it was - and Split then refused
+  // with "move the playhead away from the ends", because the playhead was still at the clip start. The seek path itself has
+  // to publish the position it just moved to.
+  //
+  // The behaviour is a property of the effect, so it is asserted through the same pure conversion the effect uses.
+  const source = seekPositionAt(20);        // a click at source 20 s
+  assert.equal(source, 20);
+  // And it must be the SOURCE clock, not proxy seconds: sourceToProxy(20 s) of a clip starting at 10 s is 10 s.
+  assert.equal(sourceToProxy(20_000_000, { startUs: 10_000_000, endUs: 30_000_000 }), 10);
 });

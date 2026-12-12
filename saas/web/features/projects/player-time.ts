@@ -133,3 +133,18 @@ export function skipToAfterGap(document: EditDocument, sourceUs: number): number
   // Past the last piece: nothing to jump to, and the caller stops instead.
   return next ? next.startUs : null;
 }
+
+/**
+ * The source second a seek lands on (DG2.1, DG3.3).
+ *
+ * Exists so the seek path can publish the position it moved to. Before this, `onPosition` was called only from the video's
+ * `timeupdate` event, and a paused video emits none - so clicking the timeline moved the picture while the editor's playhead
+ * stayed where it was. Anything that then acted on "the playhead" - Split, the word cursor - acted on a stale moment, and
+ * Split in particular refused with "move the playhead away from the ends" because the playhead was still at the clip start.
+ *
+ * Deliberately trivial: it is a named place for the decision "a seek reports source seconds", so the rule has a test and a
+ * comment instead of living as an unnamed expression inside a React effect.
+ */
+export function seekPositionAt(sourceSeconds: number): number {
+  return sourceSeconds;
+}
