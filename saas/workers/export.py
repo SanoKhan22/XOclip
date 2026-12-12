@@ -153,7 +153,16 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
 
     ratio = geometry.get("aspect")
     profile = geometry.get("resolution")
-    frame_size = frame_for(ratio, profile) if ratio or profile else None
+    # Only pass what the document actually states. `frame_for` has defaults, but a default does NOT apply to an explicit
+    # None, so `frame_for("9:16", None)` fell through to the allowlist and raised "Unknown profile None". A document that
+    # sets the aspect but leaves the resolution to the UI default is the ordinary case - the Layout tab writes `aspect`
+    # and shows a profile the document never receives - so that export failed with a message the creator could not act on.
+    frame = {}
+    if ratio:
+        frame["ratio"] = ratio
+    if profile:
+        frame["profile"] = profile
+    frame_size = frame_for(**frame) if frame else None
 
     hidden = set(captions_doc.get("hidden") or [])
     corrections = captions_doc.get("text") or {}

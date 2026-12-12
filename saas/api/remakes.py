@@ -26,6 +26,10 @@ class Remake(BaseModel):
     clip_id: str
     status: Literal["queued", "running", "done", "failed"]
     created_at: datetime
+    # Why the render failed, when it did. Null for a success and for failures recorded before migration 0039. The editor
+    # shows this in place of the old catch-all message, because "shorten the clip" is wrong advice for a frame or storage
+    # failure and the creator cannot act on a guess.
+    failure_reason: str | None = None
 
 
 class RemakeEntry(Remake):

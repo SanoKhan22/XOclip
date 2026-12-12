@@ -33,7 +33,7 @@ def by_document(conn, workspace_id, attempt_id, clip_id, edit, edit_revision=Non
     after a failure means "try this again", not "show me the same error".
     """
     return conn.execute(
-        """SELECT id, attempt_id, clip_id, status, created_at
+        """SELECT id, attempt_id, clip_id, status, created_at, failure_reason
            FROM xoclip.clip_remakes
            WHERE workspace_id = %s AND attempt_id = %s AND clip_id = %s
              AND status <> 'failed' AND edit = %s::jsonb
@@ -61,7 +61,7 @@ def history_for_clip(conn, workspace_id, attempt_id, clip_id, limit=50):
 
 def for_clip(conn, workspace_id, attempt_id, clip_id, remake_id):
     return conn.execute(
-        """SELECT id, clip_id, status, created_at FROM xoclip.clip_remakes
+        """SELECT id, clip_id, status, created_at, failure_reason FROM xoclip.clip_remakes
            WHERE workspace_id = %s AND attempt_id = %s AND clip_id = %s AND id = %s""",
         (workspace_id, attempt_id, clip_id, remake_id),
     ).fetchone()
@@ -167,9 +167,18 @@ def heartbeat(conn, claim, *, lease_seconds):
     _change_live(conn, claim, "lease_expires_at = clock_timestamp() + make_interval(secs => %s)", (lease_seconds,))
 
 
-def finish(conn, claim, artifact=None):
+def finish(conn, claim, artifact=None, reason=None):
+    """Mark a remake done (with its artifact) or failed (with the reason it failed).
+
+    `reason` is stored so the creator can be told what went wrong. It was previously written only to the worker event
+    stream, so the editor could say no more than "The export failed" - and it suggested shortening the clip even when the
+    clip was not the problem. The bound matches the event field: a rendering library can produce a very long message, and
+    a failure row is not the place for a novel.
+    """
     status = "failed" if artifact is None else "done"
-    _change_live(conn, claim, "status = %s, lease_token = NULL, lease_expires_at = NULL", (status,))
+    detail = (reason or "").strip()[:400] or None
+    _change_live(conn, claim, "status = %s, lease_token = NULL, lease_expires_at = NULL, failure_reason = %s",
+                 (status, detail if status == "failed" else None))
     if artifact is not None:
         conn.execute(
             """UPDATE xoclip.clip_artifacts SET object_key = %(key)s, object_etag = %(etag)s,

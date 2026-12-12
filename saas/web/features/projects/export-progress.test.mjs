@@ -41,7 +41,11 @@ test("a failed render is reported as a failure, not as a finished export", () =>
   assert.ok(at > -1, "the poll helper must exist");
   const body = detail.slice(at, at + 1800);
   assert.match(body, /"failed"/, "a failed remake must be recognised");
-  assert.match(body, /throw new Error\("The export failed/, "a failed render must throw so the editor shows the error");
+  assert.match(body, /throw new Error/, "a failed render must throw so the editor shows the error");
+  // AND it must carry the recorded reason. The old message was "Try again, or shorten the clip" for every failure, which
+  // sent the owner looking for a cause in the clip's length when the cause was a frame the renderer could not resolve.
+  assert.match(body, /failure_reason/, "the server records why; the message must use it rather than guess");
+  assert.match(body, /The export failed: \$\{detail\}/, "the reason is shown when there is one");
 });
 
 test("the poll gives up rather than spinning forever", () => {

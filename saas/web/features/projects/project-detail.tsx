@@ -1279,11 +1279,19 @@ async function pollRemake(remakeId: string, endpoint: string, token: string | nu
       `${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/remakes/${encodeURIComponent(remakeId)}`,
       { headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
     if (!response.ok) throw new Error("Couldn’t check on the export. Try again.");
-    const remake = await response.json().catch(() => null) as { status?: string } | null;
+    const remake = await response.json().catch(() => null) as
+      { status?: string; failure_reason?: string | null } | null;
     last = String(remake?.status ?? last);
     if (last === "done") return;
     // `failed` is a real answer: the render ran and did not produce a file. Silence here would show a download for nothing.
-    if (last === "failed") throw new Error("The export failed. Try again, or shorten the clip.");
+    //
+    // The server now records WHY. Before, this said "Try again, or shorten the clip" for every failure - advice that was
+    // wrong for a frame or storage problem, and which sent the owner looking for a cause in the clip's length. Show the
+    // recorded reason when there is one, and keep the generic wording as the fallback for older rows.
+    if (last === "failed") {
+      const detail = String(remake?.failure_reason ?? "").trim();
+      throw new Error(detail ? `The export failed: ${detail}` : "The export failed. Try again, or shorten the clip.");
+    }
   }
   throw new Error("The export is taking longer than expected. It may still finish - reload in a minute to check.");
 }

@@ -133,7 +133,9 @@ def run_remake(database_url, store, remake_id, *, renderer=render_edit):
         event("remake.failed", stage=phase, error_code=type(error).__name__,
               detail=str(error)[:400], level=logging.WARNING)
         try:
-            status = transaction(remakes.finish, claim)
+            # Stored as well as logged: the creator saw "The export failed. Try again, or shorten the clip." and had no
+            # way to learn that the cause was, for example, a frame the renderer could not resolve.
+            status = transaction(remakes.finish, claim, reason=str(error))
         except (LeaseLost, psycopg.Error):
             status = "lease_lost"
     finally:
