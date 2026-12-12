@@ -154,6 +154,29 @@ export function dragOverlayTo(overlay: TextOverlay, frameW: number, frameH: numb
  * The step is a FRACTION of the frame, like the stored position, so a nudge moves the same distance relative to the picture
  * at every zoom and export size. Clamped to the frame so a layer cannot be nudged off the canvas and lost.
  */
+/**
+ * The text layer's size range, as a fraction of the frame HEIGHT.
+ *
+ * These are the SCHEMA's numbers, not a preference: `saas/api/edl.py::_normalise_overlay` raises `EdlError` outside
+ * `0.02 .. 0.4`, and a refused document loses the whole edit rather than one value. Both the corner handles and the size
+ * slider clamp through `resizeOverlay`, so there is one rule; the slider used to carry its own `0.03 .. 0.25`, which
+ * silently refused sizes the document can hold.
+ */
+export const OVERLAY_MIN_SIZE = 0.02;
+export const OVERLAY_MAX_SIZE = 0.4;
+
+/**
+ * Resize the layer to `size`, clamped to the range the server accepts.
+ *
+ * Size ONLY. Position, text, colour and timing are carried through untouched: dragging an edge of the box changes how big
+ * the words are, not where the layer sits, and a resize that moved the anchor would slide the text out from under the
+ * pointer holding it.
+ */
+export function resizeOverlay(overlay: TextOverlay, size: number): TextOverlay {
+  const clamped = Math.min(OVERLAY_MAX_SIZE, Math.max(OVERLAY_MIN_SIZE, size));
+  return { ...overlay, size: clamped };
+}
+
 export function nudgeOverlay(x: number, y: number, dx: number, dy: number, step = 0.01): { x: number; y: number } {
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   return { x: clamp(x + dx * step), y: clamp(y + dy * step) };
