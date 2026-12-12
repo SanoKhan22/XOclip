@@ -285,9 +285,16 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     if (!videoEl) return;
     videoEl.currentTime = Math.max(bounds.fromSeconds, Math.min(bounds.toSeconds, absolute));
     setPosition(videoEl.currentTime);
+    // Record the place on EVERY path that moves the picture, not only the seek effect and `timeupdate`.
+    const landed = sourceSeconds(videoEl.currentTime, coverage);
+    lastSource.current = landed;
+    // ...and PUBLISH it. Without this the transport's "go to the start" moved the video while the editor's playhead stayed
+    // where it was, so the timeline showed one moment and the picture showed another. A paused video fires no `timeupdate`,
+    // which is why nothing else reported the move.
+    onPosition?.(seekPositionAt(landed));
     scheduler.current.reset();
     draw(sourceSeconds(videoEl.currentTime, coverage));
-  }, [bounds.fromSeconds, bounds.toSeconds, draw, coverage]);
+  }, [bounds.fromSeconds, bounds.toSeconds, draw, coverage, onPosition]);
 
   const [capability] = useState(() => capabilityOf({
     hasCanvas: typeof globalThis.document !== "undefined"
@@ -466,7 +473,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             // differs. But it is assigned to WHERE THE CREATOR WAS, not to the clip start: resetting to the start on every
             // reload meant every edit threw them back to the beginning, and after a split the toggle read "Merge" only
             // because the playhead had silently drifted off the mark (DG3.3).
-            const target = reloadTarget(window_.current.fromSeconds, window_.current.toSeconds, lastSource.current);
+            const target = reloadTarget(window_.current, coverage, lastSource.current);
             videoEl.currentTime = target;
             setPosition(target);
             setReady(true);

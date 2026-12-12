@@ -863,6 +863,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               onRemoveSilence={(fromUs, toUs) => editorActions?.removeSilence(fromUs, toUs)}
               // DG3.3: a division can be recorded, not only drawn. Until this existed, `splitAt` had no caller anywhere in
               // the product and every stored edit carried `marks: []`, so the dashed rule Phase A added could never appear.
+              //
+              // BLOCKED ON DG0 for persistence: the deployed API build `baad79c` predates `marks` and rejects the WHOLE
+              // document with 422 "Unknown field: marks." So once a creator presses Split, no edit on that clip can be
+              // saved - not just the split. Needs `modal deploy -m saas.workers.modal_api_eu`.
               onSplit={() => editorActions?.splitAtPlayhead()}
               onMerge={() => editorActions?.mergeAtPlayhead()}
               onWord={(id) => {

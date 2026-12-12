@@ -54,23 +54,30 @@ test("a mark beyond the clip's output length is not drawn", () => {
   assert.equal(markPositions(STRIP, trimmed).length, 0);
 });
 
-test("KNOWN GAP: a cut does not carry existing marks with the content they were placed on", () => {
-  // Found while writing A1 and deliberately NOT fixed here, because fixing it is a change to what a split MEANS rather
-  // than to how it is drawn.
+test("FIXED: a cut before a division moves it, so the rule stays on the moment it was placed", () => {
+  // This was pinned as KNOWN GAP while writing A1 and deliberately not fixed then, because fixing it is a change to what a
+  // split MEANS rather than to how it is drawn. It is fixed now (DG3.3): `cutGap` and `trim` remap `marks` through the same
+  // output->output mapping that moved the segments.
   //
-  // A mark is an OUTPUT instant (edit-operations.ts:198). Removing a gap renumbers the output timeline, and `cutGap`
-  // does not rewrite `marks`. So the mark keeps its numeric value and silently comes to mean a different moment:
-  // split at output 10 s of a 10..30 s clip (source 20 s), then cut source 18..22 s, and the mark still reads output
-  // 10 s - which now lands on source 24 s, four seconds later than the creator put it. `trim` has the same shape.
-  //
-  // Pinned as it behaves today so the next reader finds the defect instead of rediscovering it, and so the day it is
-  // fixed this test fails and points at the decision.
+  // A mark is an OUTPUT instant. Cut a silence BEFORE the division and the output renumbers, so the stored instant has to move
+  // down by the removed length or the rule drifts forward in the clip: split at output 10 s (source 20 s), cut source 12..14 s,
+  // and without remapping the mark still read output 10 s - which is now source 22 s, two seconds past where it was put.
   const split = splitAt(doc(), 10_000_000);
-  const cut = cutGap(split, 18_000_000, 22_000_000);
+  const cut = cutGap(split, 12_000_000, 14_000_000);
+  // 2 s removed from output, so the division moves from output 10 s to output 8 s - which is still SOURCE 20 s.
+  assert.deepEqual(cut.marks, [8_000_000]);
   const positions = markPositions(STRIP, cut);
   assert.equal(positions.length, 1);
-  // Source 24 s in a 10..30 s strip = 0.70. It was placed on source 20 s = 0.50.
-  assert.equal(positions[0].fraction.toFixed(3), "0.700");
+  assert.equal(positions[0].fraction.toFixed(3), "0.500", "still on source 20 s, where it was placed");
+});
+
+test("FIXED: a cut through a division removes it, because the moment it marked is gone", () => {
+  // The other half of the same rule. A mark inside the removed gap pointed at content that no longer plays, so it cannot be
+  // mapped to any surviving instant and is dropped rather than silently reassigned to a neighbour.
+  const split = splitAt(doc(), 10_000_000);          // output 10 s = source 20 s
+  const cut = cutGap(split, 18_000_000, 22_000_000); // removes output 8..12 s, which contains 10 s
+  assert.deepEqual(cut.marks, []);
+  assert.equal(markPositions(STRIP, cut).length, 0);
 });
 
 test("a mark past the end of a shortened clip is not drawn", () => {

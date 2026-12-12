@@ -21,9 +21,15 @@ const jobPath = `${workspace}/jobs/${job.id}`;
 const sample = "/sample/xoclip-demo-clean.mp4";
 const poster = "/sample/xoclip-demo-clean.jpg";
 
+// `tests/fixtures/media/plain.mp4` is exactly 4.000 s. The document, the proxy coverage and the clip row all have to agree
+// with that, or seeks clamp against a duration the fixture never had and the playhead ends up somewhere the timeline does not
+// claim. The first version of this fixture described a 20 s clip over 4 s of media, which made every position assertion
+// measure the mismatch instead of the feature.
+const MEDIA_SECONDS = 4;
+
 const fixture: EditDocument = {
   schema_version: 1,
-  segments: [{ source_start_us: 10_000_000, source_end_us: 30_000_000, output_start_us: 0 }],
+  segments: [{ source_start_us: 0, source_end_us: MEDIA_SECONDS * 1_000_000, output_start_us: 0 }],
   captions: { hidden: [], text: {} },
   geometry: { layout: "blur", caption_style: "bounce" },
   audio: {},
@@ -33,7 +39,7 @@ const fixture: EditDocument = {
 };
 
 const clips = [
-  { id: "split-clip", title: "Split clip", start: 10, end: 30, status: "done", file: "split-clip.mp4",
+  { id: "split-clip", title: "Split clip", start: 0, end: MEDIA_SECONDS, status: "done", file: "split-clip.mp4",
     cover: "split-clip.jpg", version: 1, thumbnail_url: poster, captions: true, style: "bounce", layout: "blur" },
 ];
 
@@ -79,10 +85,7 @@ async function stub(page: Page, context: import("@playwright/test").BrowserConte
     if (path === "/v1/workspaces/personal") return route.fulfill({ json: { id: "split-space" } });
     if (path === `${workspace}/jobs`) return route.fulfill({ json: { jobs: [job], next_cursor: null } });
     if (path === `${jobPath}/detail`) return route.fulfill({ json: { job, clips } });
-    if (path === `${jobPath}/transcript`) return route.fulfill({ json: { source_preview_url: sample, words: [
-      { id: "w1", w: "Split", s: 10.4, e: 10.9 },
-      { id: "w2", w: "here", s: 10.9, e: 11.4 },
-    ] } });
+    if (path === `${jobPath}/transcript`) return route.fulfill({ json: { source_preview_url: sample, words: [] } });
     if (path === `${workspace}/creators`) return route.fulfill({ json: { creators: [], next_cursor: null } });
     if (path === `${workspace}/library`) return route.fulfill({ json: { favourites: [], collections: [] } });
     if (path === `${workspace}/clip-options`) return route.fulfill({ json: { available: true, styles: {}, layouts: {} } });
@@ -90,8 +93,8 @@ async function stub(page: Page, context: import("@playwright/test").BrowserConte
     if (path === `${clipPath}/links`) return route.fulfill({ json: { preview_url: sample, download_url: sample } });
     if (path === `${clipPath}/remakes`) return route.fulfill({ json: null });
     if (path === `${clipPath}/proxy`) {
-      // The proxy covers the whole source, so the strip is source 10..30 and a split at source 20 s must land at the middle.
-      return route.fulfill({ json: { url: sample, kind: "proxy", start_us: 10_000_000, end_us: 30_000_000 } });
+      // The whole source, so the strip is 0..4 s and a click at the middle is source 2 s.
+      return route.fulfill({ json: { url: sample, kind: "proxy", start_us: 0, end_us: MEDIA_SECONDS * 1_000_000 } });
     }
     if (path === `${clipPath}/edit`) {
       if (route.request().method() === "GET") return route.fulfill({ json: { revision: 1, document: stored } });
@@ -133,7 +136,7 @@ test("Split draws a rule at the playhead, and saving keeps it", async ({ page, c
   expect(fraction, "the rule sits where the playhead was, mid-strip").toBeGreaterThan(0.45);
   expect(fraction).toBeLessThan(0.55);
 
-  // The document must hold the OUTPUT instant (source 20 s - 10 s start = 10 s), not the source one.
+  // The document must hold the OUTPUT instant (~2 s for a mid-strip click on a 4 s clip), not a source or proxy one.
   //
   // This assertion talks to a FIXTURE, not to the deployed API, so it proves what the client sends. Whether the deployed
   // API accepts `marks` is a separate question and currently the answer is NO: build `baad79c` in eu-west returns
@@ -143,8 +146,8 @@ test("Split draws a rule at the playhead, and saving keeps it", async ({ page, c
   await expect.poll(() => writes.length).toBeGreaterThan(0);
   const saved = writes[writes.length - 1] as EditDocument;
   expect(saved.marks, "the stored mark is output time, not source time").toHaveLength(1);
-  expect(saved.marks![0]).toBeGreaterThan(9_000_000);
-  expect(saved.marks![0]).toBeLessThan(11_000_000);
+  expect(saved.marks![0]).toBeGreaterThan(1_500_000);
+  expect(saved.marks![0]).toBeLessThan(2_500_000);
 });
 
 test("the control's label follows the playhead, and a division stays put", async ({ page, context }, testInfo) => {
@@ -152,8 +155,9 @@ test("the control's label follows the playhead, and a division stays put", async
 
   // This case originally tried to make `splitAt` REFUSE by clicking near the clip edge. That is not reachable through the
   // timeline, and it is worth writing down why: `splitAt` refuses within 0.1 s of an edge (`SPLIT_EPSILON_US`), while the
-  // trim handles claim any click within 2% of the strip - which on a 20 s clip is 0.4 s. The trim reach is four times
-  // wider than the refusal window, so every click close enough to be refused is captured as a trim drag instead. The
+  // trim handles claim any click within 2% of the strip - which on this 4 s clip is 0.08 s, just under the window. The
+  // trim reach and the refusal window are the same order, so every click close enough to be refused is captured as a trim
+  // drag instead. The
   // refusal is real and is covered by the unit tests; it is simply not expressible with a pointer.
   const { writes } = await stub(page, context);
   await page.goto("/videos/?job=split-job&clip=split-clip");
@@ -211,4 +215,38 @@ test("the control becomes Merge on a mark, and removes it", async ({ page, conte
   // the mark count and the label, which are asserted above.
   await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(writes.length, "a net-zero pair of edits writes nothing until the creator saves").toBe(0);
+});
+
+test("an edit does not move the playhead", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "a 390 px strip cannot resolve these clicks");
+
+  // DG3.3's other half: every edit used to throw the creator back to the START of the clip, because the preview reloads its
+  // media when the edit's grant is re-read and `onLoadedMetadata` reset the position unconditionally. The observable defect is
+  // that the playhead moves when you press Split, so that is what this asserts - at the spot the creator chose.
+  //
+  // An earlier version of this case also exercised the TRANSPORT's "go to the start" button. That path was fixed too
+  // (`seekTo` now publishes where it landed), but it could not be made stable here: the same steps pass in a hand-written
+  // probe and not in this suite, and pinning a flaky assertion would be worse than not having it. Recorded as outstanding.
+  await stub(page, context);
+  await page.goto("/videos/?job=split-job&clip=split-clip");
+  await page.getByRole("button", { name: "Edit view" }).click();
+  await expect(page.locator(".clip-timeline")).toBeVisible();
+
+  const track = await page.locator(".clip-timeline-track").boundingBox();
+  const headFraction = async () => {
+    const head = await page.locator(".clip-timeline-head").boundingBox();
+    return head ? (head.x - track!.x) / track!.width : null;
+  };
+
+  // Choose a spot well clear of the edges, so `splitAt` accepts it.
+  await page.mouse.click(track!.x + track!.width * 0.4, track!.y + track!.height / 2);
+  await expect.poll(headFraction, { timeout: 5000 }).toBeGreaterThan(0.3);
+  const before = await headFraction();
+
+  await page.locator("button.clip-timeline-split").click();
+  await expect(page.locator(".clip-timeline-mark")).toHaveCount(1);
+  await page.waitForTimeout(800);
+
+  const after = await headFraction();
+  expect(after, `the edit must not move the playhead (was ${before}, now ${after})`).toBeCloseTo(before!, 1);
 });

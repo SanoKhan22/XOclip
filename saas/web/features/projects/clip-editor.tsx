@@ -363,9 +363,9 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         edit((document) => splitAt(document, target.outputUs as number));
       },
       mergeAtPlayhead: () => {
-        // Merging needs the mark that is ALREADY there, and a mark is stored as an output instant. Reusing
-        // `splitTargetAt` would convert the playhead and then refuse inside a gap, which is not the question being asked:
-        // "is a division under the playhead?" is answered by the mark itself.
+        // The playhead is converted through `splitTargetAt` for the same reason as Split: it is SOURCE seconds and `mergeAt`
+        // wants OUTPUT microseconds. Inside a removed gap the conversion is null and merging is refused - correct, because a
+        // division there marks content that no longer plays.
         const target = splitTargetAt(store!.document, playhead ?? null);
         if (target.outputUs === null) { setError(target.error ?? "There is no split there to merge."); return; }
         edit((document) => mergeAt(document, target.outputUs as number));

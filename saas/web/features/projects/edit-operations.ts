@@ -8,6 +8,7 @@
  * Nothing here mutates its input; each returns a new document, which is what lets the store keep snapshots for undo.
  */
 import type { EditDocument } from "./edit-document.ts";
+import { sourceToOutput } from "./player-time.ts";
 
 /** Mirrors `saas/workers/remake.py` and the edit API. Kept equal by a test. */
 export const MIN_SECONDS = 3;
@@ -72,16 +73,20 @@ export function trim(document: EditDocument, startUs: number, endUs: number,
   if (kept.length === 0) {
     // A single segment covering the requested range, which is the ordinary case for a one-piece clip.
     next.segments = [{ source_start_us: startUs, source_end_us: endUs, output_start_us: 0 }];
+    next.marks = remapMarks(document.marks, trimMapper(document.segments, startUs, endUs), endUs - startUs);
     return next;
   }
 
   // Re-derive output positions so they stay contiguous after whole segments were dropped.
+  const before = document.segments;
   let cursor = 0;
   next.segments = kept.map((segment) => {
     const placed = { ...segment, output_start_us: cursor };
     cursor += segment.source_end_us - segment.source_start_us;
     return placed;
   });
+  // A trim removes part of the clip, so it removes the divisions in that part and moves the rest (DG3.3).
+  next.marks = remapMarks(document.marks, trimMapper(before, startUs, endUs), cursor);
   return next;
 }
 
@@ -189,7 +194,68 @@ export function cutGap(document: EditDocument, gapStartUs: number, gapEndUs: num
   if (cursor / US < MIN_SECONDS) {
     throw new Error(`A clip must be at least ${MIN_SECONDS} seconds long.`);
   }
+  // A cut shortens the output, and a mark stores an OUTPUT instant - so a division after the removed gap must move down by
+  // its length, or the rule drifts to a later moment than the one it was placed at (DG3.3). A division inside the removed gap
+  // marked part of the clip that no longer plays, so it goes.
+  // THE GAP IS IN SOURCE MICROSECONDS AND A MARK IS AN OUTPUT INSTANT, so the bounds have to be converted before they can be
+  // compared. The first version compared them directly and moved nothing: a mark at output 8 s was tested against a source
+  // gap at 14-16 s and always looked "before" it.
+  const gapStartOutput = sourceToOutput(document, gapStartUs);
+  const gapEndOutput = sourceToOutput(document, Math.max(gapStartUs, gapEndUs - 1));
+  const removedUs = gapEndOutput !== null && gapStartOutput !== null
+    ? gapEndOutput + 1 - gapStartOutput
+    : gapEndUs - gapStartUs;
+  next.marks = remapMarks(document.marks, (outputUs) => {
+    if (gapStartOutput === null || gapEndOutput === null) return outputUs;
+    if (outputUs <= gapStartOutput) return outputUs;
+    if (outputUs >= gapEndOutput + 1) return outputUs - removedUs;
+    return null;
+  }, cursor);
   return next;
+}
+
+
+/**
+ * Re-point stored divisions after the output timeline moved (DG3.3).
+ *
+ * A mark is an OUTPUT instant, so anything that renumbers the output has to move the marks with it. Before this, `trim` and
+ * `cutGap` left them alone, with two consequences that were both reproduced:
+ *   - a trim shorter than a mark left a mark past the end of the clip, and the server refuses that document with 422
+ *     "A split has to be inside the clip." - so a creator who had split and then trimmed could not save at all;
+ *   - a cut before a mark left the mark pointing at a later moment, so the rule drifted away from where it was put.
+ *
+ * `map` turns an old output instant into its new one, or null when the part it marked is gone. The result is sorted because
+ * the operations promise ordered marks, and marks closer than the split epsilon are collapsed: two divisions a frame apart
+ * are indistinguishable on screen and only one could be dragged.
+ */
+function remapMarks(marks: number[] | undefined, map: (outputUs: number) => number | null, totalUs: number): number[] {
+  if (!Array.isArray(marks) || marks.length === 0) return [];
+  const moved: number[] = [];
+  for (const mark of marks) {
+    const at = map(mark);
+    if (at === null || at <= 0 || at >= totalUs) continue;
+    if (moved.some((existing) => Math.abs(existing - at) < SPLIT_EPSILON_US)) continue;
+    moved.push(at);
+  }
+  return moved.sort((a, b) => a - b);
+}
+
+/** The output->output mapping produced by a plain trim: a piece of the old output was kept, and the rest was removed. */
+function trimMapper(oldSegments: EditDocument["segments"], startUs: number, endUs: number) {
+  // Where an old output instant sat: which old segment, and how far into it.
+  return (outputUs: number): number | null => {
+    let cursor = 0;
+    for (const segment of oldSegments) {
+      const length = segment.source_end_us - segment.source_start_us;
+      if (outputUs < cursor + length || (outputUs === cursor + length && length === 0)) {
+        const sourceUs = segment.source_start_us + (outputUs - cursor);
+        if (sourceUs < startUs || sourceUs > endUs) return null;
+        return sourceUs - startUs;
+      }
+      cursor += length;
+    }
+    return null;
+  };
 }
 
 /**

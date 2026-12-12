@@ -105,7 +105,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
   // timeline stayed identical. `markPositions` does the output->source conversion; see its comment for why that is not a
   // subtraction.
   const marks = markPositions(strip, (document ?? {}) as { marks?: number[] });
-  const splitting = controlAt(strip, (document ?? {}) as { marks?: number[] }, playhead) === "split";
+  const splitting = controlAt((document ?? {}) as { marks?: number[] }, playhead) === "split";
 
   return (
     <div className={disabled ? "clip-timeline is-disabled" : "clip-timeline"}>
@@ -116,17 +116,22 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
         <span aria-hidden="true">{clockOf(strip.from)}</span>
         <span aria-hidden="true">{clockOf((strip.from + strip.to) / 2)}</span>
         <span aria-hidden="true">{clockOf(strip.to)}</span>
-        {onSplit && (
-          // ONE control, two labels. `controlAt` compares the playhead against the marks with the same 100 ms epsilon the
-          // split itself refuses inside, so the label can never offer Merge for a division it would then decline to remove.
-          // Deciding this in JSX rather than from the document would let the label and the action disagree, and that
-          // disagreement only shows up when a creator presses it.
-          <button type="button" className="clip-timeline-split" onClick={splitting ? onSplit : onMerge}
-            disabled={disabled || (!splitting && !onMerge)}
-            title={splitting ? "Split the clip at the playhead" : "Remove the split under the playhead"}>
-            {splitting ? "Split" : "Merge"}
-          </button>
-        )}
+        {(() => {
+          // ONE control, two labels. `controlAt` compares the playhead against the marks in the SAME clock the operations use,
+          // so the label can never offer Merge for a division it would then decline to remove.
+          //
+          // The action is chosen from the mode, and the button only renders when that ACTION exists. Gating on `onSplit`
+          // alone let a caller provide Split without Merge and get a button that re-labelled itself "Merge", disabled, with a
+          // tooltip promising a removal it could not perform - a control that explains nothing.
+          const action = splitting ? onSplit : onMerge;
+          if (!action) return null;
+          return (
+            <button type="button" className="clip-timeline-split" onClick={action} disabled={disabled}
+              title={splitting ? "Split the clip at the playhead" : "Remove the split under the playhead"}>
+              {splitting ? "Split" : "Merge"}
+            </button>
+          );
+        })()}
       </div>
       <div ref={track} className="clip-timeline-track" role="presentation" onPointerDown={onPointerDown}>
         {/* The part of the source that survives. Everything outside it is dimmed, which is what makes the trim legible. */}

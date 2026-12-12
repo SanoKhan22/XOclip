@@ -157,11 +157,25 @@ export function seekPositionAt(sourceSeconds: number): number {
  * the playhead to zero, and the Split/Merge control then read "Merge" only because the playhead had silently drifted away
  * from the mark just made.
  *
- * The place the creator was looking at is kept when it is still inside the kept window. A trim can move that window past
- * where they were, so the answer is clamped rather than trusted - landing outside the clip is not a position the editor can
- * show.
+ * Takes the window in PROXY seconds (what `playWindow` returns) and the remembered place in SOURCE seconds (what the editor
+ * reports), and returns a PROXY second ready for `videoEl.currentTime`. Doing the conversion inside is deliberate: an earlier
+ * version took the raw numbers and its caller passed a source value against a proxy window.
+ *
+ * A trim can move the window past where the creator was, so the answer is clamped rather than trusted - landing outside the
+ * clip is not a position the editor can show.
  */
-export function reloadTarget(fromSeconds: number, toSeconds: number, previousSeconds: number | null | undefined): number {
-  if (previousSeconds === null || previousSeconds === undefined || !Number.isFinite(previousSeconds)) return fromSeconds;
-  return Math.max(fromSeconds, Math.min(toSeconds, previousSeconds));
+export function reloadTarget(
+  window: { fromSeconds: number; toSeconds: number },
+  coverage: ProxyCoverage,
+  previousSourceSeconds: number | null | undefined,
+): number {
+  // `window` is PROXY seconds and the remembered place is SOURCE seconds. Converting here rather than at the call site means
+  // a caller cannot pass the two clocks to each other - which is exactly the bug the first version of this function had: it
+  // clamped a source value against a proxy window and restored the wrong moment (source 20 s on a 10-30 s clip landed on
+  // proxy 20 = the last frame, not proxy 10 = where the creator was).
+  if (previousSourceSeconds === null || previousSourceSeconds === undefined || !Number.isFinite(previousSourceSeconds)) {
+    return window.fromSeconds;
+  }
+  const previousProxy = sourceToProxy(Math.round(previousSourceSeconds * 1_000_000), coverage);
+  return Math.max(window.fromSeconds, Math.min(window.toSeconds, previousProxy));
 }

@@ -453,18 +453,25 @@ export function splitTargetAt(
  * disagreed the button would offer Merge for a mark it then refused to remove.
  */
 export function markAtPlayhead(
-  strip: { from: number; to: number },
   document: { marks?: number[] | null; segments?: unknown[] },
   playheadSeconds: number | null | undefined,
 ): number | null {
   if (playheadSeconds === null || playheadSeconds === undefined || !Number.isFinite(playheadSeconds)) return null;
   const marks = document?.marks;
   if (!Array.isArray(marks) || marks.length === 0) return null;
-  const sourceUs = Math.round(playheadSeconds * 1_000_000);
+
+  // THE COMPARISON IS IN OUTPUT MICROSECONDS, because that is the clock `splitAt`/`mergeAt` compare in. An earlier version
+  // converted each mark back to SOURCE seconds and compared there - and with a cut in the document those two clocks differ by
+  // the length of the removed gap. At a seam it offered Merge for a mark 50 ms away in source time but inside the gap, then
+  // `splitTargetAt` refused because no output instant exists there, so a button reading "Merge" answered with a sentence
+  // about splitting.
+  const playheadUs = sourceToOutput(document as never, Math.round(playheadSeconds * 1_000_000));
+  if (playheadUs === null) return null;                 // inside a removed gap: nothing to merge
+
   for (const mark of marks) {
-    const at = outputToSource(document as never, mark);
-    if (at === null) continue;
-    if (Math.abs(at - sourceUs) <= SPLIT_EPSILON_US) return mark;
+    // `<` not `<=`: `splitAt`/`mergeAt` use `Math.abs(mark - outputUs) < SPLIT_EPSILON_US`, so exactly 100 ms away is a
+    // different place and the label must not promise to merge it.
+    if (Math.abs(mark - playheadUs) < SPLIT_EPSILON_US) return mark;
   }
   return null;
 }
@@ -478,9 +485,8 @@ export function markAtPlayhead(
  * one the split itself refuses inside.
  */
 export function controlAt(
-  strip: { from: number; to: number },
   document: { marks?: number[] | null; segments?: unknown[] },
   playheadSeconds: number | null | undefined,
 ): "split" | "merge" {
-  return markAtPlayhead(strip, document, playheadSeconds) === null ? "split" : "merge";
+  return markAtPlayhead(document, playheadSeconds) === null ? "split" : "merge";
 }
