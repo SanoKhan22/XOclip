@@ -138,6 +138,29 @@ of the ten is which so the next audit does not re-derive it.
 
 ---
 
+## F8. Duplicate edit revisions from the no-op save bug — **owner decided: write off, 2026-12-12**
+
+**Found:** while reviewing the no-op save fix (`a88be2d`). Before that fix every save inserted a revision even when the
+document was byte-identical to the head, so pressing Export twice with no change produced two revisions with the same
+`content_hash` - and, because the export dedupe keys on `(flat edit, edit_revision)`, a second paid render.
+
+**Measured:** 188 revisions stored, **46 exact duplicates of their predecessor** (24%). Of those, **18 remakes are pinned to
+a duplicate `edit_revision`** and **45 revisions name a duplicate as their `parent_revision`**. The whole table with indexes
+is **432 kB**.
+
+**Why deletion was considered and rejected.** `clip_edits` is immutable by design: its module docstring says so, and the
+database enforces it - the API role holds SELECT and INSERT only. Removing 46 rows would mean bypassing the role the whole
+design rests on, orphan 45 undo-chain links, and leave 18 export records pointing at a revision that no longer exists, to
+recover about 35 kB.
+
+**Owner's decision (2026-12-12): write them off and move on.** No deletion. The creation is fixed; the historical rows stay
+because rewriting history costs more than it saves.
+
+**The report is kept** for anyone who wants the numbers later: `scripts/report_duplicate_revisions.py`, and
+`modal run -m saas.workers.modal_app::report_duplicate_revisions` where the database credential lives. It is read-only.
+
+---
+
 ## F5. Live journeys — **done, both verified**
 
 **B. A valid spoken 45+ second upload through publication and playback — done, 2026-12-05.** Earlier notes said the
