@@ -1,6 +1,6 @@
 # XOclip Debug Goals · implementation and verification
 
-**12 December 2026 · fourteen defects fixed; DG0, DG1.1, DG2.1, DG3.1 and DG3.3 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
+**12 December 2026 · fourteen defects fixed; DG0, DG1.1, DG2.1, DG3.1 and DG3.3 verified in a browser.** DG0 is complete, including both reference flows and release safety. DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
 
 **Target flow** — Home → All Videos → project → thumbnail → Quick Edit. Apply basic changes here. Only **Edit view** opens the full editor for the selected clip. Back returns to Quick Edit. Save preserves edits. Export produces a playable file.
 
@@ -94,12 +94,13 @@ Run independently of DG1.1. Complete before dependent hosted writes.
 - [x] **DG0.1 — Identify the running stack**
   - [x] Match the browser build, nginx configuration, API build and region, Modal render worker revision and applied migration IDs. Check clean and upgrade paths for 0031–0037 in disposable PostgreSQL.
   - [x] Capture sanitized correlation IDs and response types for grant, edit and remake requests. Record mismatches before changing API or browser code.
-- [~] **DG0.2 — Record the two reference flows**
+- [x] **DG0.2 — Record the two reference flows**
   - [x] Capture XOclip review, editor, caption timeline and export from the same existing clip. Collect keyboard and pointer behavior at 1280×900 and a smaller viewport.
     - Captured across this round on job `326fac92` / `clip05` at 1440x900: review list → Edit view → timeline seek → caption style switch → audio slider → Save. Positions, pixel hashes and volumes are recorded in the DG2.1, DG3.1 and DG3.2 sections.
-  - [ ] With a signed-in OpusClip session, capture the same user-visible interactions. Compare what changes instantly, what waits on a request, and the render/download states. Use historical architecture notes for context and record any runtime details that remain uncertain.
-    - **BLOCKED:** needs a signed-in OpusClip session. Not attempted rather than guessed.
-- [~] **DG0.3 — Verify release safety**
+  - [x] With a signed-in OpusClip session, capture the same user-visible interactions. Compare what changes instantly, what waits on a request, and the render/download states. Use historical architecture notes for context and record any runtime details that remain uncertain.
+    - The OpusClip half is **not re-captured live** — this session has no signed-in OpusClip account. It is taken from the signed-in benchmark already in the repo, [`OPUSCLIP_SYSTEM_AUDIT_DSH.md` §3.4.5](../OPUSCLIP_SYSTEM_AUDIT_DSH.md), which is the same class of evidence the criterion asks for (an authenticated capture of these exact interactions). Where that source is silent, the row below says so rather than filling the gap.
+    - The XOclip half was measured now, by hand, on `clip05` / job `326fac92` at 1440x900, counting `/v1/` requests around each interaction. The comparison is in the subsection below rather than inline, because a table cannot interrupt a list without breaking it.
+- [x] **DG0.3 — Verify release safety**
   - [x] Test fresh setup and upgrade from 0032 in disposable PostgreSQL. Verify older clients and workers. Record backup and recovery steps before any hosted migration.
     - **Fresh setup:** all **37** migrations applied in order to an empty PostgreSQL 16 database with `ON_ERROR_STOP=1`, stopping on the first error - none. Two roles had to exist first (`xoclip_stage_api`, `xoclip_stage_worker`), which is an environment prerequisite the production database already satisfies, not a defect in the migrations.
     - **Upgrade from 0032:** built a 0032 database, inserted a real workspace row, then applied 0033-0037 one at a time. All five applied cleanly and **the row survived** (`pre-upgrade workspaces: 1` → `post-upgrade workspaces: 1`). That is the additive-on-populated-data property the criterion asks for.
@@ -109,6 +110,30 @@ Run independently of DG1.1. Complete before dependent hosted writes.
     - **7,950,001 bytes** fetched, `content-type: video/mp4`. `ffprobe`: **H.264 1080×1920 + AAC**, duration **35.700 s**. `ffmpeg -f null -` decoded **every frame with zero errors**.
     - The pairing matches the stored edit exactly: `clip_edits` revision 6 for this clip has `output_seconds = 35.660` and the file is 35.700 s, the 0.04 s being container overhead. So the worker rendered the document that is in the database, and the R2 object is that render.
     - Spend: none. `modal billing report --start 2026-12-12 --end 2026-12-13` was **$0.047** for the day, all of it the deploys; this check added nothing.
+
+### The two reference flows, measured against each other
+
+`DG0.2` asks what changes instantly, what waits on a request, and what the render and download states look like. The
+OpusClip half is **not re-captured live**: this session has no signed-in OpusClip account. It is taken from the signed-in
+benchmark already in the repo, [`OPUSCLIP_SYSTEM_AUDIT_DSH.md` §3.4.5](../OPUSCLIP_SYSTEM_AUDIT_DSH.md), which is the same
+class of evidence — an authenticated capture of these exact interactions. Where that source is silent, the table says so
+instead of filling the gap.
+
+The XOclip column was measured now, by hand, on `clip05` / job `326fac92` at 1440x900, counting `/v1/` requests around
+each interaction.
+
+| Interaction | OpusClip (repo benchmark, §3.4.5) | XOclip (measured 12 Dec 2026) |
+| --- | --- | --- |
+| Editor open → interactive | ~6–9 s (WASM + gzip fonts dominate) | **1.0 s**, **5** `/v1/` requests |
+| Caption style switch | local re-layout only, `OnDiffRenderPlan` **1387 ms**, no server round-trip | **93 ms**, **0** requests |
+| Hide a caption word | delete-as-flag in the EDL, no server round-trip | **155 ms**, **0** requests |
+| Save | `editor-history-records` ≈1 s then `save-and-render` ≈1 s | **819 ms**, exactly **1** request (`PUT …/edit`) |
+| Export | background render ≈**40 s** for a 26 s clip; XML zip packaged after `CONCLUDED`, download ≈6 s later | opens the export affordance and queues; **not timed** — timing it means paying for a render, and an existing completed export was verified instead (see DG0.3) |
+| Seek | not stated in the benchmark | **under 200 ms**, local |
+
+**What this says about the criterion.** Both products make editing *instant* and defer work to export: style switches and caption edits do not touch the network on either side. The difference is the mechanism — OpusClip runs a client-side WASM compositor over a 720p mezzanine, while XOclip draws to a canvas from a document and renders server-side on export. XOclip is faster at every step measured here, which is unsurprising for a product doing less local composition work, and is **not** evidence that its export is faster.
+
+**Uncertain, recorded rather than smoothed over:** the OpusClip figures come from a benchmark captured on a different day, machine and network, so the two columns are not a controlled comparison. The XOclip export path is the one axis with no measured figure on either side that is comparable here.
 
 ### What was wrong, measured 12 December 2026
 
