@@ -271,9 +271,13 @@ class SavedBeforeExportTests(unittest.TestCase):
                                 "a save that could not complete must not look like one that did")
 
     def test_export_stops_when_the_save_failed(self):
+        # The save is CONDITIONAL now (a clean document skips it entirely, so an unchanged export does not pay for a new
+        # revision or a new render), so this pins the guarantee rather than the literal call: a document that HAS changed
+        # is saved before the export, and a failed save stops the export instead of rendering an older revision.
         export = self.editor[self.editor.index("async function exportNow"):self.editor.index("async function save(")]
-        self.assertIn("const saved = await save(", export)
-        self.assertLess(export.index("const saved = await save("), export.index("await onExport("))
+        self.assertIn("store?.dirty ? await save(", export,
+                      "a changed document must still be saved before it is exported")
+        self.assertLess(export.index("await save("), export.index("await onExport("))
         self.assertIn("if (!saved)", export)
         self.assertIn("older version", export, "the message must say what would otherwise happen")
 
