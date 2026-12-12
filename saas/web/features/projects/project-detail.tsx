@@ -1209,7 +1209,9 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
       project ? <>
         <CloudProjectBack onBack={onBack} />
         <ProjectView key={account.user} project={project}
-          quickMedia={{ source: transcript?.source_preview_url, words, failed: transcriptError, retry: () => {
+          // No `source` here on purpose: the quick dialog fetches the CLIP proxy itself. Passing the transcript's
+          // `source_preview_url` gave it the whole recording, which the browser would not load.
+          quickMedia={{ words, failed: transcriptError, retry: () => {
             setTranscript(undefined);
             setTranscriptError(false);
             setTranscriptAttempt((attempt) => attempt + 1);

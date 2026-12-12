@@ -281,7 +281,8 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
   // threw "Cannot convert undefined or null to object" and took the WHOLE review page to its error boundary - so one
   // failed options call made the clip uneditable and unexportable. The defaults are the renderer's own lists, so a
   // degraded page still offers choices that can actually be drawn.
-  const styles = options?.styles ?? FALLBACK_STYLES;
+  // Caption styles are no longer used here - the control moved to `QuickLayout`, which owns the document. Only the
+  // layout/facecam fields remain, and they still need their fallback.
   const layouts = options?.layouts ?? FALLBACK_LAYOUTS;
   const [captions, setCaptions] = useState(clip.captions !== false);
   const [layout, setLayout] = useState(clip.layout || "blur");
@@ -297,14 +298,10 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
       <label className="clip-option-check"><input type="checkbox" name="captions" checked={captions}
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">
-        {/* Hidden only where a replacement exists. `export.py` prefers the document over this flat field, so a duplicate
-            here is silently overruled - but removing it where nothing replaces it (the quick edit dialog) left no way to
-            change caption style at all. `owned` says which settings this view actually provides. */}
-        {panelShows(owned, "caption_style") && (
-          <label>Caption style<select name="style" disabled={!captions} defaultValue={clip.style || "bounce"}>
-            {Object.entries(styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select></label>
-        )}
+        {/* Caption style is NOT here. This form posts the flat remake payload (`{start, end, style, layout}`), while the
+            render and the preview read `clip_edits.document.geometry.caption_style` - so this control changed a value
+            nothing reads, which is why it appeared to do nothing. The control now lives in `QuickLayout`, which owns the
+            document and writes a revision. One setting, one writer. */}
         {panelShows(owned, "layout") && <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
           {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>}
@@ -366,15 +363,13 @@ function PostStatuses({ posts }: { posts: NonNullable<LocalClip["posts"]>[string
 }
 
 /**
- * What the controls offer when the options request failed.
+ * What the layout control offers when the options request failed.
  *
- * These are `render.LAYOUTS` and the caption styles in `STYLES`, copied by hand because the browser cannot import Python.
- * Keeping the ids identical matters: a fallback offering a layout the engine cannot draw would be a choice that produces a
- * broken export rather than none.
+ * These are `render.LAYOUTS`, copied by hand because the browser cannot import Python. Keeping the ids identical
+ * matters: a fallback offering a layout the engine cannot draw would be a choice that produces a broken export rather
+ * than none. (The caption styles that used to live here are gone with the control: `QuickLayout` reads its own table
+ * from `caption-style.ts`, which is checked against the engine.)
  */
-const FALLBACK_STYLES: Record<string, string> = {
-  bounce: "Bounce", hype: "Hype", clean: "Clean",
-};
 const FALLBACK_LAYOUTS: Record<string, string> = {
   blur: "Full frame + blurred fill",
   zoom: "Zoomed in + blurred fill",

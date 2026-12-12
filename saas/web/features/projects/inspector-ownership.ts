@@ -27,8 +27,23 @@ export type OwnedSetting = "layout" | "caption_style";
 /** What a particular view provides a replacement control for. */
 export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
 
-/** The quick edit dialog: `QuickLayout` supplies Layout, and nothing supplies caption style. */
-export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: false };
+/**
+ * The quick edit dialog: `QuickLayout` supplies BOTH.
+ *
+ * Caption style was missing from this map at first, because `QuickLayout` really did not have one - and the panel's
+ * control, the only one, wrote the flat remake field that the render ignores. The fix was to move the control into
+ * `QuickLayout` (which owns the document) rather than to keep a second writer. Now both settings are owned here.
+ */
+export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: true };
+
+/**
+ * Both surfaces now own caption style, so the panel never renders it.
+ *
+ * It kept one in the quick dialog after the previous change, because nothing else offered the control - but that control
+ * wrote the flat remake field, which the render ignores. Owning the setting in `QuickLayout` fixed the writer; the
+ * panel's copy has no legitimate view left to appear in.
+ */
+export const PANEL_NEVER_OWNS: OwnedSetting = "caption_style";
 
 /** The full editor: the Captions tab owns style, the Layout tab owns Fill. */
 export const FULL_EDITOR: SurfaceOwnership = { layout: true, caption_style: true };

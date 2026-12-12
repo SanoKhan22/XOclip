@@ -19,14 +19,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { panelShows } from "./inspector-ownership.ts";
 
-const QUICK_DIALOG = { layout: true, caption_style: false };
+const QUICK_DIALOG = { layout: true, caption_style: true };
 const FULL_EDITOR = { layout: true, caption_style: true };
 
-test("the quick edit dialog keeps caption style, because nothing else offers it there", () => {
-  // THE REGRESSION. QuickLayout has a Layout select and no style select. Hiding the panel's caption dropdown left the
-  // quick dialog with no way to change caption style at all.
-  assert.equal(panelShows(QUICK_DIALOG, "caption_style"), true);
-  // Layout, though, IS provided by QuickLayout, so the panel's copy would be the duplicate.
+test("the quick edit dialog hides both, because QuickLayout now owns both", () => {
+  // The first version of this rule had the quick dialog keep the caption-style control, because QuickLayout had no such
+  // control. It had a control and no working WRITER, though: the panel posted the flat remake field and the render read
+  // the document. Moving the control into QuickLayout - which owns the document and already saves revisions - is what
+  // made the setting work, and it makes the panel's copy a duplicate again.
+  assert.equal(panelShows(QUICK_DIALOG, "caption_style"), false);
   assert.equal(panelShows(QUICK_DIALOG, "layout"), false);
 });
 
@@ -46,7 +47,7 @@ test("the two settings are judged independently, not as one switch", () => {
   // the case that the quick edit dialog is.
   const cases = [
     [{}, true, true],
-    [QUICK_DIALOG, true, false],   // style kept, layout hidden
+    [QUICK_DIALOG, false, false],  // both owned by QuickLayout
     [FULL_EDITOR, false, false],
     [{ caption_style: true }, false, true],
   ];

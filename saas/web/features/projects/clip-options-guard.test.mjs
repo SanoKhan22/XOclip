@@ -18,10 +18,14 @@ import { readFileSync } from "node:fs";
 
 const controls = readFileSync(new URL("./local-clip-controls.tsx", import.meta.url), "utf8");
 
-test("the style list falls back rather than dereferencing a missing catalog", () => {
-  // `Object.entries(options.styles)` straight from the prop is the crash.
-  assert.doesNotMatch(controls, /Object\.entries\(options\.styles\)/, "the raw prop is dereferenced without a guard");
-  assert.match(controls, /const styles = options\?\.styles/, "the catalog must be defaulted before use");
+test("no style catalogue is dereferenced in the panel at all", () => {
+  // This assertion used to require `const styles = options?.styles ?? FALLBACK_STYLES`, because reading the raw prop was
+  // what threw "Cannot convert undefined or null to object" and took the whole review page down.
+  //
+  // The control has since moved to `QuickLayout`, which reads its own engine-checked table, so the panel has no style
+  // catalogue left to default. The crash is now impossible for a stronger reason than a guard: the dereference is gone.
+  assert.doesNotMatch(controls, /Object\.entries\(options\.styles\)/, "the raw prop must never be dereferenced");
+  assert.doesNotMatch(controls, /options\?\.styles/, "the panel no longer needs a style catalogue");
 });
 
 test("the layout list falls back too", () => {
@@ -36,9 +40,13 @@ test("the defaults are the same four layouts the renderer draws", () => {
   }
 });
 
-test("the default caption style is still one the fallback offers", () => {
-  // `clip.style || "bounce"` selects the value; if the fallback list did not contain it the select would render blank and
-  // the creator's saved style would look lost.
-  assert.match(controls, /clip\.style \|\| "bounce"/, "the default style changed");
-  assert.match(controls, /bounce: "Bounce"/, "the fallback must offer the default, or the select renders empty");
+test("the caption style control lives where the document is owned", () => {
+  // This control used to sit in the panel, where `clip.style || "bounce"` fed a select that posted the FLAT remake
+  // field. The render reads the document, so that select changed nothing. It now lives in `QuickLayout` and defaults to
+  // the saved document value, which also removes the risk this test guarded against: a hand-written fallback list that
+  // omitted the default and rendered a blank select.
+  const quick = readFileSync(new URL("./quick-layout.tsx", import.meta.url), "utf8");
+  assert.match(quick, /document\.geometry\.caption_style \?\? "bounce"/, "the default must come from the document");
+  assert.match(quick, /Object\.entries\(CAPTION_STYLES\)/, "the options come from the engine-checked table");
+  assert.doesNotMatch(controls, /FALLBACK_STYLES/, "a dead fallback list would be a second source of truth");
 });
