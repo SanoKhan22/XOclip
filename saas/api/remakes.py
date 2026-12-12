@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from saas.caption_styles import CAPTION_STYLES, LAYOUTS
 from saas.data import artifacts, edits, jobs, ops, remakes, workspaces
 from saas.events import emit
 from saas.workers.remake import ClipEdit
@@ -61,9 +62,10 @@ def options(workspace_id: UUID, request: Request, response: Response, user_id: U
     response.headers["Cache-Control"] = "no-store"
     return {
         "available": request.app.state.remake_dispatch is not None,
-        "styles": {"bounce": "Bounce", "hype": "Hype", "clean": "Clean"},
-        "layouts": {"blur": "Full frame + blurred fill", "zoom": "Zoomed in + blurred fill",
-                    "crop": "Fill the screen (centre crop)", "gameplay": "Gameplay + facecam with placement options"},
+        # From the shared table, not a hand-written dict. The literal here listed three styles while the engine drew five,
+        # so the two one-word styles were reachable in the editor and advertised as missing by the API.
+        "styles": dict(CAPTION_STYLES),
+        "layouts": dict(LAYOUTS),
     }
 
 

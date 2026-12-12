@@ -239,7 +239,10 @@ def _normalise_geometry(raw) -> dict:
     # The layout is WHICH framing the clip uses. It was missing from this allowlist, so every "Apply" saved an edit
     # without it and the creator saw the default come back - while the API answered 201 Created (DG1.2).
     if "layout" in raw:
-        from studio.render import LAYOUTS
+        # NOT `studio.render`: the API image ships `saas` only, so importing `studio` here raised
+        # `ModuleNotFoundError` and turned every edit carrying a layout into a 500 (the same defect as
+        # `ClipEdit._known_style`). `saas.caption_styles` holds the names both sides need.
+        from saas.caption_styles import LAYOUTS
 
         if str(raw["layout"]) not in LAYOUTS:
             raise EdlError(f"Unknown layout {raw['layout']!r}. Choose one of {', '.join(LAYOUTS)}.")

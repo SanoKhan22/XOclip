@@ -6,6 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+# Re-exported so a caller who already depends on this module does not have to know where the table lives.
+from saas.caption_styles import caption_style_names  # noqa: E402  (after pydantic, so the import order reads naturally)
+
 
 CENTISECOND = Decimal("0.01")
 Seconds = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
@@ -27,14 +30,20 @@ class ClipEdit(BaseModel):
     def _known_style(cls, value):
         """Refuse a style the engine cannot draw, rather than letting `STYLES.get` silently substitute Bounce.
 
-        The engine's table is the one authority; a name that is not in it is a client bug and a 422 says so, where a quiet
-        fallback would render a clip in a style nobody chose.
+        A name that is not drawable is a client bug and a 422 says so, where a quiet fallback would render a clip in a
+        style nobody chose.
+
+        The names come from `saas.caption_styles`, NOT from `studio.render`. Importing `studio` here made this validator
+        unusable on the API: the API image ships `saas` only, so every export request raised
+        `ModuleNotFoundError: No module named 'studio'` and answered 500, while this checkout passed because `studio` is
+        importable locally. `studio/render.py::STYLES` remains the authority for what each style looks like, and a test
+        keeps the two lists in step.
         """
         if value is None:
             return value
-        from studio.render import STYLES
+        from saas.caption_styles import caption_style_names
 
-        if value not in STYLES:
+        if value not in caption_style_names():
             raise ValueError(f"Unknown caption style {value!r}.")
         return value
     layout: Literal["blur", "zoom", "crop", "gameplay"] | None = None
