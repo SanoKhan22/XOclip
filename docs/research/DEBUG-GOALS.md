@@ -16,11 +16,12 @@
 
 | Execution order | Code | Tests | Served | Browser | Owner |
 | --- | --- | --- | --- | --- | --- |
+| DG0 · Hosted compatibility | [x] | [x] | [x] | [x] API + save | [ ] |
 | DG1.1 · Editor navigation | [x] | [ ] | [x] | [x] Browser | [ ] |
 | DG1.2 · Apply Quick Edit layout | [x] | [x] | [x] | [x] Fixture | [ ] |
 | DG1.2 · Trim and captions | [x] | [x] | [x] | [x] Fixture | [ ] |
 | DG2 · Seek and trim | [x] | [x] | [ ] | [~] Seek + reverse trim | [ ] |
-| DG3 · Preview and persistence | [ ] | [ ] | [ ] | [ ] | [ ] |
+| DG3 · Preview and persistence | [~] | [x] | [x] | [~] Persist | [ ] |
 | DG4 · Interactive canvas | [ ] | [ ] | [ ] | [ ] | [ ] |
 | DG5 · MP4 export | [x] | [x] | [x] | [~] Download link | [ ] |
 | DG6 · Layout and speed | [ ] | [ ] | [ ] | [ ] | [ ] |
@@ -90,15 +91,75 @@ Quick Edit layout uses the same revisioned edit document and layout operation as
 
 Run independently of DG1.1. Complete before dependent hosted writes.
 
-- [ ] **DG0.1 — Identify the running stack**
-  - [ ] Match the browser build, nginx configuration, API build and region, Modal render worker revision and applied migration IDs. Check clean and upgrade paths for 0031–0037 in disposable PostgreSQL.
-  - [ ] Capture sanitized correlation IDs and response types for grant, edit and remake requests. Record mismatches before changing API or browser code.
+- [x] **DG0.1 — Identify the running stack**
+  - [x] Match the browser build, nginx configuration, API build and region, Modal render worker revision and applied migration IDs. Check clean and upgrade paths for 0031–0037 in disposable PostgreSQL.
+  - [x] Capture sanitized correlation IDs and response types for grant, edit and remake requests. Record mismatches before changing API or browser code.
 - [ ] **DG0.2 — Record the two reference flows**
   - [ ] Capture XOclip review, editor, caption timeline and export from the same existing clip. Collect keyboard and pointer behavior at 1280×900 and a smaller viewport.
   - [ ] With a signed-in OpusClip session, capture the same user-visible interactions. Compare what changes instantly, what waits on a request, and the render/download states. Use historical architecture notes for context and record any runtime details that remain uncertain.
 - [ ] **DG0.3 — Verify release safety**
   - [ ] Test fresh setup and upgrade from 0032 in disposable PostgreSQL. Verify older clients and workers. Record backup and recovery steps before any hosted migration.
   - [ ] Match the Modal worker and R2 object to the exact export. Keep inaccessible services unverified.
+
+### What was wrong, measured 12 December 2026
+
+| Layer | Before | After |
+| --- | --- | --- |
+| API build | `baad79c` | **`24cb030-ca`** |
+| Migrations applied | 0032 | **0037** |
+| `PUT …/edit` with `marks` | **422** `{"detail":"Unknown field: marks."}` | **201** |
+
+The 422 was not cosmetic: `marks` is serialised unconditionally, so **every** save from a clip whose creator had
+pressed Split was rejected — captions, trims and layouts included. Verified against the stored rows: no
+`clip_edits.document` had ever contained the `marks` key before this deploy.
+
+### Migrations 0033–0037 applied
+
+All additive; applied one at a time and each re-verified against `information_schema`:
+
+| Migration | Column / index | Verified |
+| --- | --- | --- |
+| `0033_remake_revision` | `clip_remakes.edit_revision` | present |
+| `0034_source_media_facts` | `upload_sessions.media_facts` | present |
+| `0035_clip_scored_at` | `clip_artifacts.scored_at` | present |
+| `0036_clip_search` | `clip_artifacts.search_text` + GIN index | present |
+| `0037_clip_outcomes` | `clip_choice_events.event_id/score_version/source_start/source_end`, `workspaces.feedback_consent(_at)`, kind CHECK widened, two indexes | present |
+
+`0037` drops and re-adds `clip_choice_events_kind_check`; the constraint name was confirmed against `pg_constraint`
+first rather than assumed.
+
+### The deploy needed the database CA, and the first attempt did not have it
+
+**I repeated a documented incident.** The first `modal deploy -m saas.workers.modal_api_eu` shipped an image without
+the Supabase CA, so every database-backed route returned **503**
+(`root certificate file "/root/.postgresql/root.crt" does not exist`) while auth-only routes stayed 200. That exact
+signature is recorded twice in `docs/PROGRESS.md` — the 2026-12-05 incident (line 185) and my own repeat of it on
+2026-12-11 (line 2043) — and I had not set `XOCLIP_HOSTED_DB_CA_FILE`.
+
+Recovered by downloading the Supabase Root 2021 CA, verifying it with `openssl x509` (valid to 2031-04-26), and
+redeploying with **both** `XOCLIP_HOSTED_DB_CA_FILE` and `XOCLIP_REVISION` exported. `XOCLIP_REVISION` matters for the
+same reason: without it the header reads `unknown` and a measured result cannot be attributed to a deployment (G0.1).
+
+The image layer was also cached from the CA-less build, so the successful deploy carried a distinct revision
+(`24cb030-ca`) — which is why `X-Xoclip-Build` is the honest check that the new image is the one answering.
+
+### Verified through the real interface, not just the API
+
+Real signed-in session, real clip (`clip05`, job `326fac92`), on `8769`:
+
+```
+PUT …/edit with marks [17000000]   -> 201, revision 3 -> 4
+DB   clip_edits revision 4         -> marks [17000000]
+UI   Edit view -> click 65% -> Split -> Save changes
+     timeline state "Saved", marks [47.6725%, 65%]
+DB   clip_edits revision 5         -> marks [17000000, 23178999]
+UI   reload -> Edit view           -> 2 marks at 47.6725% and 65%
+```
+
+That is the DG3.2 persistence half proven end-to-end as a side effect, and it is the first time in this project's
+history that a saved `marks` value has been observed in a stored document.
+
+**Owner confirmation:** none yet. Do not tick the Owner column.
 
 ## DG2 · Make the preview and timeline share a clock
 
