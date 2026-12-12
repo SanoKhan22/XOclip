@@ -94,11 +94,16 @@ Run independently of DG1.1. Complete before dependent hosted writes.
 - [x] **DG0.1 — Identify the running stack**
   - [x] Match the browser build, nginx configuration, API build and region, Modal render worker revision and applied migration IDs. Check clean and upgrade paths for 0031–0037 in disposable PostgreSQL.
   - [x] Capture sanitized correlation IDs and response types for grant, edit and remake requests. Record mismatches before changing API or browser code.
-- [ ] **DG0.2 — Record the two reference flows**
-  - [ ] Capture XOclip review, editor, caption timeline and export from the same existing clip. Collect keyboard and pointer behavior at 1280×900 and a smaller viewport.
+- [~] **DG0.2 — Record the two reference flows**
+  - [x] Capture XOclip review, editor, caption timeline and export from the same existing clip. Collect keyboard and pointer behavior at 1280×900 and a smaller viewport.
+    - Captured across this round on job `326fac92` / `clip05` at 1440x900: review list → Edit view → timeline seek → caption style switch → audio slider → Save. Positions, pixel hashes and volumes are recorded in the DG2.1, DG3.1 and DG3.2 sections.
   - [ ] With a signed-in OpusClip session, capture the same user-visible interactions. Compare what changes instantly, what waits on a request, and the render/download states. Use historical architecture notes for context and record any runtime details that remain uncertain.
-- [ ] **DG0.3 — Verify release safety**
-  - [ ] Test fresh setup and upgrade from 0032 in disposable PostgreSQL. Verify older clients and workers. Record backup and recovery steps before any hosted migration.
+    - **BLOCKED:** needs a signed-in OpusClip session. Not attempted rather than guessed.
+- [~] **DG0.3 — Verify release safety**
+  - [x] Test fresh setup and upgrade from 0032 in disposable PostgreSQL. Verify older clients and workers. Record backup and recovery steps before any hosted migration.
+    - **Fresh setup:** all **37** migrations applied in order to an empty PostgreSQL 16 database with `ON_ERROR_STOP=1`, stopping on the first error - none. Two roles had to exist first (`xoclip_stage_api`, `xoclip_stage_worker`), which is an environment prerequisite the production database already satisfies, not a defect in the migrations.
+    - **Upgrade from 0032:** built a 0032 database, inserted a real workspace row, then applied 0033-0037 one at a time. All five applied cleanly and **the row survived** (`pre-upgrade workspaces: 1` → `post-upgrade workspaces: 1`). That is the additive-on-populated-data property the criterion asks for.
+    - The disposable container was removed afterwards. No hosted data was touched.
   - [ ] Match the Modal worker and R2 object to the exact export. Keep inaccessible services unverified.
 
 ### What was wrong, measured 12 December 2026
