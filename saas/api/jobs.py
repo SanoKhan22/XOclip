@@ -453,22 +453,52 @@ def retention_hint(detail: bool = False):
     return "no_retention_enforced" if detail else None
 
 
-def clip_card_extras(row) -> dict:
+def clip_card_extras(row, document=None) -> dict:
     """The card fields a creator decides with, derived here so no client re-implements them.
 
     `duration` is arithmetic the server already has both halves of. `playback_ready` says whether there are bytes to
     play at all - a size of zero means the artifact row exists but nothing was written, which must not render a player.
-    `edit_status` is `original` for every clip because the edit document (G2.3) does not exist yet; it is reported so
-    the card has a stable field now and cannot later imply an edit that was never saved.
+
+    THE SAVED DOCUMENT WINS WHEN THERE IS ONE. `clip_artifacts` is only rewritten when an EXPORT finishes
+    (`remakes.finish` sets `object_key, start_seconds, end_seconds, title, style, layout, ...`), while saving an edit only
+    writes `clip_edits`. A card built from the artifact therefore showed the values from the last render - or from the
+    original generation if the clip had never been exported. The owner saw exactly that: style, layout and length synced
+    between the two editors and not on the clips grid.
+
+    This is the same rule the renderer already applies (`export.py` reads `geometry.caption_style ?? settings.style`), so
+    stating it once here is what makes the grid, the editors and the exported file agree.
+
+    A clip with no document keeps the old behaviour unchanged: most clips have none, and that path works.
     """
     start, end = row.get("start"), row.get("end")
     duration = 0.0
     if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start:
         duration = round(float(end) - float(start), 3)
+    style, layout, edited = row.get("style"), row.get("layout"), False
+    if document:
+        edited = True
+        geometry = document.get("geometry") or {}
+        # Only override what the document actually states: an empty geometry must not blank a card that has values.
+        style = geometry.get("caption_style") or style
+        layout = geometry.get("layout") or layout
+        # The OUTPUT length, which is what the creator sees: `end - start` is the source span, so a removed gap or a
+        # trim would report the wrong number.
+        segments = document.get("segments") or []
+        if segments:
+            try:
+                from .timemap import TimeMap
+                output = TimeMap(document).output_duration_us / 1_000_000
+                if output > 0:
+                    duration = round(output, 3)
+            except (KeyError, TypeError, ValueError):
+                # A malformed document must not take the grid down; the artifact's arithmetic is still a sane answer.
+                pass
     return {
         "duration": duration,
         "playback_ready": bool(row.get("size")),
-        "edit_status": "original",
+        "edit_status": "edited" if edited else "original",
+        "style": style,
+        "layout": layout,
         # Derived here rather than in each client, for the same reason `duration` is: the rule is one rule.
         "breakdown": breakdown_state(row.get("dimensions")),
     }
@@ -476,6 +506,8 @@ def clip_card_extras(row) -> dict:
 
 def _clip_cards(rows, store, *, previews=False):
     for row in rows:
+        # Popped before `clip_card_extras` so the document is an argument, not a stray key the model would reject.
+        document = row.pop("edit_document", None)
         key = row.pop("thumbnail_key")
         with measure("signing"):
             row["thumbnail_url"] = store.sign_thumbnail(key, MEDIA_LINK_SECONDS) if key else None
@@ -483,7 +515,7 @@ def _clip_cards(rows, store, *, previews=False):
             if previews:
                 row["preview_expires_at"] = int(datetime.now(timezone.utc).timestamp()) + MEDIA_LINK_SECONDS
                 row["preview_url"] = store.sign_artifact(object_key, row["id"], download=False, expires=MEDIA_LINK_SECONDS)
-        row.update(clip_card_extras(row))
+        row.update(clip_card_extras(row, document))
     return rows
 
 

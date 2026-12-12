@@ -37,7 +37,13 @@ _VISIBLE = """FROM xoclip.clip_artifacts AS clips
       AND jobs.deleted_at IS NULL AND jobs.status = 'done' AND attempts.status = 'done' AND clips.deleted_at IS NULL"""
 
 
+# The SAVED edit document, when one exists. `clip_artifacts` is only rewritten when an EXPORT finishes, so a card built
+# from it alone shows stale style/layout/length once a creator saves an edit - the owner saw the grid disagree with both
+# editors. This is the same precedence the renderer uses. LEFT JOIN, because most clips have never been edited.
 CLIP_CARD_COLUMNS = """clips.clip_id AS id, clips.title, clips.start_seconds AS start,
+        (SELECT e.document FROM xoclip.clip_edits AS e
+          WHERE e.attempt_id = clips.attempt_id AND e.clip_id = clips.clip_id
+          ORDER BY e.revision DESC LIMIT 1) AS edit_document,
         clips.end_seconds AS end, clips.size_bytes AS size, clips.thumbnail_key, clips.score, clips.reason, clips.description,
         clips.hashtags, clips.style, clips.layout, clips.hook, clips.captions, clips.dimensions,
         clips.recommendation_rank, md5(clips.object_key) AS media_revision, clips.object_key"""

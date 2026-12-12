@@ -1184,7 +1184,11 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
   let project: Project | undefined;
   if (job?.status === "done" && current?.clips) {
     const clips = current.clips.map(c => ({
-      id: c.id, title: c.title, duration: formatTime(c.end - c.start), score: c.score ?? undefined,
+      // The server's `duration` already accounts for the saved document: a trim shortens it and a removed gap makes it
+      // shorter than end-minus-start. Recomputing here from the artifact's start/end showed the OLD length after an edit,
+      // which is half of "it does not apply on the video clips page".
+      id: c.id, title: c.title, duration: formatTime(typeof c.duration === "number" && c.duration > 0 ? c.duration : c.end - c.start),
+      score: c.score ?? undefined,
       preview: c.preview_url && c.preview_expires_at ? { url: c.preview_url, expiresAt: c.preview_expires_at } : undefined,
       mediaRevision: c.media_revision ?? undefined, recommendationRank: c.recommendation_rank ?? undefined,
       thumbnail: c.thumbnail_url ?? undefined, description: c.description ?? undefined, hashtags: c.hashtags ?? undefined,

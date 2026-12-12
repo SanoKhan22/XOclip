@@ -85,11 +85,22 @@ class ClipLookupTests(unittest.TestCase):
         self.assertIn("start_seconds", source)
 
     def test_the_card_projection_really_omits_attempt_id(self):
-        # Guards the reason: if the card query ever gains attempt_id this test fails and the rule above can be relaxed.
+        # Guards the reason: a caller that needs `attempt_id` must reach for `get_for_member`, and this is what keeps that
+        # true. The assertion is about the RESULT SHAPE - no column may be selected AS attempt_id - rather than about the
+        # bare word, because the card query now correlates a subquery on `clips.attempt_id` to fetch the saved edit
+        # document. That reference is a join condition, not a projected column, and it does not put the value in the row:
+        # `_clip_cards` pops `edit_document` before building the model.
         from saas.data import artifacts
 
         columns = artifacts.CLIP_CARD_COLUMNS if hasattr(artifacts, "CLIP_CARD_COLUMNS") else ""
-        self.assertNotIn("attempt_id", columns)
+        import re
+        projected = re.findall(r"\bAS\s+(attempt_id)\b|\bclips\.attempt_id\s*$", columns, re.M)
+        self.assertEqual(projected, [], "attempt_id must not be a projected column of the card query")
+        # And the value must not survive into the payload: the card builder removes the document it fetched.
+        from saas.api import jobs
+        source = open(jobs.__file__).read()
+        self.assertIn('row.pop("edit_document", None)', source,
+                      "the fetched document must be popped, or it leaks into the card model")
 
 
 class ConflictShapeTests(unittest.TestCase):

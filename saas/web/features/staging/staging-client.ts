@@ -10,6 +10,11 @@ export type ProcessingUsage = {
 export type Job = { cancel_requested?: boolean; creator_id?: string | null; filename?: string | null; thumbnail_url?: string | null; clip_count?: number; source_seconds?: number | null; id: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; stage: string; progress: number; created_at?: string };
 export type RecentJob = Job & { filename: string; attempt_count?: number };
 export type Clip = { id: string; title: string; start: number; end: number;
+  // The server derives this from the SAVED edit document, so after a trim or a removed gap it differs from
+  // `end - start`. The grid must show this one or an edited clip keeps its old length.
+  duration?: number;
+  // `edited` once a document exists; `original` means nobody has opened the editor for this clip.
+  edit_status?: "original" | "edited" | null;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
   hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null;
   recommendation_rank?: number | null; media_revision?: string | null;
