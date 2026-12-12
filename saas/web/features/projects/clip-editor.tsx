@@ -61,6 +61,14 @@ export const STATE_LABEL: Record<EditState, string> = {
 export type EditorActions = {
   /** Move the text layer to a stored position, for a drag on the canvas (4.3.02). */
   moveOverlay: (x: number, y: number) => void;
+  /**
+   * The start and end of one canvas drag (DG4.2).
+   *
+   * `moveOverlay` fires per pointer move; together these make the whole drag ONE undo step instead of one per pixel. Exposed
+   * on the actions object rather than handled inside the player so the history stays in the one place that owns it.
+   */
+  beginOverlayGesture: () => void;
+  endOverlayGesture: () => void;
   /** Move the text layer's span on the timeline, in document microseconds (DG4.2). */
   moveOverlaySpan: (fromUs: number, toUs: number) => void;
   /** Cut a silence out of the clip, in SOURCE microseconds (DG3.4). Same operation as the transcript's pause chip. */
@@ -365,6 +373,16 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         if (!current) return;
         // Position only: a drag must not disturb the text, colour or timing.
         edit((document) => setOverlay(document, { ...(current as OverlayInput), x, y }));
+      },
+      beginOverlayGesture: () => {
+        store.beginGesture();
+      },
+      endOverlayGesture: () => {
+        // `rerender` matters here: the gesture records an undo entry only when it ends, so `canUndo` changes at pointerup and
+        // the header's Undo button would stay disabled until the next unrelated render.
+        store.endGesture();
+        rerender();
+        if (autosave) saver.current?.touch();
       },
       moveOverlaySpan: (fromUs, toUs) => {
         const current = store.document.overlay;

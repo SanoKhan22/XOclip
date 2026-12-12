@@ -717,6 +717,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   // video during ordinary playback (4.3.02).
                   selected={activeTool === "text" && Boolean(editorActions?.overlay)}
                   onDragLayer={(x, y) => editorActions?.moveOverlay(x, y)}
+                  // One drag, one undo step (DG4.2). Without these the history takes an entry per pointer move.
+                  onDragStart={() => editorActions?.beginOverlayGesture()}
+                  onDragEnd={() => editorActions?.endOverlayGesture()}
                   revision={localPreview.revision} />
               ) : playable(selected) ? (
                 <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"

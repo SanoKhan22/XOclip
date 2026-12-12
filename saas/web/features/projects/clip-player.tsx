@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditDocument } from "./edit-document";
 import { captionLines, type Word } from "./caption-painter";
 import { playWindow, proxyToSource, reloadTarget, seekPositionAt, shouldStop, skipToAfterGap, sourceToProxy, type ProxyCoverage } from "./player-time";
@@ -63,6 +63,14 @@ type Props = {
   selected?: boolean;
   /** Called with the new stored position while the layer is dragged. */
   onDragLayer?: (x: number, y: number) => void;
+  /**
+   * The span of one drag, so the editor records it as ONE undo step (DG4.2).
+   *
+   * `onDragLayer` fires per pointer move. Without these two the history takes an entry per move, and undo steps back a pixel
+   * at a time - which looks like it works until the creator presses it expecting the drag to disappear.
+   */
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
   /** Draw the platform safe-zone guides over the stage. Off for the small thumbnails. */
   guides?: boolean;
   revision: number;
@@ -95,7 +103,7 @@ function makeMeasure(context: CanvasRenderingContext2D): Measure {
 }
 
 export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, onMediaError, revision, sourceSize, onPosition, seekRequest,
-  selected = false, onDragLayer, guides = false }: Props) {
+  selected = false, onDragLayer, onDragStart, onDragEnd, guides = false }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
@@ -129,9 +137,18 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     return () => { live = false; };
   }, []);
 
-  const resolved: Geometry | null = intrinsic
-    ? geometryOf(intrinsic.w, intrinsic.h, layout)
-    : null;
+  // Memoised on the things `geometryOf` reads, NOT recomputed per render.
+  //
+  // `geometryOf` returns a new object every call, so an unmemoised `resolved` gave this a new identity on every render -
+  // and because `draw` lists `resolved`, `draw` was new on every render too. The seek effect depended on `draw`, so once a
+  // creator had clicked the timeline (leaving `seekRequest` set for the session) any re-render re-ran that effect. Its only
+  // guard is a distance test, so as soon as playback moved past 0.05 s the picture was dragged BACK to the clicked second:
+  // the frame stuck, the audio repeated that moment, and it never progressed. That is the reported "buffering", and it was
+  // never buffering. The play loop listed `draw` as well, so every render also tore down its frame callback mid-playback.
+  const resolved: Geometry | null = useMemo(
+    () => (intrinsic ? geometryOf(intrinsic.w, intrinsic.h, layout) : null),
+    [intrinsic, layout],
+  );
 
   // The inner video box is the foreground band; the blurred fill (if any) is a CSS backdrop behind it. Doing the fill
   // with CSS rather than a canvas keeps cross-origin pixels out of the caption canvas, which is what makes it safe.
@@ -290,6 +307,15 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     }
   }, [fontsReady, ready, draw, coverage]);
 
+  // The latest paint, reachable without being a dependency of the loops that call it.
+  //
+  // A seek is an event, not a state to be recomputed: it must be applied when the request ARRIVES, not whenever a repaint
+  // becomes possible. Depending on `draw` made an old request re-apply on every re-render - the stuck-frame bug - and made
+  // the play loop tear down its `requestVideoFrameCallback` mid-playback. Reading through a ref keeps the effect keyed on
+  // the request while still painting with the current document.
+  const drawRef = useRef(draw);
+  drawRef.current = draw;
+
   const bounds = window_.current;
   const duration = Math.max(0, bounds.toSeconds - bounds.fromSeconds);
   // The CLIP's own output length, which is NOT the proxy window: with a removed gap the proxy spans the source while the clip
@@ -380,7 +406,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           scheduler.current.reset();
         }
       }
-      draw(at);
+      drawRef.current(at);
       if (shouldStop(videoEl.currentTime, bounds)) {
         videoEl.pause();
         onEnded?.();
@@ -406,7 +432,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         cancelAnimationFrame(handle);
       }
     };
-  }, [ready, draw, coverage, bounds, position, onEnded]);
+  }, [ready, coverage, bounds, onEnded]);
 
   useEffect(() => {
     const videoEl = video.current;
@@ -440,11 +466,11 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     scheduler.current.reset();
     const landed = sourceSeconds(target, coverage);
     lastSource.current = landed;
-    draw(landed);
+    drawRef.current(landed);
     // Publish where the seek landed. `timeupdate` does not fire while paused, so without this a click moved the picture and
     // left the editor's playhead behind - and Split then acted on the stale moment (DG3.3).
     onPosition?.(seekPositionAt(landed));
-  }, [seekRequest, ready, coverage, draw, onPosition]);
+  }, [seekRequest, ready, coverage, onPosition]);
 
   useEffect(() => {
     try { window_.current = playWindow(document, coverage); }
@@ -584,6 +610,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           const start = toFrame(event.clientX, event.clientY);
           // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer.
           if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) return;
+          // AFTER the hit test: a press that misses the text must not open a gesture, or it records an undo step for a click
+          // on empty canvas. BEFORE the first move: the entry is taken from the document as it stood when the drag began.
+          onDragStart?.();
           event.currentTarget.setPointerCapture(event.pointerId);
           const move = (moveEvent: PointerEvent) => {
             const at = toFrame(moveEvent.clientX, moveEvent.clientY);
@@ -593,6 +622,8 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           const up = () => {
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
+            // One drag, one undo step.
+            onDragEnd?.();
           };
           window.addEventListener("pointermove", move);
           window.addEventListener("pointerup", up);
