@@ -8,6 +8,7 @@ import { gainAt } from "./audio-preview";
 import { totalUs } from "./edit-operations";
 import { sourceToOutput } from "./player-time";
 import { FrameScheduler, paintKey } from "./frame-loop";
+import { hookOf, paintHook } from "./hook-layer.ts";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
   FRAME_H, FRAME_W, HOOK, geometryOf, hexOf, LAYOUTS, styleOf, type Geometry, type Layout,
@@ -150,7 +151,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   const draw = useCallback((atSeconds: number) => {
     const canvasEl = canvas.current;
     if (!canvasEl) return;
-    const key = `${paintKey(document, words, atSeconds)}|${layout}|${style.key}|${intrinsic?.w ?? 0}x${intrinsic?.h ?? 0}`;
+    const key = `${paintKey(document, words, atSeconds)}|${layout}|${style.key}|${intrinsic?.w ?? 0}x${intrinsic?.h ?? 0}|${hookOf(document)?.text ?? ""}`;
     if (!scheduler.current.due(key)) return;
 
     const ratio = window.devicePixelRatio || 1;
@@ -201,6 +202,26 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
       }
       context.restore();
     };
+
+    // The heading first, UNDER everything else. It is drawn before the caption early-returns below, because a stretch
+    // with no words must not blank it - and it is drawn once, at the top, because it is on screen for the whole clip.
+    //
+    // This is the piece that was missing entirely: the hook lived only on `clip_artifacts.hook`, so the rendered mp4 had
+    // it baked in while this canvas - which draws the document - did not, and the heading vanished the moment any edit
+    // switched the preview off the rendered file.
+    const heading = hookOf(document);
+    if (heading) {
+      // `geometryOf` resolved this layout already, and it is the same function the rest of the player uses.
+      const y = resolved?.hookY ?? 300;
+      const headMeasure = (text: string, sizePx: number) => {
+        context.save();
+        context.font = `${sizePx}px "${HOOK.font}", system-ui, sans-serif`;
+        const width = context.measureText(text).width;
+        context.restore();
+        return width;
+      };
+      paintHook(context, heading, { w: FRAME_W, h: FRAME_H, y }, headMeasure);
+    }
 
     const layer = overlayOf(document);
     const layerUp = layer && overlayVisibleAt(layer, Math.round(atSeconds * 1_000_000));

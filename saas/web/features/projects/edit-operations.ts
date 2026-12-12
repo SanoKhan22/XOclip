@@ -123,6 +123,26 @@ export function setCrop(document: EditDocument, crop: { x: number; y: number; w:
 }
 
 /** Caption style. An empty value clears it rather than storing a meaningless blank. */
+/** The heading's maximum length, matching `saas/api/edl.py::MAX_HOOK` and the `clip_artifacts.hook` column. */
+export const HOOK_MAX_TEXT = 60;
+
+/**
+ * Set or clear the clip's heading.
+ *
+ * `""` clears it rather than storing an empty string, because the server reads a blank hook as "no hook" and a stored empty
+ * box would draw a white rectangle with nothing in it.
+ *
+ * Bounded to 60 characters, the same bound the server enforces. Trimming here rather than trusting the caller means the
+ * preview and the stored document agree on what the heading is - a trailing space that the renderer strips would otherwise
+ * make the box measure slightly wider than the text it holds.
+ */
+export function setHook(document: EditDocument, text: string): EditDocument {
+  const next = clone(document);
+  const trimmed = text.replace(/\s+/g, " ").trim().slice(0, HOOK_MAX_TEXT);
+  next.hook = trimmed ? { kind: "text", text: trimmed } : null;
+  return next;
+}
+
 export function setCaptionStyle(document: EditDocument, style: string): EditDocument {
   const next = clone(document);
   const geometry = { ...next.geometry };

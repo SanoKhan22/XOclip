@@ -23,7 +23,7 @@ const DOC = {
 
 test("the preview draws the selection, not the saved document", () => {
   // The defect: the preview used `head.document`, so a choice was invisible until Apply.
-  const draft = draftDocument(DOC, { layout: "crop", style: "hype" });
+  const draft = draftDocument(DOC, { layout: "crop", style: "hype", hook: "" });
   assert.equal(draft.geometry.layout, "crop");
   assert.equal(draft.geometry.caption_style, "hype");
   assert.equal(DOC.geometry.layout, "blur", "the saved document must not be mutated");
@@ -32,28 +32,33 @@ test("the preview draws the selection, not the saved document", () => {
 
 test("the preview and the save build the document the SAME way", () => {
   // A "preview only" construction is where a preview starts lying. Both must be this one function.
-  const viaDraft = draftDocument(DOC, { layout: "zoom", style: "clean" });
-  const viaSave = draftDocument(DOC, { layout: "zoom", style: "clean" });
+  const viaDraft = draftDocument(DOC, { layout: "zoom", style: "clean", hook: "HEADING" });
+  const viaSave = draftDocument(DOC, { layout: "zoom", style: "clean", hook: "HEADING" });
   assert.deepEqual(viaDraft, viaSave);
 });
 
 test("nothing to save when the selection matches what is stored", () => {
-  assert.equal(isDirty({ layout: "blur", style: "bounce" }, { layout: "blur", style: "bounce" }), false);
-  assert.equal(isDirty({ layout: "crop", style: "bounce" }, { layout: "blur", style: "bounce" }), true);
-  assert.equal(isDirty({ layout: "blur", style: "hype" }, { layout: "blur", style: "bounce" }), true);
+  const base = { layout: "blur", style: "bounce", hook: "" };
+  assert.equal(isDirty({ ...base }, { ...base }), false);
+  assert.equal(isDirty({ ...base, layout: "crop" }, base), true);
+  assert.equal(isDirty({ ...base, style: "hype" }, base), true);
+  // The heading is a setting too: changing only it must arm a save.
+  assert.equal(isDirty({ ...base, hook: "NEW" }, base), true);
 });
 
 test("a document stating neither falls back to the renderer's defaults", () => {
   const bare = { ...DOC, geometry: {} };
-  assert.deepEqual(savedFrom(bare), { layout: DEFAULT_LAYOUT, style: DEFAULT_STYLE });
-  assert.deepEqual(savedFrom(undefined), { layout: "blur", style: "bounce" });
+  assert.deepEqual(savedFrom(bare), { layout: DEFAULT_LAYOUT, style: DEFAULT_STYLE, hook: "" });
+  assert.deepEqual(savedFrom(undefined), { layout: "blur", style: "bounce", hook: "" });
 });
 
 test("a save names the setting that actually changed", () => {
-  assert.equal(whatChanged({ layout: "blur", style: "hype" }, { layout: "blur", style: "bounce" }), "Caption style");
-  assert.equal(whatChanged({ layout: "crop", style: "bounce" }, { layout: "blur", style: "bounce" }), "Layout");
-  // Both at once is one save; there is no single honest name, so the generic one is used.
-  assert.equal(whatChanged({ layout: "crop", style: "hype" }, { layout: "blur", style: "bounce" }), undefined);
+  const saved = { layout: "blur", style: "bounce", hook: "" };
+  assert.equal(whatChanged({ ...saved, style: "hype" }, saved), "Caption style");
+  assert.equal(whatChanged({ ...saved, layout: "crop" }, saved), "Layout");
+  assert.equal(whatChanged({ ...saved, hook: "NEW" }, saved), "Hook");
+  // Two at once is one save; there is no single honest name, so the generic one is used.
+  assert.equal(whatChanged({ ...saved, layout: "crop", style: "hype" }, saved), undefined);
 });
 
 test("a failure KEEPS the creator's selection and says why", () => {

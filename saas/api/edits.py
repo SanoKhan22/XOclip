@@ -101,7 +101,10 @@ def read_edit(workspace_id: UUID, job_id: UUID, clip_id: str, user_id: UserId, c
     row = edits.head(conn, workspace_id, clip["attempt_id"], clip_id)
     if row is not None:
         return _view(row)
-    derived = from_clip(clip["start"], clip["end"])
+    # `clip["hook"]` is the artifact's heading - the only place it existed before the document had one. Passing it in
+    # means revision 0 already shows the hook in the canvas preview and carries it into the first export, instead of the
+    # heading vanishing the moment the dialog switches off the rendered file.
+    derived = from_clip(clip["start"], clip["end"], hook=clip.get("hook"))
     return {"revision": 0, "parent_revision": None, "document": derived,
             "content_hash": hash_document(derived), "label": None, "synthesised": True}
 

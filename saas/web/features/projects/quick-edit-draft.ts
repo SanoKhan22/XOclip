@@ -21,13 +21,13 @@
  * value reads as the app losing the choice.
  */
 import type { EditDocument } from "./edit-document.ts";
-import { setCaptionStyle, setLayout } from "./edit-operations.ts";
+import { setCaptionStyle, setHook, setLayout } from "./edit-operations.ts";
 
-/** The two settings this dialog owns on the document. */
-export type QuickSelection = { layout: string; style: string };
+/** The settings this dialog owns on the document. */
+export type QuickSelection = { layout: string; style: string; hook: string };
 
 /** The saved values, read off the head revision. */
-export type SavedQuick = { layout: string; style: string };
+export type SavedQuick = { layout: string; style: string; hook: string };
 
 export const DEFAULT_LAYOUT = "blur";
 export const DEFAULT_STYLE = "bounce";
@@ -37,6 +37,8 @@ export function savedFrom(document: EditDocument | undefined): SavedQuick {
   return {
     layout: String(document?.geometry?.layout ?? DEFAULT_LAYOUT),
     style: String(document?.geometry?.caption_style ?? DEFAULT_STYLE),
+    // The heading is optional and was added after documents already existed, so its absence is normal rather than an error.
+    hook: String(document?.hook?.text ?? ""),
   };
 }
 
@@ -47,11 +49,13 @@ export function savedFrom(document: EditDocument | undefined): SavedQuick {
  * that is not what gets stored - which is precisely the defect the owner reported twice before.
  */
 export function draftDocument(document: EditDocument, selection: QuickSelection): EditDocument {
-  return setCaptionStyle(setLayout(document, selection.layout), selection.style);
+  // `setHook` last so the heading is applied to the same cloned document the style and layout produced - every writer goes
+  // through the same clone, which is what keeps the three settings from fighting over the document.
+  return setHook(setCaptionStyle(setLayout(document, selection.layout), selection.style), selection.hook);
 }
 
 export function isDirty(selection: QuickSelection, saved: SavedQuick): boolean {
-  return selection.layout !== saved.layout || selection.style !== saved.style;
+  return selection.layout !== saved.layout || selection.style !== saved.style || selection.hook !== saved.hook;
 }
 
 export type SaveOutcomeKind = "saved" | "conflict" | "refused" | "network";
@@ -71,7 +75,7 @@ export type SaveNotice = {
   actionable: boolean;
 };
 
-export function describeOutcome(kind: SaveOutcomeKind, detail?: string, what?: "Caption style" | "Layout"): SaveNotice {
+export function describeOutcome(kind: SaveOutcomeKind, detail?: string, what?: "Caption style" | "Layout" | "Hook"): SaveNotice {
   const name = what ?? "Change";
   switch (kind) {
     case "saved":
@@ -101,10 +105,13 @@ export function describeOutcome(kind: SaveOutcomeKind, detail?: string, what?: "
 }
 
 /** What changed, for the message: style and layout share one save, so name the one the creator just touched. */
-export function whatChanged(selection: QuickSelection, saved: SavedQuick): "Caption style" | "Layout" | undefined {
-  const styleChanged = selection.style !== saved.style;
-  const layoutChanged = selection.layout !== saved.layout;
-  if (styleChanged && !layoutChanged) return "Caption style";
-  if (layoutChanged && !styleChanged) return "Layout";
-  return undefined;
+export function whatChanged(selection: QuickSelection, saved: SavedQuick): "Caption style" | "Layout" | "Hook" | undefined {
+  const changed = ([
+    ["Caption style", selection.style !== saved.style],
+    ["Layout", selection.layout !== saved.layout],
+    ["Hook", selection.hook !== saved.hook],
+  ] as const).filter(([, moved]) => moved);
+  // Exactly one setting moving is the only case with an honest single name; two at once share one save, and naming one of
+  // them would be a lie about what was stored.
+  return changed.length === 1 ? changed[0][0] : undefined;
 }

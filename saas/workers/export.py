@@ -188,7 +188,11 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
         style=str(geometry.get("caption_style") or settings.get("style") or "bounce"),
         layout=str(geometry.get("layout") or settings.get("layout") or "blur"),
         captions=captions_on,
-        hook=str(hook or ""),
+        # THE DOCUMENT WINS, with the flat field as the fallback. Same precedence as the caption style and layout above:
+        # a creator who edits the heading gets the document's, and one who never opened an editor still gets the value the
+        # quick form posts. Before this the document had no hook at all, so every export silently dropped the heading -
+        # every stored remake row recorded `edit_hook: null`.
+        hook=str((document.get("hook") or {}).get("text") or hook or ""),
         highlight_words=tuple(str(w) for w in (settings.get("highlight_words") or ())),
         words=tuple(words),
         hidden_count=len(hidden),

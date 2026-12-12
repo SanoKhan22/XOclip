@@ -23,7 +23,16 @@ SCHEMA_VERSION = 1
 # A correction is a short replacement for a misheard word, not a rewrite of the transcript.
 MAX_CORRECTION = 200
 # One overlay in v1, per the contract's "video segment list, captions and one overlay".
-ALLOWED_TOP_KEYS = {"schema_version", "segments", "captions", "geometry", "audio", "overlay", "source", "marks"}
+#
+# `hook` was ADDED, not folded into `overlay`. They are different things on screen: the hook is dark text in a white
+# rounded heading box that auto-fits over one or two lines and is repositioned per layout (it dodges the webcam in the
+# gameplay layout), while the overlay is plain outlined text at a fixed fraction with a start and an end. Storing the hook
+# as an overlay would have silently restyled every existing clip's heading on its next export.
+ALLOWED_TOP_KEYS = {"schema_version", "segments", "captions", "geometry", "audio", "overlay", "source", "marks", "hook"}
+
+# The heading box is measured to fit, so this is a layout bound as much as a storage one. It matches the column the
+# hook used to live in (`clip_artifacts.hook`, varchar(60)).
+MAX_HOOK = 60
 
 
 class EdlError(ValueError):
@@ -145,6 +154,40 @@ def _normalise_overlay(raw, total_us: int):
 
     return {"kind": "text", "text": text, "x": fraction("x", 0.5), "y": fraction("y", 0.15),
             "size": size, "colour": colour.upper(), "from_us": start, "to_us": end}
+
+
+def _normalise_hook(raw):
+    """The clip's heading, or None.
+
+    Shape is `{"text": "..."}` rather than a bare string so a later field (a colour, a position, a duration) can be added
+    without a second top-level key. Anything else in the object is REFUSED rather than ignored: a silently-ignored field is
+    exactly how the overlay came to be stored and then drawn as nothing.
+
+    An empty or whitespace-only hook means "no hook" - the browser submits "" when the field is cleared, and storing that
+    would draw an empty white box over the clip.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EdlError("The hook must be an object with some text.")
+    unknown = set(raw) - {"text"}
+    if unknown:
+        raise EdlError(f"Unknown hook field: {sorted(unknown)[0]}.")
+    text = raw.get("text")
+    if text is None:
+        return None
+    if not isinstance(text, str):
+        raise EdlError("The hook must be text.")
+    if "\x00" in text:
+        raise EdlError("The hook cannot contain a null character.")
+    trimmed = text.strip()
+    if not trimmed:
+        return None
+    if len(trimmed) > MAX_HOOK:
+        raise EdlError(f"Keep the hook under {MAX_HOOK} characters.")
+    # NOT escaping here: `studio/render.py` escapes when it writes the ASS file, and it must keep doing so because the same
+    # escape is needed for captions and the overlay. The document stores what the creator typed.
+    return {"kind": "text", "text": trimmed}
 
 
 # Audio settings (Goals.md G3.5.3). Fades only, and only what the renderer can actually do: a gain envelope over the
@@ -290,6 +333,7 @@ class EdlDocument:
             "geometry": _normalise_geometry(raw.get("geometry")),
             "audio": _normalise_audio(raw.get("audio"), total_us),
             "overlay": _normalise_overlay(raw.get("overlay"), total_us),
+            "hook": _normalise_hook(raw.get("hook")),
             "marks": _normalise_marks(raw.get("marks"), total_us),
             "source": dict(raw.get("source") or {}) if isinstance(raw.get("source") or {}, dict) else {},
         }
@@ -305,7 +349,7 @@ def hash_document(document: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def from_clip(start: float, end: float) -> dict:
+def from_clip(start: float, end: float, hook: str | None = None) -> dict:
     """Revision 0: a document derived from the rendered clip, for edits made before anything is saved.
 
     Never stored. Deriving it means a clip is editable the moment it exists, and the first save is a normal revision
@@ -320,6 +364,9 @@ def from_clip(start: float, end: float) -> dict:
         "geometry": {},
         "audio": {},
         "overlay": None,
+        # The artifact still holds the heading for clips made before the document had one. Carrying it here means an
+        # unedited clip previews its hook and an export keeps it, without rewriting anybody's stored document.
+        "hook": {"text": hook} if hook and hook.strip() else None,
         "source": {},
     }
     return EdlDocument.validate(document)

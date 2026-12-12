@@ -21,6 +21,12 @@ export type EditDocument = {
   source: Record<string, unknown>;
   /** Split points in the OUTPUT timeline, microseconds, ascending. Purely a marking: they change nothing that plays. */
   marks?: number[];
+  /**
+   * The clip's heading. Added because it used to live only on `clip_artifacts.hook`, so any change in an editor switched the
+   * preview to the canvas - which draws the document - and the heading vanished. Optional: documents saved before the
+   * field existed have none, which is why the readers tolerate its absence.
+   */
+  hook?: { kind: "text"; text: string } | null;
 };
 
 export type Revision = { revision: number; document: EditDocument };

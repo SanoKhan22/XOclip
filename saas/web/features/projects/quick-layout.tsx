@@ -25,6 +25,7 @@ export function QuickLayout({ path, token, active, media, children }: {
   const [head, setHead] = useState<Revision>();
   const [selection, setSelection] = useState<string>();
   const [styleSelection, setStyleSelection] = useState<string>();
+  const [hookSelection, setHookSelection] = useState<string>();
   const [showLivePreview, setShowLivePreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -41,7 +42,7 @@ export function QuickLayout({ path, token, active, media, children }: {
   // replaces the `loading`/`loadError` guard for the same reason.
   const latest = useRef<{
     document?: Revision["document"]; revision?: number; ready?: boolean;
-    path?: string; token?: string; moved?: "Caption style" | "Layout"; dirty?: boolean;
+    path?: string; token?: string; moved?: "Caption style" | "Layout" | "Hook"; dirty?: boolean;
   }>({});
 
   useEffect(() => {
@@ -102,14 +103,15 @@ export function QuickLayout({ path, token, active, media, children }: {
   const saved = savedFrom(head?.document);
   const layout = selection ?? saved.layout;
   const style = styleSelection ?? saved.style;
-  const current = { layout, style };
+  const hook = hookSelection ?? saved.hook;
+  const current = { layout, style, hook };
   const conflict = feedback?.kind === "conflict";
   const dirty = isDirty(current, saved);
   // The preview draws the DRAFT, through the same function the save uses. Drawing `head.document` is why a choice was
   // invisible until Apply - and the editor's instant feel comes from exactly this, not from saving eagerly.
   const previewDocument = useMemo(
     () => (head ? draftDocument(head.document, current) : undefined),
-    [head, layout, style]);
+    [head, layout, style, hook]);
 
   async function save() {
     // Read the live values from `latest`, NOT from this closure. `save` is recreated every render but the Autosaver is
@@ -135,6 +137,7 @@ export function QuickLayout({ path, token, active, media, children }: {
         setHead(outcome);
         setSelection(undefined);
         setStyleSelection(undefined);
+        setHookSelection(undefined);
         setShowLivePreview(true);
         setFeedback(describeOutcome("saved", undefined, moved));
       } else if (outcome.kind === "conflict") {
@@ -189,6 +192,7 @@ export function QuickLayout({ path, token, active, media, children }: {
   function choose(next: Partial<typeof current>) {
     if (next.layout !== undefined) setSelection(next.layout);
     if (next.style !== undefined) setStyleSelection(next.style);
+    if (next.hook !== undefined) setHookSelection(next.hook);
     if (!conflict) setFeedback(undefined);
     saver.current?.touch();
   }
@@ -203,6 +207,15 @@ export function QuickLayout({ path, token, active, media, children }: {
   ) : undefined;
   const controls = (
     <section className="clip-edit-fields" aria-label="Quick Edit layout">
+      {/* The heading. `onBlur` rather than `onChange`: typing is not a settled choice, and saving per keystroke would make a
+          revision for every letter. Enter commits immediately so a keyboard user does not have to click away. */}
+      <label>Hook
+        <input name="hook" value={hook} maxLength={60} disabled={!head || loading}
+          placeholder="Text at the top of the clip"
+          onChange={(event) => setHookSelection(event.target.value)}
+          onBlur={(event) => choose({ hook: event.target.value })}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); choose({ hook: event.currentTarget.value }); } }} />
+      </label>
       <label>Layout
         <select value={layout} disabled={!head || loading}
           onChange={(event) => choose({ layout: event.target.value })}>
