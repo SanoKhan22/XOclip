@@ -93,11 +93,33 @@ test("audio with no fades says so rather than showing nothing", () => {
   assert.match(audioBlocks(STRIP, {}, { start: 10, end: 30 }, [])[0].label, /clip audio/);
 });
 
-test("all four tracks are present, in stacking order", () => {
-  const list = tracks(STRIP, { captions: { hidden: ["w1"] }, overlay: { text: "T", from_us: 0, to_us: 5_000_000 },
+test("every track is present, in stacking order", () => {
+  const list = tracks(STRIP, { captions: { hidden: ["w1"] }, hook: { text: "HEADING" },
+                               overlay: { text: "T", from_us: 0, to_us: 5_000_000 },
                                audio: { fade_in_ms: 100 } }, WORDS, 12, 24);
-  assert.deepEqual(list.map((t) => t.key), ["video", "captions", "text", "audio"]);
+  // The hook sits directly above the captions, because that is where the heading sits on the video.
+  assert.deepEqual(list.map((t) => t.key), ["video", "hook", "captions", "text", "audio"]);
   assert.ok(list.every((t) => t.blocks.length > 0 || t.key === "captions" || t.key === "text"));
+});
+
+test("the hook lane spans the whole clip, because the heading is always on screen", () => {
+  const [block] = tracks(STRIP, { hook: { text: "STAY CONSISTENT" } }, [], 12, 24).find((t) => t.key === "hook").blocks;
+  assert.equal(block.left, 0);
+  assert.equal(block.width, 1);
+  assert.equal(block.label, "STAY CONSISTENT");
+});
+
+test("a clip with no heading has an EMPTY hook lane, not a blank bar", () => {
+  // "nothing yet" is the honest answer for a clip with no heading, and it is the reason a creator looks at this lane.
+  assert.deepEqual(tracks(STRIP, {}, [], 12, 24).find((t) => t.key === "hook").blocks, []);
+  assert.deepEqual(tracks(STRIP, { hook: { text: "   " } }, [], 12, 24).find((t) => t.key === "hook").blocks, []);
+});
+
+test("the hook lane is not draggable, because the renderer draws it for the whole clip", () => {
+  // The document stores only the text. A bar that could be moved would promise a span it cannot express.
+  const [block] = tracks(STRIP, { hook: { text: "X" } }, [], 12, 24).find((t) => t.key === "hook").blocks;
+  assert.equal(block.left, 0);
+  assert.equal(block.width, 1);
 });
 
 test("a document with nothing in it still produces the video track", () => {

@@ -42,7 +42,7 @@ export type Block = {
 };
 
 export type Track = {
-  key: "video" | "captions" | "text" | "audio";
+  key: "video" | "hook" | "captions" | "text" | "audio";
   label: string;
   blocks: Block[];
 };
@@ -96,6 +96,23 @@ export function textBlocks(strip: { from: number; to: number }, overlay: {
   const from = Number.isFinite(overlay.from_us) ? Number(overlay.from_us) : 0;
   if (to <= from) return [];
   return [{ id: "overlay", label: overlay.text.trim().slice(0, 24), ...blockOf(strip, from, to), hidden: false }];
+}
+
+/**
+ * The heading's bar: the full strip, because the heading is on screen for the whole clip.
+ *
+ * Not a draggable span. The renderer draws the hook from 0 to the clip's end (`_hook_events` uses the whole duration), so a
+ * bar that could be moved would promise a control the document cannot express - it stores only the text.
+ *
+ * An absent heading yields NO block, which is what makes the lane readable: "nothing yet" is a statement that this clip has
+ * no heading, and it is the reason a creator looks at this lane at all.
+ */
+export function hookBlock(strip: { from: number; to: number }, document: { hook?: { text?: string } | null }): Block[] {
+  const text = (document.hook?.text ?? "").trim();
+  if (!text) return [];
+  // Full width: the heading is on screen from the first frame to the last, so the bar is the strip. Row 0 because the lane
+  // can only ever hold this one block.
+  return [{ id: "hook", label: text, left: 0, width: 1, hidden: false, row: 0 }];
 }
 
 export function trimBlock(strip: { from: number; to: number }, start: number, end: number): Block[] {
@@ -275,6 +292,7 @@ export function trackBlocksFor(
   strip: { from: number; to: number },
   document: {
     captions?: { hidden?: string[] };
+    hook?: { text?: string } | null;
     overlay?: { text?: string; from_us?: number; to_us?: number } | null;
     audio?: { fade_in_ms?: number; fade_out_ms?: number; gain_db?: number };
   },
@@ -399,6 +417,7 @@ export function tracks(
   strip: { from: number; to: number },
   document: {
     captions?: { hidden?: string[] };
+    hook?: { text?: string } | null;
     overlay?: { text?: string; from_us?: number; to_us?: number } | null;
     audio?: { fade_in_ms?: number; fade_out_ms?: number; gain_db?: number };
     segments?: { source_start_us: number; source_end_us: number; output_start_us?: number }[];
@@ -412,6 +431,8 @@ export function tracks(
   // about what occupies a row. The video lane needs none: it holds one block by construction.
   return [
     { key: "video", label: "Clip", blocks: trimBlock(strip, start, end) },
+    // Above the captions, because that is where the heading sits on the video.
+    { key: "hook", label: "Hook", blocks: hookBlock(strip, document) },
     { key: "captions", label: "Captions", blocks: allocateRows(captionBlocks(strip, words, hidden)) },
     { key: "text", label: "Text", blocks: allocateRows(textBlocks(strip, document.overlay)) },
     { key: "audio", label: "Audio", blocks: allocateRows(audioBlocks(strip, document.audio, { start, end }, words, document.segments ?? [])) },

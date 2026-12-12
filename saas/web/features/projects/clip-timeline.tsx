@@ -222,7 +222,7 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
               }
               return (
                 <button key={block.id} type="button"
-                  className={`clip-timeline-block${block.hidden ? " is-hidden" : ""}${kind}`}
+                  className={`clip-timeline-block${block.hidden ? " is-hidden" : ""}${kind}${lane.key === "hook" ? " is-labelled" : ""}`}
                   style={{ left: `${block.left * 100}%`, width: `${block.width * 100}%`, top: `${(block.row ?? 0) * LANE_ROW_PX}px` }}
                   disabled={disabled || !onWord || lane.key !== "captions"}
                   onClick={() => onWord?.(block.id)}
@@ -241,7 +241,10 @@ export function ClipTimeline({ from, to, start, end, playhead, minSeconds, disab
                       The lane's job is to show WHERE speech is, at a zoom where a word is a few pixels; naming the word is the
                       transcript's job, and the tooltip and aria-label above carry it for the pointed-at block. A truncated
                       glyph is worse than no glyph: one is honest about the scale, the other reads as a rendering fault. */}
-                  {""}
+                  {/* The HOOK bar is the one block that always fits its label, because it spans the whole strip - and on
+                      this lane the label IS the information: "is a heading set, and what does it say". Drawing an empty bar
+                      would make the creator open the Text tab to find out. */}
+                  {lane.key === "hook" ? block.label : ""}
                 </button>
               );
             })}
