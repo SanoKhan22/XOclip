@@ -25,10 +25,10 @@ Verified 2026-12-05 against the live Modal account.
 | Figure | Value | Source |
 | --- | ---: | --- |
 | Monthly allowance (trial credit) | **$30.00** | Owner, confirmed. Hard ceiling. |
-| December metered, to date | **$0.91** | `modal billing summary`, re-checked 2026-12-05 |
-| Credits applied | **−$0.86** | `modal billing summary` |
+| December metered, to date | **$4.03** | `modal billing summary`, re-checked 2026-12-12 |
+| Credits applied | **−$3.97** | `modal billing summary` |
 | **Billed to date** | **$0.00** | Covered entirely by trial credit |
-| Share of allowance used | **3.0%** | 0.91 ÷ 30 |
+| Share of allowance used | **13.4%** | 4.03 ÷ 30 |
 
 Note on reconciling the two commands: `modal billing summary` reports the current period and read **$0.88**, while
 `billing report --start 2026-12-01` with **no** end date silently truncated its window and read **$0.6863**. Always pass
@@ -155,6 +155,7 @@ Append one row per cost decision or spending run. This is the audit trail.
 | 2026-12-05 | `2b5d541` | R5b-1 nginx measurements | — | $0.00 | Local only; no cloud spend |
 | 2026-12-05 | `5b01c35` | R3a workload model written | **$0.8762** | **$0.00** | Reconciliation point for this document |
 | 2026-12-05 | R3d-1 | Capacity gate: 3 × 120 s at 26 req/s, authenticated | **$0.8762** | **$0.00** | Local load only; warm container already billed, no new spend measurable |
+| 2026-12-12 | `3cab016` | DG0: three EU API deploys (two failed to reach the database, one good) | **$4.03** | **$0.00** | Deploy-only; `modal billing report --start 2026-12-12 --end 2026-12-13` puts the day at **$0.047**, of which `xoclip-cloud-api-eu` is $0.039 and the rest egress. The jump from $0.91 to $4.03 spans 2026-12-05 → 12-12 across earlier sessions, **not** this deploy |
 
 Two API containers currently run warm — US (`xoclip-cloud-api`) and EU (`xoclip-cloud-api-eu`). US was the pre-promotion
 default and is now the rollback target. **It still costs $0.36 of the $0.88 spent.** Setting its minimum to zero is a

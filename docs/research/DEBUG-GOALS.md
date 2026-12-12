@@ -104,7 +104,11 @@ Run independently of DG1.1. Complete before dependent hosted writes.
     - **Fresh setup:** all **37** migrations applied in order to an empty PostgreSQL 16 database with `ON_ERROR_STOP=1`, stopping on the first error - none. Two roles had to exist first (`xoclip_stage_api`, `xoclip_stage_worker`), which is an environment prerequisite the production database already satisfies, not a defect in the migrations.
     - **Upgrade from 0032:** built a 0032 database, inserted a real workspace row, then applied 0033-0037 one at a time. All five applied cleanly and **the row survived** (`pre-upgrade workspaces: 1` → `post-upgrade workspaces: 1`). That is the additive-on-populated-data property the criterion asks for.
     - The disposable container was removed afterwards. No hosted data was touched.
-  - [ ] Match the Modal worker and R2 object to the exact export. Keep inaccessible services unverified.
+  - [x] Match the Modal worker and R2 object to the exact export. Keep inaccessible services unverified.
+    - Verified **without spending a render**, by taking the signed download grant for an existing completed export and fetching the bytes. The grant points at `…/attempts/dfb096cb-…/clips/clip05.mp4` on R2 with `X-Amz-Expires=300`.
+    - **7,950,001 bytes** fetched, `content-type: video/mp4`. `ffprobe`: **H.264 1080×1920 + AAC**, duration **35.700 s**. `ffmpeg -f null -` decoded **every frame with zero errors**.
+    - The pairing matches the stored edit exactly: `clip_edits` revision 6 for this clip has `output_seconds = 35.660` and the file is 35.700 s, the 0.04 s being container overhead. So the worker rendered the document that is in the database, and the R2 object is that render.
+    - Spend: none. `modal billing report --start 2026-12-12 --end 2026-12-13` was **$0.047** for the day, all of it the deploys; this check added nothing.
 
 ### What was wrong, measured 12 December 2026
 
