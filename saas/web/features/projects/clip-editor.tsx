@@ -12,6 +12,7 @@ import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutG
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { searchTranscript } from "./transcript-search";
 import { piecesOf } from "./player-time";
+import { refreshAt } from "./proxy-grant";
 import { splitTargetAt } from "./timeline-tracks";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
@@ -227,21 +228,42 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
   useEffect(() => { void load(); }, [load]);
 
   // The proxy is what the overlay draws over: the source window, no burned-in captions.
+  //
+  // It is fetched once and then REFRESHED BEFORE ITS SIGNED URL EXPIRES. The API signs it for 300 s and reports that as
+  // `expires_in`; fetching only on mount meant an editing session longer than five minutes kept the player pointed at a
+  // URL that had already died, with nothing telling the creator why the picture stopped (DG2.1). The refresh lands a
+  // minute early (`refreshAt`) so a slow request cannot leave a dead URL in the player.
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/proxy`,
-      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => {
-        if (controller.signal.aborted || !body) return;
-        setProxy(body);
-        // The clip's own window, from the server: this is what the proxy covers.
-        if (body.start_us !== undefined && body.end_us !== undefined) {
-          setCoverage({ startUs: Number(body.start_us), endUs: Number(body.end_us) });
-        }
-      })
-      .catch(() => { /* the rendered clip stays as the fallback */ });
-    return () => controller.abort();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const load = () => {
+      fetch(`${endpoint}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}/proxy`,
+        { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body) => {
+          if (controller.signal.aborted || !body) return;
+          setProxy(body);
+          // The clip's own window, from the server: this is what the proxy covers.
+          if (body.start_us !== undefined && body.end_us !== undefined) {
+            setCoverage({ startUs: Number(body.start_us), endUs: Number(body.end_us) });
+          }
+          // Schedule the next refresh from the lifetime the server just reported. A grant with no stated lifetime gets no
+          // timer: refetching on a guess would be worse than using a URL that may be long-lived.
+          const due = refreshAt(body, Math.floor(Date.now() / 1000));
+          if (due !== null) {
+            const wait = Math.max(5_000, due - Date.now());
+            timer = setTimeout(load, wait);
+          }
+        })
+        .catch(() => { /* the rendered clip stays as the fallback; the timer is not rescheduled */ });
+    };
+
+    load();
+    return () => {
+      controller.abort();
+      if (timer !== null) clearTimeout(timer);
+    };
   }, [endpoint, jobId, clipId, token]);
 
   useEffect(() => {
