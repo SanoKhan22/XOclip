@@ -47,6 +47,16 @@ export class EditStore {
   private savedDocument: EditDocument;
   private undoStack: EditDocument[] = [];
   private redoStack: EditDocument[] = [];
+  /**
+   * The document as it was when the current gesture began, or null when no gesture is open (DG4.2).
+   *
+   * A drag emits a change per pointer move, and `apply` records one undo entry per change - so one drag produced hundreds of
+   * steps and undo appeared to work while stepping back a pixel at a time. The pointer already knows when a gesture starts
+   * and ends, so it declares the span and this holds the pre-gesture document for the single entry `endGesture` records.
+   * A timer or a distance heuristic would be a second guess at what the pointer already knows exactly.
+   */
+  private gestureBase: EditDocument | null = null;
+  private gestureChanged = false;
   private stateValue: EditState = "clean";
   private revisionValue: number;
   private headValue: { revision: number; document: EditDocument } | null = null;
@@ -72,15 +82,68 @@ export class EditStore {
   apply(patch: Partial<EditDocument>): void {
     const next = deepMerge(this.current, patch);
     if (same(next, this.current)) return;
-    this.undoStack.push(clone(this.current));
-    if (this.undoStack.length > this.limit) this.undoStack.shift();
+    if (this.gestureBase === null) {
+      this.pushUndo(clone(this.current));
+    } else {
+      // Inside a gesture the single entry is taken by `endGesture`, from the document as it stood before the first move.
+      this.gestureChanged = true;
+    }
     this.current = next;
     // A new edit abandons the redo branch: keeping it would let an abandoned line of editing reappear.
     this.redoStack = [];
     this.stateValue = this.dirty ? "dirty" : "clean";
   }
 
+  /** Replace the undo entry the current gesture will record. */
+  private pushUndo(entry: EditDocument): void {
+    this.undoStack.push(entry);
+    if (this.undoStack.length > this.limit) this.undoStack.shift();
+  }
+
+  /**
+   * Start of one gesture - a drag, a drag of the timeline bar - when the pointer goes down.
+   *
+   * Idempotent: a second call while a gesture is open is ignored rather than reopening it, so a pointerdown delivered twice
+   * cannot split one drag into two undo steps.
+   */
+  beginGesture(): void {
+    if (this.gestureBase !== null) return;
+    this.gestureBase = clone(this.current);
+    this.gestureChanged = false;
+  }
+
+  /**
+   * End of the gesture. Records ONE undo entry for everything it contained, or nothing when it moved nothing.
+   *
+   * Also safe to call with no gesture open (a pointerup arriving after an unmount), which is why it cannot push a stale entry.
+   */
+  endGesture(): void {
+    if (this.gestureBase === null) return;
+    if (this.gestureChanged) {
+      this.pushUndo(this.gestureBase);
+      this.redoStack = [];
+    }
+    this.gestureBase = null;
+    this.gestureChanged = false;
+    this.stateValue = this.dirty ? "dirty" : "clean";
+  }
+
+  /**
+   * Whether a gesture was left open, and close it if so.
+   *
+   * A component can unmount mid-drag - a dialog closed while the pointer is down, a clip switched - so its `pointerup` never
+   * arrives. Without this the gesture would stay open and every LATER edit would be folded into its single undo entry, which
+   * is a worse defect than the one coalescing fixes. Called by `undo`, `redo` and `markSaved`: the three moments where an
+   * open gesture would make the result wrong rather than merely incomplete.
+   */
+  private closeDanglingGesture(): void {
+    if (this.gestureBase !== null) this.endGesture();
+  }
+
   undo(): void {
+    // An open gesture would make `undo` step back to before the drag AND leave the drag recorded, so the press would
+    // appear to do nothing on the second attempt. Close it first.
+    this.closeDanglingGesture();
     const previous = this.undoStack.pop();
     if (previous === undefined) return;
     this.redoStack.push(clone(this.current));
@@ -89,6 +152,7 @@ export class EditStore {
   }
 
   redo(): void {
+    this.closeDanglingGesture();
     const next = this.redoStack.pop();
     if (next === undefined) return;
     this.undoStack.push(clone(this.current));
@@ -100,6 +164,9 @@ export class EditStore {
 
   /** The server accepted the document. History is deliberately kept, so undo past a save still works. */
   markSaved(revision: number, document: EditDocument): void {
+    // A save can land while a drag is still held down. Ending it here keeps the gesture's entry bounded to what was
+    // actually dragged, so an undo after the save reverts the whole gesture rather than the part of it that came after.
+    this.closeDanglingGesture();
     this.savedDocument = clone(document);
     this.current = clone(document);
     this.revisionValue = revision;
