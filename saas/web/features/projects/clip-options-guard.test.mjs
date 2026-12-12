@@ -46,7 +46,10 @@ test("the caption style control lives where the document is owned", () => {
   // the saved document value, which also removes the risk this test guarded against: a hand-written fallback list that
   // omitted the default and rendered a blank select.
   const quick = readFileSync(new URL("./quick-layout.tsx", import.meta.url), "utf8");
-  assert.match(quick, /document\.geometry\.caption_style \?\? "bounce"/, "the default must come from the document");
+  // The default now lives in `quick-edit-draft.ts` (one place that answers "what is saved right now"), so assert there.
+  const draft = readFileSync(new URL("./quick-edit-draft.ts", import.meta.url), "utf8");
+  assert.match(draft, /geometry\?\.caption_style \?\? DEFAULT_STYLE/, "the default must come from the document");
+  assert.match(draft, /DEFAULT_STYLE = "bounce"/);
   assert.match(quick, /Object\.entries\(CAPTION_STYLES\)/, "the options come from the engine-checked table");
   assert.doesNotMatch(controls, /FALLBACK_STYLES/, "a dead fallback list would be a second source of truth");
 });

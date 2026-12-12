@@ -58,8 +58,10 @@ test("caption style is written to the DOCUMENT, by the component that owns it", 
   // The fix moves the control into `QuickLayout`, which already loads the document and already saves revisions. That
   // makes it a single writer rather than a second one, which is the point: two writers is how the earlier duplicate
   // drifted.
-  assert.match(quick, /setCaptionStyle/, "QuickLayout must write geometry.caption_style");
-  assert.match(quick, /putRevision|prepareRevisionWrite/, "and through the revision writer, so conflicts are handled");
+  // The construction moved into `quick-edit-draft.ts` so the preview and the save can share it; `QuickLayout` calls it.
+  const draft = readFileSync(new URL("./quick-edit-draft.ts", import.meta.url), "utf8");
+  assert.match(draft, /setCaptionStyle\(setLayout\(/, "one expression builds the document for both preview and save");
+  assert.match(quick, /prepareRevisionWrite|putRevision/, "and through the revision writer, so conflicts are handled");
 });
 
 test("the panel does not offer a second, unwritable caption style", () => {

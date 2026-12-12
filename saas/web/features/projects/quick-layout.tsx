@@ -4,8 +4,9 @@ import { request } from "@/features/staging/staging-client";
 import { CAPTION_STYLES, LAYOUTS } from "./caption-style";
 import { ClipPlayer } from "./clip-player";
 import type { Revision } from "./edit-document";
-import { setCaptionStyle, setLayout } from "./edit-operations";
-import { prepareRevisionWrite, putRevision, type RevisionWrite } from "./edit-save";
+import { draftDocument, describeOutcome, isDirty, savedFrom, whatChanged, type SaveNotice } from "./quick-edit-draft.ts";
+import { Autosaver } from "./edit-autosave";
+import { prepareRevisionWrite, putRevision, type RevisionWrite } from "./edit-save.ts";
 import { pendingRetryMs, refreshAt } from "./proxy-grant";
 
 export type QuickMedia = {
@@ -29,10 +30,19 @@ export function QuickLayout({ path, token, active, media, children }: {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [feedback, setFeedback] = useState<{ kind: "saved" | "error" | "conflict"; message: string }>();
+  const [feedback, setFeedback] = useState<SaveNotice>();
   const [failedSource, setFailedSource] = useState<string>();
   const pending = useRef<RevisionWrite>(undefined);
-  const inFlight = useRef(false);
+  // The save runs from a debounced autosaver, so a burst of dropdown changes is ONE revision. The editor uses the same
+  // class for the same reason, and it already suspends itself on a failure or a conflict - which is the error policy
+  // chosen here: show it, do not retry behind the creator's back.
+  const saver = useRef<Autosaver | undefined>(undefined);
+  // Everything the debounced save needs, kept current on every render so `save` never reads a stale closure. `ready`
+  // replaces the `loading`/`loadError` guard for the same reason.
+  const latest = useRef<{
+    document?: Revision["document"]; revision?: number; ready?: boolean;
+    path?: string; token?: string; moved?: "Caption style" | "Layout"; dirty?: boolean;
+  }>({});
 
   useEffect(() => {
     if (!active || !path || !token) return;
@@ -89,86 +99,142 @@ export function QuickLayout({ path, token, active, media, children }: {
 
   if (!path) return children({ saving: false });
 
-  const savedLayout = String(head?.document.geometry.layout ?? "blur");
-  const layout = selection ?? savedLayout;
-  const savedStyle = String(head?.document.geometry.caption_style ?? "bounce");
-  const style = styleSelection ?? savedStyle;
+  const saved = savedFrom(head?.document);
+  const layout = selection ?? saved.layout;
+  const style = styleSelection ?? saved.style;
+  const current = { layout, style };
   const conflict = feedback?.kind === "conflict";
-  // One Apply for both controls. They write the same document, so two buttons would mean two revisions for one intent.
-  const dirty = layout !== savedLayout || style !== savedStyle;
+  const dirty = isDirty(current, saved);
+  // The preview draws the DRAFT, through the same function the save uses. Drawing `head.document` is why a choice was
+  // invisible until Apply - and the editor's instant feel comes from exactly this, not from saving eagerly.
+  const previewDocument = useMemo(
+    () => (head ? draftDocument(head.document, current) : undefined),
+    [head, layout, style]);
 
-  async function apply() {
-    if (!head || !path || !token || loading || loadError || conflict || !dirty || inFlight.current) return;
-    inFlight.current = true;
+  async function save() {
+    // Read the live values from `latest`, NOT from this closure. `save` is recreated every render but the Autosaver is
+    // created once and keeps the first one - on which `head` was undefined and `loading` was true. A guard on those
+    // closure values silently returned every time and nothing was ever saved.
+    const target = latest.current;
+    if (!target.ready) return;
+    if (!target.document || target.revision === undefined) return;
+    // What moved, read from the ref and captured BEFORE the selections are cleared - after a successful save they match
+    // the stored values and `whatChanged` would honestly answer "nothing", which is how the message became "Change saved."
+    const moved = target.moved;
     setSaving(true);
     setFeedback(undefined);
     try {
       // Caption style is a DOCUMENT field (`geometry.caption_style`). The panel's own dropdown posted the flat remake
       // payload instead, which the render and the preview ignore - so choosing a style there changed nothing the export
       // or the editor could see. Writing it here means one surface, one place, and one revision.
-      const document = setCaptionStyle(setLayout(head.document, layout), style);
-      const write = prepareRevisionWrite({ base_revision: head.revision, document }, pending.current);
+      const write = prepareRevisionWrite({ base_revision: target.revision, document: target.document }, pending.current);
       pending.current = write;
-      const outcome = await putRevision(path, token, write);
+      const outcome = await putRevision(target.path as string, target.token as string, write);
       if (outcome.kind === "saved") {
         pending.current = undefined;
         setHead(outcome);
         setSelection(undefined);
         setStyleSelection(undefined);
         setShowLivePreview(true);
-        setFeedback({ kind: "saved", message: dirty && style !== savedStyle ? "Caption style saved." : "Layout saved." });
+        setFeedback(describeOutcome("saved", undefined, moved));
       } else if (outcome.kind === "conflict") {
         pending.current = undefined;
-        setFeedback({ kind: "conflict", message: "Another tab saved this clip first. Load the latest version, then apply your selected layout again." });
+        setFeedback(describeOutcome("conflict"));
       } else {
-        const message = outcome.kind === "refused" ? outcome.message : "Couldn’t save the layout. Choose Apply to try again.";
-        setFeedback({ kind: "error", message });
+        pending.current = undefined;
+        setFeedback(describeOutcome(outcome.kind === "refused" ? "refused" : "network",
+                                     outcome.kind === "refused" ? outcome.message : undefined, moved));
       }
     } catch {
-      setFeedback({ kind: "error", message: "Couldn’t save the layout. Choose Apply to try again." });
+      pending.current = undefined;
+      setFeedback(describeOutcome("network", undefined, moved));
     } finally {
-      inFlight.current = false;
       setSaving(false);
     }
+  }
+
+  // Keep the saver pointed at the latest selection. The save callback reads a ref rather than a closure so the debounce
+  // sees the value at FIRE time, not the value at arm time - otherwise changing two controls quickly would save the
+  // first selection twice.
+  latest.current = {
+    document: previewDocument,
+    revision: head?.revision,
+    ready: Boolean(head && path && token && !loading && !loadError),
+    path, token,
+    moved: whatChanged(current, saved),
+    dirty,
+  };
+  // Create the saver ONCE. An effect with no dependency array runs after every render, and its cleanup would cancel the
+  // pending save on every keystroke - the debounce would never fire. The cleanup that matters is on unmount only.
+  useEffect(() => {
+    if (!saver.current) saver.current = new Autosaver({ save });
+    return () => {
+      // UNMOUNT is the real close path: `closeClip` drops `?clip=`, which unmounts this component. Cancel the debounce,
+      // but do not drop the change - fire it now. A save the creator watched happen in the preview must not be the one
+      // that gets thrown away.
+      saver.current?.cancel();
+      saver.current = undefined;
+      if (latest.current.dirty && latest.current.ready) void save();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A save the creator cannot see is worse than a save they wait for: suspend while there is an unresolved failure or
+  // conflict, and resume when they act on it.
+  useEffect(() => {
+    if (!saver.current) return;
+    if (feedback?.kind === "error" || feedback?.kind === "conflict") saver.current.suspend();
+    else saver.current.resume();
+  }, [feedback?.kind]);
+
+  function choose(next: Partial<typeof current>) {
+    if (next.layout !== undefined) setSelection(next.layout);
+    if (next.style !== undefined) setStyleSelection(next.style);
+    if (!conflict) setFeedback(undefined);
+    saver.current?.touch();
   }
 
   const source = grant?.url;
   const mediaUnavailable = media?.failed || Boolean(source && source === failedSource);
   // Open the finished clip first. Switch to the source-based player only after a layout change.
   const preview = active && showLivePreview && head && coverage && source && media && !mediaUnavailable ? (
-    <ClipPlayer key={source} src={source} document={head.document} words={media.words} revision={head.revision}
+    <ClipPlayer key={source} src={source} document={previewDocument ?? head.document} words={media.words} revision={head.revision}
       coverage={coverage}
       onMediaError={() => setFailedSource(source)} />
   ) : undefined;
   const controls = (
     <section className="clip-edit-fields" aria-label="Quick Edit layout">
       <label>Layout
-        <select value={layout} disabled={!head || loading || saving}
-          onChange={(event) => {
-            setSelection(event.target.value);
-            if (!conflict) setFeedback(undefined);
-          }}>
+        <select value={layout} disabled={!head || loading}
+          onChange={(event) => choose({ layout: event.target.value })}>
           {Object.entries(LAYOUTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
       {/* Caption style belongs here because THIS component owns the document. It reads the saved value and writes a
           revision, which is what the render and the preview both read. */}
       <label>Caption style
-        <select value={style} disabled={!head || loading || saving}
-          onChange={(event) => {
-            setStyleSelection(event.target.value);
-            if (!conflict) setFeedback(undefined);
-          }}>
+        <select value={style} disabled={!head || loading}
+          onChange={(event) => choose({ style: event.target.value })}>
           {Object.entries(CAPTION_STYLES).map(([id, entry]) => <option key={id} value={id}>{entry.label}</option>)}
         </select>
       </label>
-      <Button type="button" variant="secondary" disabled={!head || loading || loadError || saving || conflict || !dirty}
-        onClick={() => void apply()}>{saving ? "Applying…" : "Apply"}</Button>
+      {/* No Apply button. The preview follows the selection immediately and the change saves itself once the creator
+          stops changing it - which is what the editor does, and what the owner asked for. */}
       {loading && <p role="status">Loading saved layout…</p>}
       {loadError && <p role="alert">Couldn’t load the saved layout.</p>}
+      {saving && <p role="status">Saving…</p>}
       {feedback && <p role={feedback.kind === "saved" ? "status" : "alert"}>{feedback.message}</p>}
-      {(conflict || loadError) && <Button type="button" variant="quiet" disabled={loading}
-        onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{conflict ? "Load latest version" : "Retry loading layout"}</Button>}
+      {feedback?.actionable && <Button type="button" variant="quiet" disabled={saving}
+        onClick={() => {
+          // Acting on the message is what resumes the saver: a failure must not retry behind the creator's back, and a
+          // conflict must not overwrite the other tab's work.
+          setFeedback(undefined);
+          saver.current?.resume();
+          saver.current?.touch();
+        }}>Try again</Button>}
+      {loadError && <Button type="button" variant="quiet" disabled={loading}
+        onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry loading layout</Button>}
+      {feedback?.kind === "conflict" && <Button type="button" variant="quiet" disabled={loading}
+        onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Load latest version</Button>}
       {showLivePreview && mediaUnavailable && <>
         <p role="alert">The live preview couldn’t load. The last rendered clip is shown when available.</p>
         <Button type="button" variant="quiet" onClick={() => { setFailedSource(undefined); media?.retry(); }}>Retry live preview</Button>
