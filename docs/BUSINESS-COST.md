@@ -25,10 +25,10 @@ Verified 2026-12-05 against the live Modal account.
 | Figure | Value | Source |
 | --- | ---: | --- |
 | Monthly allowance (trial credit) | **$30.00** | Owner, confirmed. Hard ceiling. |
-| December metered, to date | **$4.47** | `modal billing summary`, re-checked 2026-12-12 |
-| Credits applied | **−$4.41** | `modal billing summary` |
+| December metered, to date | **$4.57** | `modal billing summary`, re-checked 2026-12-12 |
+| Credits applied | **−$4.51** | `modal billing summary` |
 | **Billed to date** | **$0.00** | Covered entirely by trial credit |
-| Share of allowance used | **14.9%** | 4.47 ÷ 30 |
+| Share of allowance used | **15.2%** | 4.57 ÷ 30 |
 
 Note on reconciling the two commands: `modal billing summary` reports the current period and read **$0.88**, while
 `billing report --start 2026-12-01` with **no** end date silently truncated its window and read **$0.6863**. Always pass
@@ -159,6 +159,7 @@ Append one row per cost decision or spending run. This is the audit trail.
 | 2026-12-12 | `35a6d71` | Export-failure repair: 1 worker + 1 API deploy, plus 3 verification renders (one masked by a grant bug) | **$4.37** | **$0.00** | Two deploys of the frame fix and the failure-reason column. The verification renders cost ~$0.03 of worker time; the older `worker_lost` attempts are counted here too because a failed render bills for its container time |
 | 2026-12-12 | `c744bc3` | Hook-in-document: 2 API deploys, 1 worker deploy, 1 backfill run, 1 verification export | **$4.42** | **$0.00** | The export is counted in full: it is the only way to prove the heading reaches the MP4. Backfill and deploys are container-time only. |
 | 2026-12-12 | `a88be2d` | No-op save fix: 1 API deploy, 3 verification renders (2 of which were the last renders this bug will ever charge for) | **$4.47** | **$0.00** | The duplicate-render fix was verified by repeating an export three times: 200/200/200, same remake, zero dispatch. Those cost nothing, which is the point. |
+| 2026-12-12 | `65f0e16` | Cleanup round 1: index audit, F3 correction, duplicate-revision report. No renders, no deploys - one Modal one-shot (read-only report, container time only) | **$4.57** | **$0.00** | The index work is DDL; the facecam and audit work is frontend. This round cost container-seconds only. |
 
 Two API containers currently run warm — US (`xoclip-cloud-api`) and EU (`xoclip-cloud-api-eu`). US was the pre-promotion
 default and is now the rollback target. **It still costs $0.36 of the $0.88 spent.** Setting its minimum to zero is a
