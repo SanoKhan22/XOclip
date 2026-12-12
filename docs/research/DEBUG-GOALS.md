@@ -1,6 +1,6 @@
 # XOclip Debug Goals · implementation and verification
 
-**12 December 2026 · eight defects fixed; DG1.1 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
+**12 December 2026 · ten defects fixed; DG1.1 and DG3.3 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
 
 **Target flow** — Home → All Videos → project → thumbnail → Quick Edit. Apply basic changes here. Only **Edit view** opens the full editor for the selected clip. Back returns to Quick Edit. Save preserves edits. Export produces a playable file.
 
@@ -335,6 +335,67 @@ or `timeline-tracks.ts`. Complaint 1 did **not** reproduce — dragging either h
 
 **Owner confirmation:** none yet. Do not tick the Owner column.
 
+### DG3.3 · A split can be made, not only drawn — fixed and verified in a browser
+
+**The defect.** Phase A taught the timeline to DRAW a split mark and nothing in the product could create one. `splitAt()`
+had exactly one caller in the whole frontend — the unlinked `app/verify-timeline` page — `EditorActions` had no split
+action, and every stored `clip_edits` row carried `marks: []`. So a renderer with no control: correct, tested, and
+invisible to a creator.
+
+**What was added.** A Split control in the timeline's ruler row. One button, two labels: **Split** where there is no
+division under the playhead, **Merge** where there is. The decision lives in `timeline-tracks.ts` (`splitTargetAt`,
+`markAtPlayhead`, `controlAt`) rather than in a click handler, because the failure mode is a silent one.
+
+**The unit conversion is the whole feature.** The timeline speaks SOURCE seconds — word times, the trim and the seek all
+do — while `marks` stores OUTPUT microseconds. A playhead at source 15 s of a clip beginning at source 10 s means output
+5 s; storing the source number draws the division at 75 % of the strip instead of 25 %. Two refusals are spoken rather
+than silent: no playhead yet, and a playhead inside a section that was cut out (`sourceToOutput` returns null there, so it
+is a real state and not a guess).
+
+**Verified by hand in Chromium on a real clip** — job `326fac92`, `clip05`, 35.7 s, at 1440x900, `8769`:
+
+```
+before      t=16.111  head=45.18%  label=Split  marks=[41.24%, 50%]
+press Split t=16.111  head=45.18%  label=Merge  marks=[41.24%, 45.18%, 50%]
+press Merge t=16.111  head=45.18%  label=Split  marks=[41.24%, 50%]
+alert: none
+```
+
+The new rule appears exactly at the playhead (45.18 %), the label flips to Merge because the playhead is now on it,
+pressing it removes that rule and nothing else, and the playhead does **not** move across either edit.
+
+**Three defects in the shipped editor surfaced while doing this, and were fixed rather than worked around.**
+
+| Fault | Why it mattered | Fix |
+| --- | --- | --- |
+| A timeline click moved the picture but not the playhead | `onPosition` was called only from the video's `timeupdate`, and a paused video emits none — so Split always refused with *"Move the playhead away from the ends"* no matter where the creator clicked | The seek effect publishes the position it landed on |
+| Every edit threw the creator back to the clip start | The preview's media reloads when its grant is re-read, and `onLoadedMetadata` reset the position unconditionally. It also made the toggle read "Merge" only because the playhead had silently drifted off the mark | The place is remembered across the reload and clamped to the kept window |
+| A trim or a cut left `marks` pointing at the wrong moment or outside the clip | A mark past the end is refused by the API with 422, and it rejects the WHOLE document — so after a split, no edit on that clip could be saved | `trim`/`cutGap` remap marks with the segments |
+
+**A first version of the reload fix was wrong, and a fresh-context review caught it.** It clamped a SOURCE second against a
+PROXY window. On a 10–30 s clip the proxy spans 0..20, so a remembered source 20 s is proxy 10 s — and the buggy code set
+proxy 20, the last frame. For a clip starting further into the source than its own length it set the clip start, the exact
+defect the commit claimed to fix. The unit test passed throughout because it asserted `reloadTarget(10, 30, 20)`, numbers
+`playWindow` can never return. Both are corrected; `reloadTarget` now takes both clocks in one function so a caller cannot
+pass them to each other.
+
+**Persistence is still blocked on DG0, and the blast radius is wider than first recorded.** eu-west build `baad79c`
+predates `5fb6bd9` and answers `PUT …/edit` with **422 `{"detail":"Unknown field: marks."}`** — confirmed by reading the
+response body, by `X-Xoclip-Build: baad79c` on a live request, and by `git merge-base --is-ancestor 5fb6bd9 baad79c`
+failing. The repo's own `saas/api/edl.py` allows `marks`; the deployed image does not. Because `marks` is serialised
+unconditionally, a creator who presses Split cannot save **anything** on that clip until
+`modal deploy -m saas.workers.modal_api_eu` runs. **Not** worked around client-side.
+
+| Check | Result |
+| --- | --- |
+| Unit | `split-control.test.mjs` 13/13; full frontend suite **547/547**; `tsc --noEmit` clean |
+| Browser | `e2e/split-control.spec.ts` 4 passed / 4 skipped, stable across 3 repeats; `e2e/editor-door.spec.ts` still 6/6 |
+| Mutation | dropping the source→output conversion fails 2; always answering "split" fails 1; reverting the proxy conversion fails 1; removing the mark remap fails 1 |
+| By hand | the table above, on a real 35.7 s clip |
+
+**Not verified:** that a mark survives a save — it cannot, while DG0 is open. **Owner check:** still none; do not tick the
+Owner column.
+
 ### DG3.5 · Pause chips, and the one click that silently did nothing — fixed and verified
 
 **Reproduced.** On 8769 clip03 (window 2:17–2:33), clicking a transcript chip labelled `0.46s` gave `changed: false`:
@@ -404,12 +465,19 @@ moves and the status table above is unchanged — that is deliberate, not an ove
 | 3b · blocks overlap | `f32817c` | `allocateRows` sweeps left to right into the lowest free row; touching blocks share a row. Capped at `MAX_ROWS = 3` because an unbounded lane pushes the editor down the page — the D8 complaint. Rows assigned in `tracks()` so no builder can disagree. Lane height derived from its own block count. | `timeline-rows.test.mjs` 9/9, mutation-checked (every block on row 0 fails 5 of 9). `rows-harness.mjs` in Chromium: five overlapping blocks land on rows 0/18/36px, zero collisions |
 | 4 · z-order undecided | `d582ea1` | `drawOrder(selected)`: unselected draws `overlay` then `captions` (matching `render.py`); selected draws `captions` then `overlay` so the layer being dragged is visible. The overlay is now a `paintOverlay` function called at either point, and all three early returns paint a selected overlay before leaving. | `overlay-zorder.test.mjs` 4/4. `overlay-zorder-harness.mjs` reads the centre pixel in Chromium: "captions" unselected, "overlay" selected |
 
-**A defect found while writing Phase A, recorded and not fixed.** A mark is an output instant, and `cutGap`/`trim`
-renumber the output timeline without rewriting `marks`. So a mark keeps its number and silently means a different
-moment: split at output 10 s of a 10–30 s clip (source 20 s), then cut source 18–22 s, and the mark still reads output
-10 s, which now lands on source 24 s — four seconds from where it was put. Changing that is a decision about what a split
-*means*, not about how it is drawn. It is pinned as it behaves today by a test literally named `KNOWN GAP` in
-`timeline-marks.test.mjs`, which will fail the day it is fixed and point at the decision.
+**A defect found while writing Phase A — now fixed.** A mark is an output instant, and `cutGap`/`trim`
+renumbered the output timeline without rewriting `marks`. So a mark kept its number and silently meant a different
+moment: split at output 10 s of a 10–30 s clip (source 20 s), then cut source 18–22 s, and the mark still read output
+10 s, which landed on source 24 s — four seconds from where it was put.
+
+It was pinned as it behaved by a test literally named `KNOWN GAP`, which failed the day it was fixed and pointed at the
+decision, exactly as intended. **Fixed in `030c6e9`**, together with the worse half of the same fault: a trim shorter than
+a mark left a mark past the end of the clip, and `saas/api/edl.py` refuses that document with 422 *"A split has to be
+inside the clip."* — so a creator who had split and then trimmed could not save **any** edit on that clip. Both operations
+now remap `marks` through the same output→output mapping that moved the segments, dropping a division whose moment was
+removed. `cutGap` converts its SOURCE gap bounds to OUTPUT before comparing; the first attempt compared them directly and
+moved nothing, the same clock mistake as the `reloadTarget` fault in the same commit. `KNOWN GAP` is replaced by two
+positive tests; mutation-checked (removing the remap fails 1).
 
 **Why no browser row was ticked.** `ClipTimeline` mounts only inside `studio-full-editor`, and
 `project-detail.tsx` renders that from the HOSTED path: the project list view never passes `editor`, so **Edit view** is
