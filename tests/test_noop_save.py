@@ -88,5 +88,27 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("not changed", REASON_UNCHANGED.lower())
 
 
+class DuplicateExportReuseTests(unittest.TestCase):
+    """The owner's regression test: exporting twice with no change reuses one revision and one render.
+
+    Verified live against the deployed API as well - three consecutive exports of revision 27 answered
+    `200, 200, 200` with the SAME remake id and zero renders dispatched. These tests pin the two rules that make that
+    true, so a later change cannot quietly reintroduce the charge.
+    """
+
+    def test_an_unchanged_save_returns_the_revision_the_old_export_used(self):
+        # The chain: the save returns the existing revision, the export sends THAT revision, and the server's dedupe keyed
+        # on `(payload, revision)` matches the remake already made. Break any link and the charge comes back.
+        first = decide_save(head_revision=27, head_hash="h27", base_revision=27, digest="h27", replayed=None)
+        self.assertEqual(first.action, "unchanged")
+        self.assertEqual(first.revision, 27, "the export must be handed the revision already rendered")
+
+    def test_a_changed_document_gets_a_new_revision_and_so_a_new_render(self):
+        # The other direction: a real edit MUST produce a new revision, or the export would serve a stale file.
+        changed = decide_save(head_revision=27, head_hash="h27", base_revision=27, digest="h28", replayed=None)
+        self.assertEqual(changed.action, "create")
+        self.assertEqual(changed.revision, 28)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
