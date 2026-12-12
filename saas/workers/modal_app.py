@@ -177,6 +177,28 @@ def recover_recorded_pending() -> dict:
     return _recover_recorded()
 
 
+@app.function(image=database_image, secrets=[database_secret], timeout=300, max_containers=1)
+def backfill_hook(dry_run: bool = False) -> dict:
+    """Seed stored edit documents with the heading that only ever lived on the artifact row.
+
+    Run once after the deploy that added `document.hook`. Idempotent, and it APPENDS a revision rather than rewriting
+    history, so undo still reaches the pre-migration document. See `saas/maintenance/hook_backfill.py`.
+    """
+    from saas.data import workspaces
+    from saas.maintenance.hook_backfill import backfill
+
+    with workspaces.open_database(os.environ[DATABASE_KEY]) as conn:
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        conn.execute("SET LOCAL statement_timeout = '60s'")
+        counts = backfill(conn, dry_run=dry_run, log=lambda line: print(line))
+        if dry_run:
+            conn.rollback()
+        else:
+            conn.commit()
+    print(f"hook backfill: {counts}")
+    return counts
+
+
 @app.function(image=database_image, secrets=[database_secret], timeout=60, max_containers=1)
 def dispatch_pending() -> dict:
     """Manually recover recorded jobs and remakes."""

@@ -65,6 +65,18 @@ class HookSchemaTests(unittest.TestCase):
         with self.assertRaises(EdlError):
             EdlDocument.validate(document(hook={"text": "bad\x00text"}))
 
+    def test_a_validated_document_validates_again(self):
+        # A round trip is not optional: the backfill reads a stored document and re-validates it, and `from_clip` validates
+        # what it built. A normaliser whose output its own input rules reject breaks both.
+        once = EdlDocument.validate(document(hook={"text": "ROUND TRIP"}))
+        twice = EdlDocument.validate(once)
+        self.assertEqual(once, twice)
+
+    def test_a_hook_kind_other_than_text_is_refused(self):
+        # A second kind later must be named rather than guessed at from its fields.
+        with self.assertRaises(EdlError):
+            EdlDocument.validate(document(hook={"kind": "image", "text": "x"}))
+
     def test_unknown_hook_fields_are_refused(self):
         # A silently-ignored field is what let a malformed overlay be stored and then do nothing.
         with self.assertRaises(EdlError):

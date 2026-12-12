@@ -170,9 +170,14 @@ def _normalise_hook(raw):
         return None
     if not isinstance(raw, dict):
         raise EdlError("The hook must be an object with some text.")
-    unknown = set(raw) - {"text"}
+    # `kind` is accepted and checked because the normaliser WRITES it: without this, validating an already-validated
+    # document failed with "Unknown hook field: kind", which broke every round trip - including the backfill, which
+    # validates a document it read back from the database.
+    unknown = set(raw) - {"kind", "text"}
     if unknown:
         raise EdlError(f"Unknown hook field: {sorted(unknown)[0]}.")
+    if raw.get("kind") not in (None, "text"):
+        raise EdlError("The only hook we can draw is text.")
     text = raw.get("text")
     if text is None:
         return None
