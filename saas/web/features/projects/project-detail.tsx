@@ -832,9 +832,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               <div className="studio-full-editor-panel">
                 {editor && selected.id ? editor(selected.id, setLocalPreview, setEditorActions, playhead) : null}
                 {selected.local && (
+                  // `layoutViaEdit` is set because this panel sits INSIDE the full editor, where the tool rail owns
+                  // caption style and layout on the document. Without it the older form offered a second "Caption style"
+                  // that wrote the flat clip field - which `export.py` ignores whenever the document has a value, so the
+                  // control was silently dead ("caption style does not work"). The review dialog passes the same flag for
+                  // the same reason.
                   <LocalClipControls key={selected.id} cloudPending={Boolean(hostedMedia)} jobId={hostedId ?? localId ?? ""}
                     hostedMarks={hostedMarks} hostedRemake={hostedRemake} clip={selected.local}
-                    updateJob={updateJob} hideReason={Boolean(hostedMedia)} />
+                    updateJob={updateJob} hideReason={Boolean(hostedMedia)} layoutViaEdit />
                 )}
               </div>
             </div>

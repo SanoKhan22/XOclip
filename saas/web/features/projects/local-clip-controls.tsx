@@ -8,6 +8,7 @@ import { saveHostedItem, type HostedMarks } from "@/features/staging/hosted-mark
 import { processingTime, useProcessingUsage } from "@/features/staging/hosted-session";
 import { useHostedRemake, type HostedRemake } from "@/features/staging/hosted-remake";
 import { postLocal, type LocalLibrary } from "./local-library";
+import { panelShows } from "./inspector-ownership";
 import type { LocalClip, LocalJob } from "./local-project";
 import type { UploadLimits } from "./local-upload";
 
@@ -296,9 +297,14 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
       <label className="clip-option-check"><input type="checkbox" name="captions" checked={captions}
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">
-        <label>Caption style<select name="style" disabled={!captions} defaultValue={clip.style || "bounce"}>
-          {Object.entries(styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select></label>
+        {/* The editor's tool rail owns caption style on the DOCUMENT, and `export.py` prefers the document over this flat
+            field. Showing this control there meant a creator could change it, save, export, and get the old style back -
+            "caption style does not work". Layout already had the same guard (`layoutViaEdit`); this one was missed. */}
+        {panelShows(Boolean(layoutViaEdit), "caption_style") && (
+          <label>Caption style<select name="style" disabled={!captions} defaultValue={clip.style || "bounce"}>
+            {Object.entries(styles).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select></label>
+        )}
         {!layoutViaEdit && <label>Layout<select name="layout" value={layout} onChange={(event) => setLayout(event.target.value)}>
           {Object.entries(layouts).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select></label>}
