@@ -44,6 +44,17 @@ class ClipCardShowsTheDocumentTests(unittest.TestCase):
         extras = clip_card_extras(dict(ARTIFACT), DOCUMENT)
         self.assertEqual(extras["layout"], "zoom")
 
+    def test_the_card_reports_the_saved_hook(self):
+        # The grid's first line IS the hook, so a card built from the artifact showed the heading from the last RENDER and
+        # an edited heading was invisible exactly where a creator scans for it.
+        doc = {**DOCUMENT, "hook": {"kind": "text", "text": "EDITED HEADING"}}
+        self.assertEqual(clip_card_extras({"start": 0, "end": 1, "hook": "OLD HEADING"}, doc)["hook"], "EDITED HEADING")
+
+    def test_a_document_without_a_hook_keeps_the_artifact_one(self):
+        # A clip whose document predates the field must not LOSE its heading on the card.
+        self.assertEqual(clip_card_extras({"start": 0, "end": 1, "hook": "ARTIFACT HEADING"}, DOCUMENT)["hook"],
+                         "ARTIFACT HEADING")
+
     def test_the_card_says_an_edit_exists(self):
         self.assertEqual(clip_card_extras(dict(ARTIFACT), DOCUMENT)["edit_status"], "edited")
 

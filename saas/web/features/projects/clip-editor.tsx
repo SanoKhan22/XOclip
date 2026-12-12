@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EditStore, type EditDocument, type EditState } from "./edit-document";
 import { readDraft, writeDraft, clearDraft, draftKey, saveResult } from "./edit-save";
 import { formatClockMs, parseClock } from "./clip-time";
-import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt, mergeAt,
+import { trim, setHidden, correctWord, setCaptionStyle, setHook, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt, mergeAt,
   zoomOf, cropForZoom, panCrop, resetCrop,
          type AudioInput, type OverlayInput } from "./edit-operations";
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
@@ -117,6 +117,14 @@ export type EditorActions = {
   resetCropTo: () => void;
   setCaptionStyle: (name: string) => void;
   setLayout: (name: string) => void;
+  /**
+   * The clip's heading, as stored in the document.
+   *
+   * It used to live only on the artifact row, so this panel had no way to reach it - which is why the heading vanished the
+   * moment an edit switched the preview off the rendered file. Reading and writing the document is what makes it survive.
+   */
+  hook: string;
+  setHook: (text: string) => void;
   /** The output aspect, as stored: "9:16", "1:1", "16:9" or "4:5". */
   aspect: string;
   setAspect: (name: string) => void;
@@ -333,6 +341,11 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
       panCropBy: (dx, dy) => edit((document) => panCrop(document, dx, dy)),
       resetCropTo: () => edit(resetCrop),
       setCaptionStyle: (name) => { update((document) => setCaptionStyle(document, name)); setError(""); },
+      hook: String(((store.document.hook ?? {}) as { text?: string }).text ?? ""),
+      setHook: (text) => {
+        try { update((document) => setHook(document, text)); setError(""); }
+        catch (failure) { setError(failure instanceof Error ? failure.message : "That heading isn’t valid."); }
+      },
       setLayout: (name) => {
         try { update((document) => setLayout(document, name)); setError(""); }
         catch (failure) { setError(failure instanceof Error ? failure.message : "That layout isn’t available."); }

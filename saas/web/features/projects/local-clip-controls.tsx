@@ -294,7 +294,9 @@ function ClipFields({ clip, options, disabled, onSaveDetails, remaining, balance
   return (
     <fieldset className="clip-edit-fields" disabled={disabled}>
       <legend>On the video</legend>
-      <label>Big text<input name="hook" defaultValue={clip.hook} maxLength={60} /></label>
+      {/* NOT here. The hook is a DOCUMENT field now, owned by `QuickLayout` and the editor rail, and this form posts the
+          FLAT remake payload - which the renderer uses only as a fallback. Two writers is how the caption-style duplicate
+          drifted, and it gave the dialog two `input[name="hook"]` elements. */}
       <label className="clip-option-check"><input type="checkbox" name="captions" checked={captions}
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">

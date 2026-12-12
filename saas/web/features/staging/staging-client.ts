@@ -16,7 +16,9 @@ export type Clip = { id: string; title: string; start: number; end: number;
   // `edited` once a document exists; `original` means nobody has opened the editor for this clip.
   edit_status?: "original" | "edited" | null;
   thumbnail_url?: string | null; score?: number | null; reason?: string | null; description?: string | null;
-  hashtags?: string[] | null; style?: string | null; layout?: string | null; hook?: string | null; captions?: boolean | null;
+  hashtags?: string[] | null; style?: string | null; layout?: string | null;
+  // The heading. Served from the SAVED edit document when there is one, so an edited hook reaches the grid.
+  hook?: string | null; captions?: boolean | null;
   recommendation_rank?: number | null; media_revision?: string | null;
   // The four-dimension breakdown and its state (G4.1). `breakdown` is "absent" / "sparse" / "complete", derived by the
   // server so a client does not re-implement the rule. `score: null` and `score: 0` are different: not judged, versus

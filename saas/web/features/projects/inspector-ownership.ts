@@ -22,7 +22,7 @@
  */
 
 /** The settings a view can own on the document. */
-export type OwnedSetting = "layout" | "caption_style";
+export type OwnedSetting = "layout" | "caption_style" | "hook";
 
 /** What a particular view provides a replacement control for. */
 export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
@@ -34,7 +34,7 @@ export type SurfaceOwnership = Partial<Record<OwnedSetting, boolean>>;
  * control, the only one, wrote the flat remake field that the render ignores. The fix was to move the control into
  * `QuickLayout` (which owns the document) rather than to keep a second writer. Now both settings are owned here.
  */
-export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: true };
+export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: true, hook: true };
 
 /**
  * Both surfaces now own caption style, so the panel never renders it.
@@ -45,8 +45,16 @@ export const QUICK_DIALOG: SurfaceOwnership = { layout: true, caption_style: tru
  */
 export const PANEL_NEVER_OWNS: OwnedSetting = "caption_style";
 
+/**
+ * The same rule now applies to the hook.
+ *
+ * The panel's "Big text" input posted the FLAT remake payload, which the renderer uses only as a fallback - and the
+ * DOCUMENT now wins. Two writers for one setting is how the caption-style duplicate drifted, and leaving this one in place
+ * gave the dialog two `input[name="hook"]` elements whose values could disagree.
+ */
+
 /** The full editor: the Captions tab owns style, the Layout tab owns Fill. */
-export const FULL_EDITOR: SurfaceOwnership = { layout: true, caption_style: true };
+export const FULL_EDITOR: SurfaceOwnership = { layout: true, caption_style: true, hook: true };
 
 /**
  * Should the panel render its own control for this setting?

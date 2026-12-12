@@ -827,7 +827,20 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 {/* The text layer's authoring surface (G3.5.2). It edits the same document the renderer reads, so what is
                     set here is what the export burns in - there is no separate preview state to fall out of step. */}
                 {activeTool === "text" && (
-                  <TextLayerField overlay={editorActions?.overlay ?? null} setOverlay={editorActions?.setOverlay} />
+                  <>
+                    {/* The heading, with the text layer it shares a tab with. Both draw on the video and both come from the
+                        document now; before this the heading was unreachable from the editor entirely, because it lived on
+                        the artifact row and not the document. */}
+                    <div className="studio-editor-rail" role="group" aria-label="Hook">
+                      <label className="studio-rail-field">
+                        <span>Hook</span>
+                        <input value={editorActions?.hook ?? ""} maxLength={60} disabled={!editorActions}
+                          placeholder="Text at the top of the clip"
+                          onChange={(event) => editorActions?.setHook(event.target.value)} />
+                      </label>
+                    </div>
+                    <TextLayerField overlay={editorActions?.overlay ?? null} setOverlay={editorActions?.setOverlay} />
+                  </>
                 )}
                 {activeTool === "audio" && (
                   <AudioField audio={editorActions?.audio ?? {}} setAudio={editorActions?.setAudio} />

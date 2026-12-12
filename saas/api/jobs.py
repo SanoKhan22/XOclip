@@ -475,8 +475,15 @@ def clip_card_extras(row, document=None) -> dict:
     if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start:
         duration = round(float(end) - float(start), 3)
     style, layout, edited = row.get("style"), row.get("layout"), False
+    # The heading, for the same reason as style and layout: the artifact is only rewritten when an export finishes, so a
+    # card built from it alone shows the heading from the LAST RENDER. The grid's first line IS the hook, so that made an
+    # edited heading invisible exactly where a creator scans for it.
+    hook = row.get("hook")
     if document:
         edited = True
+        document_hook = ((document.get("hook") or {}).get("text") or "").strip()
+        if document_hook:
+            hook = document_hook
         geometry = document.get("geometry") or {}
         # Only override what the document actually states: an empty geometry must not blank a card that has values.
         style = geometry.get("caption_style") or style
@@ -499,6 +506,7 @@ def clip_card_extras(row, document=None) -> dict:
         "edit_status": "edited" if edited else "original",
         "style": style,
         "layout": layout,
+        "hook": hook,
         # Derived here rather than in each client, for the same reason `duration` is: the rule is one rule.
         "breakdown": breakdown_state(row.get("dimensions")),
     }
