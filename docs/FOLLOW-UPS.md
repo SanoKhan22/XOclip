@@ -83,36 +83,58 @@ the bootstrap read exceeds about 5 ms of `sql;dur` on a representative account. 
 Verify with `EXPLAIN (ANALYZE, BUFFERS)` afterwards that the plan switches to an index scan, since a small workspace will
 still seq-scan by design.
 
-## F3. An index is redundant and misnamed — **open, low risk**
+## F3. The "redundant" constraint is load-bearing — **checked 2026-12-12, CORRECTED, not dropped**
 
-**Found:** catalogue inspection during the audit.
+**Found:** catalogue inspection during the audit. **Correction:** the premise was wrong.
+
+The entry claimed `(workspace_id, id)` was "redundant with the primary key on `id`". That is what the index definition
+looks like on its own, and it is wrong. The constraint backs a composite foreign key:
 
 ```
-upload_sessions_pkey                 USING btree (id)
-upload_sessions_workspace_id_unique  USING btree (workspace_id, id)
+jobs.workspace_id_source_id_fkey
+  FOREIGN KEY (workspace_id, source_id) REFERENCES upload_sessions(workspace_id, id)
 ```
 
-`(workspace_id, id)` is redundant with the primary key on `id`, because `id` is already unique — the extra column adds
-nothing to uniqueness. The **name** is the larger problem: it reads as "one upload session per workspace", which is not
-what it enforces, and a future reader could rely on that.
+Postgres requires a UNIQUE constraint on the **referenced column list** of a composite foreign key. `(workspace_id, id)`
+is that list. `id` alone being unique does not satisfy it, because the FK references the pair. Dropping the constraint
+would therefore be refused by Postgres - and if it had once been absent, the foreign key could not have been created.
 
-**Why it matters:** a misnamed constraint invites a wrong assumption, and a redundant index costs a write on every
-insert.
+**Measured on the live database:** `pg_constraint` shows exactly one FK with `confrelid = upload_sessions`
+(`jobs_workspace_id_source_id_fkey`), and `pg_get_constraintdef` confirms `REFERENCES ... (workspace_id, id)`.
 
-**First step:** confirm nothing references the constraint by name, then either drop it or rename it to what it does.
-Coordinate with the migration that created it.
+**Still true:** the NAME is misleading. `upload_sessions_workspace_id_unique` reads like "one upload session per
+workspace", which is a rule it does not enforce and nobody should assume. That is now documented in
+`tests/test_index_f3.py` rather than fixed by a rename, because renaming a constraint a foreign key depends on is churn
+with a real chance of breaking a later migration that refers to it.
+
+**No code references it by name** except the migration that created it (`0003_job_admission.sql`), which is pinned by a
+test.
 
 ---
 
-## F4. Nine indexes have never been scanned — **open, investigate**
+## F4. Ten indexes have never been scanned — **audited 2026-12-12, one dropped, rest documented**
 
-**Found:** `pg_stat_user_indexes` on the live database: **49 indexes in `xoclip`, 9 with `idx_scan = 0`**.
+**Found:** `pg_stat_user_indexes` on the live database. Ten with `idx_scan = 0` after the hook migration added one.
 
-Never-scanned is not proof of uselessness — statistics reset on restart, and an index may exist for a query that has
-not run yet. It is a list worth checking rather than a defect.
+The list mixes categories that must not be treated alike. A "drop the dead indexes" sweep built from `idx_scan = 0` alone
+would have dropped five constraints and broken the database.
 
-**First step:** list them, then check each against the queries in `saas/data/`. A usage-fallback index is likely
-legitimate; one that no query shape can use is dead weight on every write.
+| Index | Kind | Action |
+| --- | --- | --- |
+| `clip_shares_pkey`, `creators_workspace_id_id_key`, `library_collections_pkey`, `recorded_transcripts_object_key_key`, `upload_sessions_object_key_key` | **UNIQUE constraints** | **Kept.** Never "scanned" because the planner does not pick them for lookup; Postgres uses them to enforce uniqueness on INSERT. Dropping one removes a correctness guarantee. |
+| `clip_artifacts_search` | GIN on `to_tsvector('simple', coalesce(search_text,''))` | **Kept.** Its expression matches the search query exactly; `idx_scan = 0` only means it has not run on a workspace large enough for the planner to prefer it over a seq scan. |
+| `clip_edits_labels` | partial btree on `label` | **Kept.** No WHERE clause filters on `label` today (verified), so it cannot be chosen - but it is a small partial index and the revision-history UI may filter by label later. |
+| `clip_choices_by_artifact`, `clip_choices_by_day_kind` | btree on `clip_choice_events` | **Kept.** The table is INSERT-only: no statement anywhere in `saas/` reads it back. They cost insert overhead and buy nothing yet, but an operator report is a plausible next consumer and 278 rows is not worth the churn. |
+| **`clip_proxies_clip`** | btree on `(attempt_id, clip_id)` | **DROPPED** (migration 0043). |
+
+**Why `clip_proxies_clip` specifically.** Every proxy statement keys on `(workspace_id, proxy_key)`: `status()`,
+`claim()` and the claim UPDATE. The index's own columns appear only in the INSERT column list, so no plan can ever select
+it. Confirmed in the plan - the status lookup uses `clip_proxies_pkey` with
+`Index Cond: ((workspace_id = ...) AND (proxy_key = ...))`, both before and after the drop, at 0.069 ms.
+
+**Scale, so the value is not overstated.** The largest affected table holds 278 rows and `clip_proxies` 14, so this
+changes no query plan today. Its worth is one fewer write per proxy INSERT and, more usefully, a written record of which
+of the ten is which so the next audit does not re-derive it.
 
 ---
 

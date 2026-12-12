@@ -177,6 +177,44 @@ def recover_recorded_pending() -> dict:
     return _recover_recorded()
 
 
+@app.function(image=database_image, secrets=[database_secret], timeout=120, max_containers=1)
+def report_duplicate_revisions(verbose: bool = False) -> dict:
+    """Report the duplicate edit revisions the no-op save bug left behind. Read-only."""
+    from saas.data import workspaces
+
+    with workspaces.open_database(os.environ[DATABASE_KEY]) as conn:
+        conn.execute("SET LOCAL statement_timeout = '20s'")
+        summary = conn.execute("""
+            WITH ordered AS (
+                SELECT e.attempt_id, e.clip_id, e.revision, e.content_hash,
+                       lag(e.content_hash) OVER (PARTITION BY e.attempt_id, e.clip_id ORDER BY e.revision) AS prev_hash
+                  FROM xoclip.clip_edits e
+            ), dupes AS (SELECT * FROM ordered WHERE content_hash = prev_hash)
+            SELECT (SELECT count(*) FROM xoclip.clip_edits) AS total_revisions,
+                   (SELECT count(*) FROM dupes) AS duplicate_revisions,
+                   (SELECT count(*) FROM xoclip.clip_remakes r JOIN dupes d USING (attempt_id, clip_id)
+                     WHERE r.edit_revision = d.revision) AS remakes_pinned,
+                   (SELECT count(*) FROM xoclip.clip_edits e JOIN dupes d USING (attempt_id, clip_id)
+                     WHERE e.parent_revision = d.revision) AS children_of_duplicates
+        """).fetchone()
+        detail = []
+        if verbose:
+            detail = conn.execute("""
+                WITH ordered AS (
+                    SELECT e.attempt_id, e.clip_id, e.revision, e.content_hash,
+                           lag(e.content_hash) OVER (PARTITION BY e.attempt_id, e.clip_id ORDER BY e.revision) AS prev_hash
+                      FROM xoclip.clip_edits e
+                )
+                SELECT clip_id, count(*) AS duplicates FROM ordered WHERE content_hash = prev_hash
+                 GROUP BY attempt_id, clip_id ORDER BY duplicates DESC
+            """).fetchall()
+        conn.rollback()
+    print(f"duplicate revision report: {summary}")
+    for row in detail:
+        print(f"  {row['clip_id']}: {row['duplicates']}")
+    return {**{k: int(v) for k, v in summary.items()}, "detail": detail}
+
+
 @app.function(image=database_image, secrets=[database_secret], timeout=300, max_containers=1)
 def backfill_hook(dry_run: bool = False) -> dict:
     """Seed stored edit documents with the heading that only ever lived on the artifact row.

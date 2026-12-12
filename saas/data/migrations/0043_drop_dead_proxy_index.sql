@@ -1,0 +1,33 @@
+-- F4: drop the one index that no query shape can use.
+--
+-- `pg_stat_user_indexes` showed ten never-scanned indexes in `xoclip`. They are NOT all the same kind of thing, and
+-- treating them alike would have been an outage rather than a cleanup:
+--
+--   * FIVE are UNIQUE indexes backing a constraint (clip_shares_pkey, creators_workspace_id_id_key,
+--     library_collections_pkey, recorded_transcripts_object_key_key, upload_sessions_object_key_key). They are never
+--     "scanned" in the query sense because the planner does not pick them for lookup - Postgres uses them to enforce
+--     uniqueness on INSERT. Dropping one removes a correctness guarantee. None is touched here.
+--   * ONE is alive and simply has not run yet: `clip_artifacts_search` is GIN on
+--     `to_tsvector('simple', coalesce(search_text, ''))`, which matches the search query's expression exactly.
+--   * ONE cannot be chosen by any statement: `clip_edits_labels` is a partial index on `label`, and no WHERE clause in
+--     the codebase filters on it (verified: only the write path and the SELECT column list mention it).
+--   * TWO sit on `clip_choice_events`, a write-only analytics table with no read query anywhere in `saas/`. They cost
+--     insert overhead and buy nothing today.
+--   * ONE is `clip_proxies_clip` on (attempt_id, clip_id), and every proxy statement keys on (workspace_id, proxy_key)
+--     instead. Measured: the status lookup uses `clip_proxies_pkey` with
+--     `Index Cond: ((workspace_id = ...) AND (proxy_key = ...))`. The index's columns appear only in the INSERT column
+--     list, so no plan can ever select it.
+--
+-- DROPPED HERE: only `clip_proxies_clip`, where the mismatch between index columns and every query's predicate is
+-- provable from the code and confirmed in the plan. It is the one with no plausible future use: even an operator report
+-- about proxies would filter by workspace, which the primary key already serves.
+--
+-- DELIBERATELY KEPT, with reasons above: the five constraints (correctness), the GIN search index (already matches its
+-- query), `clip_edits_labels` (cheap partial index; the revision history UI may filter by label later), and the two
+-- choice-event indexes (an analytics report is a plausible next consumer, and 278 rows is not worth the churn).
+--
+-- SCALE, so the value is not overstated: the largest affected table holds 278 rows and the proxy table 14. This changes
+-- no query plan today. Its worth is removing a write on every proxy INSERT and, more importantly, recording which of the
+-- ten is which so the next audit does not have to re-derive it.
+
+DROP INDEX IF EXISTS xoclip.clip_proxies_clip;
