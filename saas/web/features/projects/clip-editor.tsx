@@ -12,7 +12,7 @@ import { trim, setHidden, correctWord, setCaptionStyle, setCrop, setLayout, cutG
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { searchTranscript } from "./transcript-search";
 import { piecesOf } from "./player-time";
-import { refreshAt } from "./proxy-grant";
+import { pendingRetryMs, refreshAt } from "./proxy-grant";
 import { splitTargetAt } from "./timeline-tracks";
 import { Autosaver } from "./edit-autosave";
 import { ClipPlayer } from "./clip-player";
@@ -248,8 +248,16 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
           if (body.start_us !== undefined && body.end_us !== undefined) {
             setCoverage({ startUs: Number(body.start_us), endUs: Number(body.end_us) });
           }
-          // Schedule the next refresh from the lifetime the server just reported. A grant with no stated lifetime gets no
-          // timer: refetching on a guess would be worse than using a URL that may be long-lived.
+          // A PENDING grant means the proxy is still being built and the server is serving the source fallback. Re-check
+          // soon, or an editor opened during that window keeps the un-cut source for the whole session even after the
+          // proxy is ready. This is checked FIRST because its interval is much shorter than the expiry refresh.
+          const pending = pendingRetryMs(body);
+          if (pending !== null) {
+            timer = setTimeout(load, pending);
+            return;
+          }
+          // Otherwise schedule the next refresh from the lifetime the server just reported. A grant with no stated
+          // lifetime gets no timer: refetching on a guess would be worse than using a URL that may be long-lived.
           const due = refreshAt(body, Math.floor(Date.now() / 1000));
           if (due !== null) {
             const wait = Math.max(5_000, due - Date.now());

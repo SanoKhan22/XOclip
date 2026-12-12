@@ -168,8 +168,10 @@ history that a saved `marks` value has been observed in a stored document.
     - Verified: `sourceToProxy(9.04 s, {startUs: 3_930_000}) = 5.110` exactly; `e2e/seek-clock-component.spec.ts` drives the real component on a 12 s offset and passes; live clip click 30 %/70 %/30 % gives playhead 0.300/0.699/0.300 and video 10.698/24.962/10.698 s.
   - [x] Explicitly map full-source media time, clipped-proxy time, source word timestamps and edited output time. Apply the conversion at every seek entry point. Test a nonzero source start, same-position repeat clicks, removed gaps and final-frame clamping.
     - Verified: every `currentTime` assignment audited; nonzero source start, repeat clicks and final-frame clamping are browser cases; removed gaps are covered by `skipToAfterGap` unit tests.
-  - [~] Track proxy grant lifecycle and expiry. Exercise source fallback, pending-to-ready replacement and finished-file playback. Synchronize foreground and background across play, pause and seek.
-    - Grant expiry is FIXED and verified (`proxy-grant.ts`, refresh one minute early, live `expires_in: 300`). **Pending-to-ready replacement is NOT done**: an editor opened while a proxy is building keeps the source fallback until reopened, because nothing watches for the proxy appearing.
+  - [x] Track proxy grant lifecycle and expiry. Exercise source fallback, pending-to-ready replacement and finished-file playback. Synchronize foreground and background across play, pause and seek.
+    - Grant expiry FIXED and verified: `proxy-grant.ts` refreshes one minute early; live grant reports `expires_in: 300` and the player holds `readyState 4`.
+    - Pending-to-ready replacement FIXED and verified: a `fallback: true` answer is re-checked every 4 s (`pendingRetryMs`), and `e2e/pending-retry.spec.ts` flips the fixture from pending to ready on the second request to prove the editor catches up WITHOUT being reopened. Mutation-checked: removing the retry fails that case.
+    - A READY grant is not polled: the live check showed no repeated proxy requests while the editor sat open.
 - [ ] **DG2.2 — Make trims reversible**
   - [ ] In `edit-operations.ts`, test 60–80 → 65–80 → 60–80 seconds with and without an internal cut.
   - [ ] Restore previously trimmed outer source regions within allowed coverage while preserving internal cuts. Validate limits against actual kept output duration.

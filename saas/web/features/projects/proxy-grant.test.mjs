@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grantExpiry, grantStale, refreshAt } from "./proxy-grant.ts";
+import { grantExpiry, grantStale, pendingRetryMs, refreshAt } from "./proxy-grant.ts";
 
 const NOW = 1_000_000;
 
@@ -41,4 +41,19 @@ test("a nonsensical lifetime is refused rather than trusted", () => {
   assert.equal(grantExpiry({ expires_in: 0 }, NOW), null);
   assert.equal(grantExpiry({ expires_in: -5 }, NOW), null);
   assert.equal(grantExpiry({ expires_in: Number.NaN }, NOW), null);
+});
+
+test("a PENDING grant is re-checked soon, because the proxy is expected to appear", () => {
+  // The API answers `fallback: true` while a proxy is being built ("a fresh clip has no proxy for a few seconds and the
+  // editor should still open"). The client fetched once, so an editor opened during that window kept the source fallback
+  // for the whole session even after the proxy became ready - the picture stayed on the un-cut source while the timeline
+  // described the clip. A pending grant therefore needs its own, much shorter, re-check interval.
+  assert.equal(pendingRetryMs({ fallback: true, expires_in: 300 }), 4_000);
+  // A ready grant is not re-checked on that interval, or the endpoint would be polled for the whole session.
+  assert.equal(pendingRetryMs({ fallback: false, expires_in: 300 }), null);
+  // No `fallback` field at all (an older server) is treated as ready, not as pending - polling forever on a missing field
+  // would be worse than never polling.
+  assert.equal(pendingRetryMs({ expires_in: 300 }), null);
+  // A pending grant with no lifetime still needs the short retry; the two questions are independent.
+  assert.equal(pendingRetryMs({ fallback: true }), 4_000);
 });

@@ -44,3 +44,20 @@ export function refreshAt(grant: GrantLifetime, nowSeconds: number): number | nu
   if (expiry === null) return null;
   return expiry - REFRESH_LEAD_MS;
 }
+
+/**
+ * How long to wait before re-checking a PENDING grant, or null when there is nothing to wait for.
+ *
+ * The API answers `fallback: true` while a proxy is still being encoded — "a fresh clip has no proxy for a few seconds and
+ * the editor should still open". The editor fetched once, so an editor opened inside that window kept the SOURCE fallback
+ * for the whole session even after the proxy became ready: the picture stayed on the un-cut source while the timeline
+ * described the clip. That is the same class as the expiry bug, with a shorter fuse.
+ *
+ * A ready grant returns null so the endpoint is not polled all session. A grant with no `fallback` field at all (an older
+ * server) is treated as ready: polling forever on a missing field is worse than never polling.
+ */
+export const PENDING_RETRY_MS = 4_000;
+
+export function pendingRetryMs(grant: { fallback?: boolean | null }): number | null {
+  return grant?.fallback === true ? PENDING_RETRY_MS : null;
+}
