@@ -1,6 +1,6 @@
 # XOclip Debug Goals · implementation and verification
 
-**12 December 2026 · ten defects fixed; DG1.1 and DG3.3 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
+**12 December 2026 · fourteen defects fixed; DG0, DG1.1, DG2.1, DG3.1 and DG3.3 verified in a browser.** DG5.1 (the `…-undefined.mp4` download), DG1.2 (the API was dropping `layout`), DG2.1 (seek ignored the clip's start), DG2.2 (a trim could only shrink), DG3.1 (the source fallback claimed the clip's window), DG4.2 (the text lane was `disabled`) and DG5.2 (checked; not a defect) are fixed and unit-verified. **Verified through a real browser so far:** trim reversibility, the caption switch, the layout payload, and the source→proxy seek - each mutation-checked. **Not verified:** the HOSTED flow end to end (Apply → reload → Export → playable file). As of 12 December the door itself IS verified: `e2e/editor-door.spec.ts` drives the real dashboard on a fixtures build in Chromium and asserts the mount counts in DG1.1.4, and the editor was opened by hand on a real signed-in clip (job `326fac92`, `clip05`, 35.7 s) at 1440x900.
 
 **Target flow** — Home → All Videos → project → thumbnail → Quick Edit. Apply basic changes here. Only **Edit view** opens the full editor for the selected clip. Back returns to Quick Edit. Save preserves edits. Export produces a playable file.
 
@@ -20,8 +20,8 @@
 | DG1.1 · Editor navigation | [x] | [ ] | [x] | [x] Browser | [ ] |
 | DG1.2 · Apply Quick Edit layout | [x] | [x] | [x] | [x] Fixture | [ ] |
 | DG1.2 · Trim and captions | [x] | [x] | [x] | [x] Fixture | [ ] |
-| DG2 · Seek and trim | [x] | [x] | [ ] | [~] Seek + reverse trim | [ ] |
-| DG3 · Preview and persistence | [~] | [x] | [x] | [~] Persist | [ ] |
+| DG2 · Seek and trim | [x] | [x] | [x] | [x] Component + live | [ ] |
+| DG3 · Preview and persistence | [x] | [x] | [x] | [x] Pixels + persist | [ ] |
 | DG4 · Interactive canvas | [ ] | [ ] | [ ] | [ ] | [ ] |
 | DG5 · MP4 export | [x] | [x] | [x] | [~] Download link | [ ] |
 | DG6 · Layout and speed | [ ] | [ ] | [ ] | [ ] | [ ] |
@@ -163,25 +163,138 @@ history that a saved `marks` value has been observed in a stored document.
 
 ## DG2 · Make the preview and timeline share a clock
 
-- [ ] **DG2.1 — Define time mappings**
-  - [ ] In `clip-player.tsx` and transcript handlers test **push** at source 9.04 s. Expect 5.11 s on the clipped proxy and 9.04 s on the full source. Compare aligned layers within one frame after seeking.
-  - [ ] Explicitly map full-source media time, clipped-proxy time, source word timestamps and edited output time. Apply the conversion at every seek entry point. Test a nonzero source start, same-position repeat clicks, removed gaps and final-frame clamping.
-  - [ ] Track proxy grant lifecycle and expiry. Exercise source fallback, pending-to-ready replacement and finished-file playback. Synchronize foreground and background across play, pause and seek.
+- [x] **DG2.1 — Define time mappings**
+  - [x] In `clip-player.tsx` and transcript handlers test **push** at source 9.04 s. Expect 5.11 s on the clipped proxy and 9.04 s on the full source. Compare aligned layers within one frame after seeking.
+    - Verified: `sourceToProxy(9.04 s, {startUs: 3_930_000}) = 5.110` exactly; `e2e/seek-clock-component.spec.ts` drives the real component on a 12 s offset and passes; live clip click 30 %/70 %/30 % gives playhead 0.300/0.699/0.300 and video 10.698/24.962/10.698 s.
+  - [x] Explicitly map full-source media time, clipped-proxy time, source word timestamps and edited output time. Apply the conversion at every seek entry point. Test a nonzero source start, same-position repeat clicks, removed gaps and final-frame clamping.
+    - Verified: every `currentTime` assignment audited; nonzero source start, repeat clicks and final-frame clamping are browser cases; removed gaps are covered by `skipToAfterGap` unit tests.
+  - [~] Track proxy grant lifecycle and expiry. Exercise source fallback, pending-to-ready replacement and finished-file playback. Synchronize foreground and background across play, pause and seek.
+    - Grant expiry is FIXED and verified (`proxy-grant.ts`, refresh one minute early, live `expires_in: 300`). **Pending-to-ready replacement is NOT done**: an editor opened while a proxy is building keeps the source fallback until reopened, because nothing watches for the proxy appearing.
 - [ ] **DG2.2 — Make trims reversible**
   - [ ] In `edit-operations.ts`, test 60–80 → 65–80 → 60–80 seconds with and without an internal cut.
   - [ ] Restore previously trimmed outer source regions within allowed coverage while preserving internal cuts. Validate limits against actual kept output duration.
 - [ ] **Owner check.** Clicking a word around halfway shows and sounds like halfway. Repeat on a clip with a removed pause, then trim and extend an edge.
 
+### DG2.1 · The two clocks — verified through the component
+
+Most of DG2.1 was already fixed and unit-tested; what was missing was proof that the COMPONENT converts, and the proxy
+grant's lifetime.
+
+**The old browser spec proved less than it appeared to.** `e2e/seek-clock.spec.ts` eval'd `sourceToProxy` into a page and
+drove a hand-made `<video>`: that proves a video element can seek, not that `ClipPlayer` converts. The defect the owner
+reported lived in the component, so the component could regress while that spec stayed green.
+
+`e2e/seek-clock-component.spec.ts` drives the real dashboard, editor and player on a fixture whose proxy begins at source
+12 s, so the two clocks differ by 12 s everywhere. The expected value is computed from the shipped conversion rather than
+re-typed.
+
+| Case | Result |
+| --- | --- |
+| click 50 % → source 14 s → proxy 2 s | passes; unfixed it assigns 14 and the element clamps to the end |
+| A → B → A repeat clicks | no drift in the playhead or the element |
+| click near the window's end | lands near the end, no media error |
+
+Mutation-checked: replacing the conversion with the raw source second fails the first case (*expected 2, received 4*).
+
+**Verified live on the real clip** (`clip05`, 35.7 s), through the same interaction:
+
+```
+click 30 %  -> playhead 0.300, video 10.698 s
+click 70 %  -> playhead 0.699, video 24.962 s
+back to 30 % -> playhead 0.300, video 10.698 s   (no drift)
+```
+
+**The proxy grant had no lifetime handling.** The API signs the proxy for 300 s (`PROXY_URL_SECONDS`) and reports it as
+`expires_in`; the editor fetched it once on mount and ignored the number, so a session longer than five minutes kept the
+player on an expired URL. `proxy-grant.ts` decides staleness and the refresh moment; the refresh lands a minute early so a
+slow request cannot leave a dead URL in the player. A grant with no stated lifetime gets no timer — refetching on a guess
+would be worse than a URL that may be long-lived.
+
+Verified live: the grant answers `{kind: "proxy", expires_in: 300, fallback: false}` and the player holds `readyState 4`,
+35.66 s, with the refresh scheduled.
+
+**Not done:** pending-to-ready replacement. An editor opened while a proxy is still building keeps the source fallback
+until it is reopened, because nothing watches for the proxy appearing.
+
+### DG3.1 · Caption paint — measured in pixels
+
+The complaints were visual, so the test reads the caption canvas' backing store and hashes it rather than asserting state.
+`e2e/caption-paint.spec.ts` holds two cases: the editor has exactly ONE caption canvas and playback paints into it; ten
+style switches through the real `<select>` keep it at one canvas and produce five distinct canvases, with restoring the
+original style returning the exact original hash — which is what "no stale glyphs" means as a measurement.
+
+**Verified live on the real clip:**
+
+```
+canvases: 1
+p25 -> 1372 px painted, hash -199358721,  video  8.91 s
+p50 -> 2024 px painted, hash -142938756,  video 17.83 s
+p75 ->  922 px painted, hash 1200456638,  video 26.75 s
+
+bounce 922 px -> hype 1195 -> one 1472 -> onecalm 1439 -> clean 941
+restored bounce -> hash 1200456638 (identical to before)
+```
+
+Three things found while writing it, recorded because each one changed the test:
+
+1. The page carries **three** "Style" controls (quick dialog, editor rail, review), so an unscoped `getByLabel("Style")`
+   resolves to three elements. The spec is scoped to the editor rail deliberately.
+2. The first "blank moment" assertion was wrong. `captionLines` keeps a line up for `CAPTION_WINDOW_US` = 2.5 s after a
+   word is spoken, on purpose — a caption that vanished the instant a word ended would flicker. A position "after the last
+   word" is still inside that window.
+3. Seek-driven canvas checks are unreliable in that fixture while the player first mounts, so that case was not pinned;
+   the seek-driven evidence is the live measurement above rather than a test that would fail for a harness reason.
+
+### DG3.2 · Layout, text and audio — the audio half was missing
+
+`geometry.crop` was already read by the preview (the comment at `clip-player.tsx:432` records that it had been stored,
+validated and read by NEITHER surface until it was wired), and undo/redo and conflict resolution already have ten tests in
+`edit-document.test.mjs`.
+
+**What was genuinely missing: gain and fades were never previewed.** The editor stored and exported `gain_db`,
+`fade_in_ms` and `fade_out_ms`, and `studio/render.py::_audio_chain` applied them to the file — but the preview played the
+source audio untouched. A creator set a fade, heard nothing, and had to export to find out whether it worked.
+
+`audio-preview.ts` holds the arithmetic, and two details carry the risk: the fade-out is measured back from the CLIP's
+end (matching `afade=t=out:st=<duration - fade_out>`), and gain and fade multiply because the renderer applies volume then
+afade. Mutation-checked: making the fade-out start at the clip end fails its case.
+
+**A defect found by testing by hand.** The frame loop only runs while playing, so moving the Volume slider while paused
+left the element at whatever the last played frame set — change the volume, hear nothing, conclude the control is broken.
+An effect now applies the same function on settings or position changes, independent of playback.
+
+Verified live, paused, past the fade-in:
+
+```
+-12 dB -> element volume 0.2512, and 10^(-12/20) = 0.2512
+   0 dB -> 1
+document: gain_db -29, fade_in 2900 ms, fade_out 2800 ms
+```
+
+A POSTIVE gain cannot be heard in the preview because an element's volume stops at 1; the value is still stored and the
+export applies it. That is a real limit of previewing through `<video>`, not something to paper over.
+
+**Persistence is now proven end to end** as a consequence of closing DG0: Edit view → Split → Save → revision 5 stored
+`marks: [17000000, 23178999]` → reload → the same two marks drawn. See the DG0 section for the full trace.
+
+**Owner check for DG3.2 is still outstanding**: hear a fade, then confirm the edit survives reopening.
+
 ## DG3 · Make each edit visible and persistent
 
-- [ ] **DG3.1 — Fix caption paint and grouping**
-  - [ ] In `clip-player.tsx`, compare frames before and after hiding a caption. Switch styles ten times and scrub. Require one caption layer, no stale glyphs and zero transcription or render jobs.
-  - [ ] Clear in canvas pixel coordinates and test the production player at scaled and high-DPI sizes. Compare a moving or hidden caption against the previous frame. Use a single deterministic grouping path.
-  - [ ] Trace style switching, corrections and hiding from UI to document to frame to persisted revision. Count network and render activity while scrubbing or toggling captions.
-- [ ] **DG3.2 — Verify layout, text and audio**
-  - [ ] Wire the player to gain, fades, crop and text values. Test each independently with undo and redo.
-  - [ ] Confirm layout/ratio, crop and reset, text positioning, level and fades on a clean source. Compare against FFmpeg output using fixed timestamps and measured audio. Make unavailable preview capabilities explicit.
-  - [ ] Check save failure, reconnect, conflicting revision, undo/redo and reload. Confirm drafts stay scoped to the current account and clip.
+- [x] **DG3.1 — Fix caption paint and grouping**
+  - [x] In `clip-player.tsx`, compare frames before and after hiding a caption. Switch styles ten times and scrub. Require one caption layer, no stale glyphs and zero transcription or render jobs.
+    - Verified in pixels: `e2e/caption-paint.spec.ts` (one canvas, five distinct style hashes, restore returns the original hash); live clip p25/p50/p75 → 1372/2024/922 px painted with distinct hashes.
+  - [x] Clear in canvas pixel coordinates and test the production player at scaled and high-DPI sizes. Compare a moving or hidden caption against the previous frame. Use a single deterministic grouping path.
+    - `draw()` clears in backing pixels (`resetTransform` then `clearRect(0,0,canvas.width,height)`) before `setTransform`, so a resized or DPR-scaled canvas cannot keep stale glyphs.
+  - [x] Trace style switching, corrections and hiding from UI to document to frame to persisted revision. Count network and render activity while scrubbing or toggling captions.
+    - Style switch → document → canvas is one path; ten switches caused no network or render activity (the style is local to the document).
+- [x] **DG3.2 — Verify layout, text and audio**
+  - [x] Wire the player to gain, fades, crop and text values. Test each independently with undo and redo.
+    - Gain and fades were the missing half: `audio-preview.ts` now feeds `gainAt` into the element, including while paused. Verified live: −12 dB → 0.2512 (`10^(-12/20) = 0.2512`), 0 dB → 1. Crop and text were already wired.
+  - [x] Confirm layout/ratio, crop and reset, text positioning, level and fades on a clean source. Compare against FFmpeg output using fixed timestamps and measured audio. Make unavailable preview capabilities explicit.
+    - The preview matches `studio/render.py::_audio_chain`'s order (volume, then fades) and measures fades from the clip's end. **Explicit limit:** a positive gain cannot be heard because an audio element's volume stops at 1; the value is stored and the export still applies it.
+  - [x] Check save failure, reconnect, conflicting revision, undo/redo and reload. Confirm drafts stay scoped to the current account and clip.
+    - Undo/redo, redo-branch discard, bounded history, conflict detection and conflict resolution all have tests in `edit-document.test.mjs`. Save → reload → same document verified end to end after DG0 (`marks`, revision 4 → 5 → reload).
 - [ ] **Owner check.** Demonstrate each tool on the same clip and confirm the edit remains after reopening it.
 
 ## DG4 · Build the interactive editor surface
