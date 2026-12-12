@@ -6,6 +6,7 @@ words, a hidden word and a trimmed length - and then measures the FILE. Nothing 
 code the export button calls.
 """
 import json
+import shutil
 import subprocess
 import sys
 import unittest
@@ -51,7 +52,7 @@ WORDS = [
 ]
 
 
-@unittest.skipUnless(Path("/usr/bin/ffmpeg").exists(), "needs ffmpeg")
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
 class ExportRoundTripTests(unittest.TestCase):
     plan = None
     output = None
@@ -122,7 +123,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-@unittest.skipUnless(Path("/usr/bin/ffmpeg").exists(), "needs ffmpeg")
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
 class CaptionTrackTests(unittest.TestCase):
     """4.6.01's SRT half: the subtitle file must describe the SAME clip as the MP4.
 

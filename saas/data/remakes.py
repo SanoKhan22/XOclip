@@ -132,7 +132,13 @@ def claim(conn, remake_id, *, lease_seconds):
                          AND e.clip_id = r.clip_id
                          AND (r.edit_revision IS NULL OR e.revision = r.edit_revision)
                        ORDER BY e.revision DESC LIMIT 1) AS edit_document,
-                     r.edit_revision AS edit_revision""",
+                     r.edit_revision AS edit_revision,
+                     -- The transcript the document's word ids refer to. `captions.hidden` names ids like 'w58', so the
+                     -- renderer MUST caption from these words: re-transcribing invents new ids and the hidden words come
+                     -- back. Null is legitimate (a clip whose transcript was never published) and the worker then
+                     -- falls back to transcribing, which is the old behaviour.
+                     (SELECT to_jsonb(t) FROM xoclip.recorded_transcripts t
+                       WHERE t.attempt_id = r.attempt_id) AS transcript""",
         (lease_seconds, remake_id),
     ).fetchone()
 

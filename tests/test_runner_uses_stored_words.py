@@ -1,0 +1,66 @@
+"""The export worker must caption from the STORED transcript, not a fresh transcription.
+
+The owner reported that an exported clip does not carry the caption edits made in the editor. The document refers to
+words by the transcript's own ids (`w0`, `w58`): `captions.hidden` is a list of those ids. The worker called the renderer
+without `stored_words`, so `render_edit` re-transcribed, which invents NEW ids - every "hidden" word therefore matched
+nothing and came back in the file. Re-transcribing also produces different timings, which drifts captions off the voice.
+
+`_stored_words` is the piece that fixes it: given the transcript row the claim now carries, it stages the published JSON
+and returns the words. These tests cover the three states it can be in.
+"""
+import json
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from saas.workers.remake_runner import _stored_words
+
+
+class FakeStore:
+    """Stands in for R2: writes whatever `stage` is asked for, or fails on demand."""
+
+    def __init__(self, payload=None, fail=False):
+        self.payload, self.fail = payload, fail
+        self.staged = []
+
+    def stage(self, key, etag, size, path, check_active):
+        self.staged.append(key)
+        if self.fail:
+            raise RuntimeError("storage is unavailable")
+        Path(path).write_text(json.dumps(self.payload), encoding="utf-8")
+
+
+class StoredWordsTests(unittest.TestCase):
+    def test_the_published_words_are_returned(self):
+        words = [{"id": "w0", "w": "alpha", "s": 1.0, "e": 1.5},
+                 {"id": "w58", "w": "charlie", "s": 3.0, "e": 3.5}]
+        transcript = {"object_key": "workspaces/w/t.json", "object_etag": "e", "size_bytes": 10}
+        with TemporaryDirectory() as root:
+            got = _stored_words(FakeStore(words), transcript, Path(root))
+        self.assertEqual(got, words, "the renderer must receive the transcript's own words and ids")
+
+    def test_no_transcript_means_none_so_the_renderer_falls_back(self):
+        # None, not []: `render_edit` treats None as "transcribe it yourself", which is the old behaviour for a clip
+        # whose transcript was never published. An empty list would caption nothing at all.
+        with TemporaryDirectory() as root:
+            self.assertIsNone(_stored_words(FakeStore([]), None, Path(root)))
+            self.assertIsNone(_stored_words(FakeStore([]), {}, Path(root)))
+
+    def test_an_unreadable_transcript_falls_back_instead_of_failing_the_export(self):
+        # A caption layer is not worth failing an export over. The fallback still produces captions.
+        transcript = {"object_key": "k", "object_etag": "e", "size_bytes": 10}
+        with TemporaryDirectory() as root:
+            self.assertIsNone(_stored_words(FakeStore(fail=True), transcript, Path(root)))
+
+    def test_empty_words_are_treated_as_no_transcript(self):
+        # A published-but-empty transcript is not usable input; falling back is better than a captionless export.
+        transcript = {"object_key": "k", "object_etag": "e", "size_bytes": 10}
+        with TemporaryDirectory() as root:
+            self.assertIsNone(_stored_words(FakeStore([]), transcript, Path(root)))
+
+
+if __name__ == "__main__":
+    unittest.main()

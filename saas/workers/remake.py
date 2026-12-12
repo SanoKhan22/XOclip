@@ -161,10 +161,16 @@ def _render_document(source, work, original, edit, document, stored_words, info,
     if clip["layout"] == "gameplay" and not clip.get("facecam"):
         clip["facecam"] = recorded._facecam(job)
     render.install_fonts()
-    recorded.render_one(job, clip, list(plan.words), checkpoint=lambda _: check_active(), log=lambda _: None,
-                        clip_ready=lambda *_: None)
+    # `render_one` does not raise: it catches the failure into `clip["error"]` and calls `log`. Passing `log=lambda _: None`
+    # threw that message away and then raised "Could not render the edited clip.", so a worker log said only that something
+    # went wrong - which is what made this export failure untraceable. Keep the reason and put it in the exception.
+    failures: list[str] = []
+    recorded.render_one(job, clip, list(plan.words), checkpoint=lambda _: check_active(),
+                        log=failures.append, clip_ready=lambda *_: None)
     if clip["status"] != "done":
-        raise RuntimeError("Could not render the edited clip.")
+        # `error` is the creator-facing text `safe.friendly` produced; the log line says which stage failed.
+        reason = (clip.get("error") or (failures[-1] if failures else None) or "the renderer stopped").strip()
+        raise RuntimeError(f"Could not render the edited clip: {reason}")
     return clip
 
 
