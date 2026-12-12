@@ -87,9 +87,24 @@ async function stub(page: Page) {
   });
 }
 
+
+/**
+ * Collect console errors for the life of a page, so "the console is clean" is asserted rather than eyeballed.
+ *
+ * A Chromium pass that ignores the console can be green while the app throws on every render: the captions still paint, the
+ * assertions still hold, and the errors stay invisible. These slices are meant to close with a clean console.
+ */
+function watchConsole(page: Page): { errors: () => string[] } {
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  return { errors: () => errors };
+}
+
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the hosted dashboard build.");
 
 test("dragging a corner handle grows the text, and one undo restores it", async ({ page }) => {
+  const console_ = watchConsole(page);
   await stub(page);
   await page.goto("/videos/?job=resize-job&clip=resize-clip");
   await page.getByRole("button", { name: "Edit view" }).click();
@@ -132,9 +147,13 @@ test("dragging a corner handle grows the text, and one undo restores it", async 
   // The drag is ONE undo step (DG4.2): a single press must return the original size, not step back a pixel.
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(size).toHaveValue(String(before));
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });
 
 test("the slider accepts the whole range the server does", async ({ page }) => {
+  const console_ = watchConsole(page);
   // The slider was hard-coded to 0.03..0.25 while the schema accepts 0.02..0.4, so it silently refused legal sizes.
   await stub(page);
   await page.goto("/videos/?job=resize-job&clip=resize-clip");
@@ -143,4 +162,7 @@ test("the slider accepts the whole range the server does", async ({ page }) => {
   const size = page.getByLabel("Text size");
   await expect(size).toHaveAttribute("min", "0.02");
   await expect(size).toHaveAttribute("max", "0.4");
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });

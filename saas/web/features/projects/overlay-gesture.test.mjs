@@ -88,3 +88,37 @@ test("the editor exposes the pair and the dialog connects both ends", () => {
   assert.match(detail, /onDragEnd=\{\(\) => editorActions\?\.endOverlayGesture\(\)\}/,
     "and the end callback");
 });
+
+test("an interrupted drag closes the gesture too", () => {
+  // `pointerup` is not the only way a drag ends. The browser fires `pointercancel` when the gesture is taken away - a
+  // touch turning into a scroll, the OS reclaiming the pointer, a tab being backgrounded - and `pointerup` never arrives.
+  // A gesture left open folds every LATER edit into its single undo step, which is worse than the defect coalescing fixes.
+  // The component unmounting is the same case from the other side: its cleanup must close the gesture as well.
+  const at = live.indexOf("onPointerDown");
+  const region = live.slice(at, at + 3600);
+  assert.match(region, /"pointercancel"/, "a cancelled drag must be handled");
+  assert.match(region, /onDragEnd\?\.\(\)/, "and must end the gesture");
+
+  // Both branches (move and resize) need it: a resize interrupted by a scroll is exactly as likely as a move.
+  const cancels = (region.match(/"pointercancel"/g) ?? []).length;
+  assert.ok(cancels >= 2, `both the move and the resize drag must listen for pointercancel, found ${cancels}`);
+});
+
+test("an unmount mid-drag closes the gesture", () => {
+  // The other way a drag ends without `pointerup`: the dialog is closed, the clip is switched, the tool is changed. React runs
+  // the effect cleanup, the window listeners go away, and a gesture opened on pointerdown is never closed. The store's own
+  // `undo`/`redo`/`markSaved` guard covers the consequences, but the component should not rely on that - it knows when it is
+  // going away, so it can end its own gesture.
+  const at = live.indexOf("onDragStart?.()");
+  assert.ok(at > -1);
+  const cleanup = live.indexOf("onDragEnd?.()", at);
+  assert.ok(cleanup > -1, "the drag must be able to end");
+  // The editor's unmount path is where this belongs, since it owns the store.
+  const editor = code(readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8"));
+  assert.match(editor, /endOverlayGesture/, "the editor exposes the gesture end");
+  assert.match(editor, /store\.beginGesture\(\)/, "and owns the store it must close");
+  // The unmount branch itself, not just the existence of a method: a cleanup that never calls it leaves the gesture open.
+  const effect = editor.slice(editor.indexOf("new Autosaver("));
+  const unmountCleanup = effect.slice(effect.indexOf("return () =>"), effect.indexOf("}, []);"));
+  assert.match(unmountCleanup, /endGesture\(\)/, "the unmount cleanup must close an open gesture");
+});

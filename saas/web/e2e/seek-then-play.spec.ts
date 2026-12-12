@@ -83,6 +83,20 @@ async function stub(page: Page) {
   });
 }
 
+
+/**
+ * Collect console errors for the life of a page, so "the console is clean" is asserted rather than eyeballed.
+ *
+ * A Chromium pass that ignores the console can be green while the app throws on every render: the captions still paint, the
+ * assertions still hold, and the errors stay invisible. These slices are meant to close with a clean console.
+ */
+function watchConsole(page: Page): { errors: () => string[] } {
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  return { errors: () => errors };
+}
+
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the hosted dashboard build.");
 
 /**
@@ -101,6 +115,7 @@ async function playAndSample(page: Page, samples = 8, gapMs = 220): Promise<numb
 }
 
 test("after a timeline click, playback advances past the clicked second", async ({ page }) => {
+  const console_ = watchConsole(page);
   await stub(page);
   await page.goto("/videos/?job=play-job&clip=play-clip");
   await page.getByRole("button", { name: "Edit view" }).click();
@@ -134,9 +149,13 @@ test("after a timeline click, playback advances past the clicked second", async 
   for (let i = 1; i < seen.length; i += 1) {
     expect(seen[i], `currentTime went backwards: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(seen[i - 1] - 0.02);
   }
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });
 
 test("a second click elsewhere still plays on from the new place", async ({ page }) => {
+  const console_ = watchConsole(page);
   // The repeated case: the owner clicks several points. If the first click left a lingering seek request, the second click
   // re-arms it and playback sticks again. Two clicks in a row is the sequence they described.
   await stub(page);
@@ -155,4 +174,7 @@ test("a second click elsewhere still plays on from the new place", async ({ page
   const seen = await playAndSample(page, 6, 220);
   expect(Math.max(...seen) - Math.min(...seen), `did not advance after two clicks: ${JSON.stringify(seen)}`)
     .toBeGreaterThan(0.4);
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });

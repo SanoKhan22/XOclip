@@ -636,10 +636,14 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             const resizeUp = () => {
               window.removeEventListener("pointermove", resizeMove);
               window.removeEventListener("pointerup", resizeUp);
+              // A cancelled drag (touch turning into a scroll, the OS reclaiming the pointer) never fires `pointerup`, so
+              // without this the gesture stays open and folds every later edit into its single undo step.
+              window.removeEventListener("pointercancel", resizeUp);
               onDragEnd?.();
             };
             window.addEventListener("pointermove", resizeMove);
             window.addEventListener("pointerup", resizeUp);
+            window.addEventListener("pointercancel", resizeUp);
             return;
           }
 
@@ -657,11 +661,13 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           const up = () => {
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", up);
+            window.removeEventListener("pointercancel", up);
             // One drag, one undo step.
             onDragEnd?.();
           };
           window.addEventListener("pointermove", move);
           window.addEventListener("pointerup", up);
+          window.addEventListener("pointercancel", up);
         }} />
       {/* The reference's transport: skip to the start, play/pause, skip to the end, then the clock. The two skips were
           missing; before them the only way to get back to the beginning was to drag the scrubber by hand. */}

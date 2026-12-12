@@ -295,7 +295,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
 
   useEffect(() => {
     saver.current = new Autosaver({ save: async () => { await saveRef.current("auto"); } });
-    return () => saver.current?.cancel();
+    return () => {
+      saver.current?.cancel();
+      // An unmount can happen mid-drag - the dialog closed, the clip switched, the tool changed - and then no `pointerup`
+      // or `pointercancel` ever reaches the handler that would close the gesture. Closing it here keeps the undo entry
+      // bounded to what was actually dragged, and stops the open gesture folding every later edit into its single step.
+      storeRef.current?.endGesture();
+    };
   }, []);
 
   useEffect(() => {

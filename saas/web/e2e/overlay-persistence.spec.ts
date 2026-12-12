@@ -109,9 +109,24 @@ async function stub(page: Page) {
   };
 }
 
+
+/**
+ * Collect console errors for the life of a page, so "the console is clean" is asserted rather than eyeballed.
+ *
+ * A Chromium pass that ignores the console can be green while the app throws on every render: the captions still paint, the
+ * assertions still hold, and the errors stay invisible. These slices are meant to close with a clean console.
+ */
+function watchConsole(page: Page): { errors: () => string[] } {
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  return { errors: () => errors };
+}
+
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the hosted dashboard build.");
 
 test("a dragged layer is in the same place after Save and a reload", async ({ page }) => {
+  const console_ = watchConsole(page);
   const api = await stub(page);
   await page.goto("/videos/?job=persist-job&clip=persist-clip");
   await page.getByRole("button", { name: "Edit view" }).click();
@@ -138,18 +153,44 @@ test("a dragged layer is in the same place after Save and a reload", async ({ pa
   expect(saved.x, `stored x was ${saved.x}`).toBeCloseTo(0.7, 1);
   expect(saved.y, `stored y was ${saved.y}`).toBeCloseTo(0.4, 1);
 
-  // 2. Reloading and reopening shows the stored values: the editor reads what was saved.
+  // 2. Reload and reopen: the editor must DRAW the layer where it was saved. Reading the stub would only prove the stub holds
+  // it; reading the canvas proves the reloaded document reached the component. The layer's ink is found by sampling the
+  // canvas for non-transparent pixels and taking their centre of mass, which is the stored anchor.
   await page.reload();
   await page.getByRole("button", { name: "Edit view" }).click();
   await page.getByRole("tab", { name: "Text" }).click();
-  await expect(page.locator(".clip-player-captions")).toBeVisible();
-  // The 3x3 placement control reflects the anchor; a defaulted layer would sit back at the middle.
-  const storedLayer = api.stored().document.overlay as { x: number; y: number };
-  expect(storedLayer.x).toBeCloseTo(saved.x, 3);
-  expect(storedLayer.y).toBeCloseTo(saved.y, 3);
+  const reopened = page.locator(".clip-player-captions");
+  await expect(reopened).toBeVisible();
+  // Wait for the repaint: the canvas is blank until the document arrives.
+  await expect.poll(() => reopened.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d")!;
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let painted = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 0) painted += 1;
+    return painted;
+  }), { timeout: 10000 }).toBeGreaterThan(0);
+
+  const ink = await reopened.evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d")!;
+    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let sx = 0, sy = 0, n = 0;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] > 0) { sx += x; sy += y; n += 1; }
+      }
+    }
+    return n ? { x: sx / n / width, y: sy / n / height } : null;
+  });
+  expect(ink, "the layer must be painted after the reload").not.toBeNull();
+  expect(ink!.x, `painted x ${ink!.x} must match the saved ${saved.x}`).toBeCloseTo(saved.x, 1);
+  expect(ink!.y, `painted y ${ink!.y} must match the saved ${saved.y}`).toBeCloseTo(saved.y, 1);
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });
 
 test("undo after a Save reverts the whole drag in one press", async ({ page }) => {
+  const console_ = watchConsole(page);
   // History is deliberately kept across a save, so this is where a gesture boundary that leaks shows up: if the drag were
   // recorded per pointer move, one undo would step back a pixel and the value would not return to where it started.
   const api = await stub(page);
@@ -177,4 +218,7 @@ test("undo after a Save reverts the whole drag in one press", async ({ page }) =
   await page.getByRole("button", { name: "Undo" }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => api.written()?.x, { timeout: 10000 }).toBeCloseTo(LAYER.x, 1);
+
+  // A clean console is part of the acceptance, not a nicety.
+  expect(console_.errors(), `console errors: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });
