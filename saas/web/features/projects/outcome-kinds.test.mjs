@@ -64,7 +64,9 @@ test("the export outcome is recorded only after the server accepted", () => {
   // `exportNow` sets `exported` after `onExport` resolves. Recording before would count refused exports.
   const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
   const at = editor.indexOf("async function exportNow()");
-  const block = editor.slice(at, at + 1600);
+  // Wide enough to hold the whole body: the export flow gained a comment about skipping an unnecessary save, and a
+  // fixed slice that ends mid-body would assert on a fragment rather than the ordering it is about.
+  const block = editor.slice(at, at + 2400);
   assert.ok(block.indexOf("await onExport(") < block.indexOf("setExported(true)"),
     "the outcome must not be recorded for an export the server refused");
   assert.match(detail, /fired=\{Boolean\(editorActions\?\.exported\)\}/);

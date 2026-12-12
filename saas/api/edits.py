@@ -129,12 +129,23 @@ def save_edit(workspace_id: UUID, job_id: UUID, clip_id: str, body: RevisionBody
             raise HTTPException(422, "That mutation already saved a different edit.")
         if (existing["attempt_id"], existing["clip_id"]) != (attempt_id, clip_id):
             raise HTTPException(422, "That mutation belongs to a different clip.")
-        return _view(existing)
 
     edits.lock_clip(conn, attempt_id, clip_id)
     head = edits.head(conn, workspace_id, attempt_id, clip_id)
     head_revision = head["revision"] if head is not None else 0
-    if body.base_revision != head_revision:
+    decision = edits.decide_save(
+        head_revision=head_revision,
+        head_hash=head["content_hash"] if head is not None else None,
+        base_revision=body.base_revision,
+        digest=digest,
+        replayed={"revision": existing["revision"], "content_hash": existing["content_hash"]}
+        if existing is not None else None,
+    )
+
+    if decision.action == "replay":
+        return _view(existing)
+
+    if decision.action == "conflict":
         # 409 with the current head, so the client can reconcile without a second round trip.
         #
         # FastAPI wraps whatever is passed to HTTPException in its own {"detail": ...} envelope, so passing a dict here
@@ -145,7 +156,20 @@ def save_edit(workspace_id: UUID, job_id: UUID, clip_id: str, body: RevisionBody
             "head": _view(head) if head is not None else None,
         })
 
-    saved = edits.insert(conn, workspace_id, attempt_id, clip_id, revision=head_revision + 1,
+    if decision.action == "unchanged":
+        # NOTHING TO STORE, AND THIS IS WHERE THE MONEY WAS GOING. Every save used to insert a revision, and the export
+        # dedupe keys on `(flat edit, edit_revision)` - so pressing Export twice with no change produced two revisions,
+        # the dedupe saw two identities, and the second press paid for a second Modal render of an identical file.
+        #
+        # 200, not 201: nothing was created. The client reads the revision from the body and exports THAT, which is what
+        # lets it reuse the file already rendered from it.
+        response.status_code = 200
+        view = _view(head)
+        view["unchanged"] = True
+        view["reason"] = decision.reason
+        return view
+
+    saved = edits.insert(conn, workspace_id, attempt_id, clip_id, revision=decision.revision,
                          parent_revision=head_revision, document=document, content_hash=digest,
                          mutation_id=body.mutation_id, label=body.label, created_by=user_id)
     return _view(saved)

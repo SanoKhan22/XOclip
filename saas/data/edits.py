@@ -11,6 +11,66 @@ from psycopg.types.json import Jsonb
 COLUMNS = """revision, parent_revision, document, content_hash, mutation_id, label, created_at"""
 
 
+# Why a save produced the revision it did. Recorded so "nothing needed doing" is distinguishable from "a write happened",
+# which matters because a no-op save is what stops a duplicate render.
+REASON_CREATED = "A new revision was stored."
+REASON_UNCHANGED = "The document has not changed, so the saved revision was reused."
+REASON_REPLAY = "This mutation already saved a revision, so it was returned again."
+
+
+class SaveDecision:
+    """What a save request should do. Pure, so the rules are testable without a database.
+
+    `action` is one of:
+      * `replay`    - this mutation id already landed; return that revision untouched.
+      * `conflict`  - the caller's base is not the head; they must reconcile.
+      * `unchanged` - the document matches the head exactly; store nothing.
+      * `create`    - store a new revision.
+    """
+
+    __slots__ = ("action", "revision", "reason")
+
+    def __init__(self, action: str, revision: int, reason: str):
+        self.action = action
+        self.revision = revision
+        self.reason = reason
+
+    def __eq__(self, other):
+        return (isinstance(other, SaveDecision) and self.action == other.action
+                and self.revision == other.revision and self.reason == other.reason)
+
+    def __repr__(self):
+        return f"SaveDecision({self.action!r}, {self.revision}, {self.reason!r})"
+
+
+def decide_save(*, head_revision: int, head_hash: str | None, base_revision: int, digest: str,
+                replayed: dict | None) -> SaveDecision:
+    """Decide what to do with a save, in the order the checks must run.
+
+    THE ORDER IS LOAD-BEARING:
+
+    1. **Replay first.** A retried write that already landed must answer "the same revision". Checking the base before this
+       would report a stale base for a write that is already stored, and the client would reconcile against a conflict
+       that does not exist.
+    2. **Base second.** A save built on a revision that is no longer the head is a conflict, and the caller must be told so
+       rather than quietly given the current head as though their write had landed.
+    3. **Content third, and on the CONTENT.** A client saving the same document repeatedly always sends a base equal to the
+       head, so the base check passes and only the digest tells us there is nothing to do. This is the check whose absence
+       made 40 identical saves create 40 revisions - and, because the export dedupe keys on the revision, 40 paid renders
+       of one unchanged file.
+
+    A missing head hash never matches. `head_hash=None` means "no revision stored yet", and treating that as equal to any
+    digest would refuse the very first save.
+    """
+    if replayed is not None:
+        return SaveDecision("replay", replayed["revision"], REASON_REPLAY)
+    if base_revision != head_revision:
+        return SaveDecision("conflict", head_revision, "This clip changed since it was opened.")
+    if head_hash is not None and head_revision > 0 and head_hash == digest:
+        return SaveDecision("unchanged", head_revision, REASON_UNCHANGED)
+    return SaveDecision("create", head_revision + 1, REASON_CREATED)
+
+
 def head(conn, workspace_id, attempt_id, clip_id):
     return conn.execute(
         f"""SELECT {COLUMNS} FROM xoclip.clip_edits

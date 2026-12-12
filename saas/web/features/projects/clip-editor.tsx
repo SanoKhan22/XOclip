@@ -460,9 +460,13 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
     setExported(false);
     setError("");
     try {
-      // Export reads the SAVED document. Continuing after a failed save would send the revision from before the edit, and
-      // the server would render a file that does not match the screen - quietly, since it succeeds.
-      const saved = await save("manual");
+      // NOTHING TO SAVE means nothing to re-render. Skipping the save here is the cheap half of the duplicate-render fix:
+      // the server also refuses to store an identical document, but not depending on a round trip at all is both faster and
+      // one less thing that can fail on the way to an export.
+      //
+      // This is safe precisely because `dirty` means "the stored head differs from what is on screen". Not dirty => the
+      // head IS what the creator is looking at, so exporting its revision renders the picture they see.
+      const saved = store?.dirty ? await save("manual") : true;
       if (!saved) {
         setError("This edit is not saved, so exporting would render an older version. Save it, then export.");
         return;
