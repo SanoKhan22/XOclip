@@ -9,6 +9,7 @@ import { formatClockMs, parseClock } from "./clip-time";
 import { trim, setHidden, correctWord, setCaptionStyle, setHook, setCrop, setLayout, cutGap, setOverlay, setAudio, splitAt, mergeAt,
   zoomOf, cropForZoom, panCrop, resetCrop,
          type AudioInput, type OverlayInput } from "./edit-operations";
+import { resizeOverlay as resizeText } from "./overlay.ts";
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { searchTranscript } from "./transcript-search";
 import { piecesOf } from "./player-time";
@@ -69,6 +70,8 @@ export type EditorActions = {
    */
   beginOverlayGesture: () => void;
   endOverlayGesture: () => void;
+  /** Resize the text layer (DG4.1). `size` is a fraction of the frame height; `resizeOverlay` clamps it to the schema. */
+  resizeOverlay: (size: number) => void;
   /** Move the text layer's span on the timeline, in document microseconds (DG4.2). */
   moveOverlaySpan: (fromUs: number, toUs: number) => void;
   /** Cut a silence out of the clip, in SOURCE microseconds (DG3.4). Same operation as the transcript's pause chip. */
@@ -373,6 +376,16 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         if (!current) return;
         // Position only: a drag must not disturb the text, colour or timing.
         edit((document) => setOverlay(document, { ...(current as OverlayInput), x, y }));
+      },
+      resizeOverlay: (size) => {
+        const current = store.document.overlay;
+        if (!current) return;
+        // Size only: dragging a corner must not slide the layer.
+        // The clamp is the schema's own range; `kind` is what distinguishes a text layer from the ArtifactOverlay shape
+        // `setOverlay` also accepts, and a layer that exists is always a text one here.
+        const layer = current as OverlayInput & { kind: "text" };
+        const { size: clamped } = resizeText(layer as never, size);
+        edit((document) => setOverlay(document, { ...layer, size: clamped }));
       },
       beginOverlayGesture: () => {
         store.beginGesture();

@@ -15,6 +15,7 @@ import {
 } from "./caption-style";
 import { activeGroup, groupWords, layoutLine, type Measure } from "./caption-layout";
 import { dragOverlayTo, drawOrder, hitOverlay, nudgeOverlay, overlayBounds, overlayBox, overlayOf, overlayVisibleAt } from "./overlay";
+import { handleAt, handleBoxes, sizeFromHandleDrag } from "./overlay-handles";
 import { SkipBack, SkipForward } from "lucide-react";
 
 /** Clock text for the transport. */
@@ -71,6 +72,8 @@ type Props = {
    */
   onDragStart?: () => void;
   onDragEnd?: () => void;
+  /** Called with the new size while a corner handle is dragged (DG4.1). `size` is a fraction of the frame height. */
+  onResizeLayer?: (size: number) => void;
   /** Draw the platform safe-zone guides over the stage. Off for the small thumbnails. */
   guides?: boolean;
   revision: number;
@@ -103,7 +106,7 @@ function makeMeasure(context: CanvasRenderingContext2D): Measure {
 }
 
 export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, onMediaError, revision, sourceSize, onPosition, seekRequest,
-  selected = false, onDragLayer, onDragStart, onDragEnd, guides = false }: Props) {
+  selected = false, onDragLayer, onDragStart, onDragEnd, onResizeLayer, guides = false }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
@@ -216,6 +219,15 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         context.strokeRect(bounds.left - pad, bounds.top - pad,
                            bounds.width + pad * 2, bounds.height + pad * 2);
         context.setLineDash([]);
+        // The corner handles (DG4.1). Solid squares on the ring's corners, drawn in the same frame space, so they are the same
+        // relative size at every preview width. Only when the layer can actually be resized - a caller with no resize handler
+        // gets the ring alone rather than handles that do nothing.
+        if (onResizeLayer) {
+          context.fillStyle = SELECTION_COLOUR;
+          for (const handle of handleBoxes(layer, FRAME_W, FRAME_H)) {
+            context.fillRect(handle.cx - handle.size / 2, handle.cy - handle.size / 2, handle.size, handle.size);
+          }
+        }
       }
       context.restore();
     };
@@ -608,6 +620,29 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             y: ((clientY - rect.top) / rect.height) * FRAME_H,
           });
           const start = toFrame(event.clientX, event.clientY);
+
+          // A corner press RESIZES, and is tested before the move hit test: a corner is inside the text box too, so the order
+          // alone decides which gesture the creator gets. Without this the handles would be drawn but unreachable.
+          const handle = onResizeLayer ? handleAt(layer, FRAME_W, FRAME_H, start.x, start.y) : null;
+          if (handle) {
+            onDragStart?.();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const resizeMove = (moveEvent: PointerEvent) => {
+              const at = toFrame(moveEvent.clientX, moveEvent.clientY);
+              const anchorY = layer.y * FRAME_H;
+              const anchorX = layer.x * FRAME_W;
+              onResizeLayer?.(sizeFromHandleDrag(FRAME_W, FRAME_H, anchorX, anchorY, at.x, at.y, layer.size));
+            };
+            const resizeUp = () => {
+              window.removeEventListener("pointermove", resizeMove);
+              window.removeEventListener("pointerup", resizeUp);
+              onDragEnd?.();
+            };
+            window.addEventListener("pointermove", resizeMove);
+            window.addEventListener("pointerup", resizeUp);
+            return;
+          }
+
           // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer.
           if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) return;
           // AFTER the hit test: a press that misses the text must not open a gesture, or it records an undo step for a click

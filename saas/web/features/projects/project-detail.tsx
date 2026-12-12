@@ -20,6 +20,7 @@ import { CAPTION_STYLES, LAYOUTS as LAYOUT_LABELS } from "./caption-style";
 import { TOOLS, DEFAULT_TOOL, type ToolKey } from "./editor-tools";
 import { ClipPlayer } from "./clip-player";
 import { QuickLayout, type QuickMedia } from "./quick-layout";
+import { OVERLAY_MAX_SIZE, OVERLAY_MIN_SIZE, resizeOverlay } from "./overlay.ts";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { clipAsset, projects, statusLabel, type Clip, type Project } from "./fixtures";
 import { SelectionBar, SelectBox } from "@/features/library/selection-bar";
@@ -720,6 +721,7 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   // One drag, one undo step (DG4.2). Without these the history takes an entry per pointer move.
                   onDragStart={() => editorActions?.beginOverlayGesture()}
                   onDragEnd={() => editorActions?.endOverlayGesture()}
+                  onResizeLayer={(size) => editorActions?.resizeOverlay(size)}
                   revision={localPreview.revision} />
               ) : playable(selected) ? (
                 <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"
@@ -975,11 +977,15 @@ function TextLayerField({ overlay, setOverlay }: {
                 setColour(event.currentTarget.value.toUpperCase());
                 setOverlay?.({ ...overlay, colour: event.currentTarget.value.toUpperCase() });
               }} />
-            <input type="range" aria-label="Text size" min={0.03} max={0.25} step={0.01} value={size}
+            {/* The range used to be hard-coded to 0.03..0.25 - narrower than the schema's 0.02..0.4, so the UI silently refused
+                sizes the document can hold and the two rules had already drifted. It now reads the schema's own constants, and
+                clamps through the same `resizeOverlay` the corner handles use, so there is one rule. */}
+            <input type="range" aria-label="Text size" min={OVERLAY_MIN_SIZE} max={OVERLAY_MAX_SIZE} step={0.01} value={size}
               onChange={(event) => {
                 const next = Number(event.currentTarget.value);
-                setSize(next);
-                setOverlay?.({ ...overlay, size: next });
+                const clamped = resizeOverlay({ ...(overlay as OverlayInput & { kind: "text" }) }, next).size;
+                setSize(clamped);
+                setOverlay?.({ ...overlay, size: clamped });
               }} />
             <button type="button" onClick={() => setOverlay?.(null)}>Remove</button>
           </div>

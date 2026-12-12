@@ -33,7 +33,9 @@ test("the player accepts a drag start and a drag end", () => {
 test("pointerdown opens the gesture before the first move is applied", () => {
   const at = live.indexOf("onPointerDown");
   assert.ok(at > -1, "the canvas drag must exist");
-  const region = live.slice(at, at + 1400);
+  // The window must span the whole handler: the resize branch (DG4.1) now sits between pointerdown and the move drag,
+  // so a fixed 1400-character window no longer reaches the move call it is asking about.
+  const region = live.slice(at, live.indexOf("onPointerUp", at) > -1 ? live.indexOf("onPointerUp", at) : at + 3000);
   const opens = region.indexOf("onDragStart?.()");
   const moves = region.indexOf("onDragLayer(");
   assert.ok(opens > -1, "pointerdown must open the gesture");
@@ -49,15 +51,26 @@ test("pointerup closes the gesture", () => {
   assert.match(body, /onDragEnd\?\.\(\)/, "pointerup must close the gesture");
 });
 
-test("a press that misses the text does not open a gesture", () => {
-  // `hitOverlay` gates the drag. Opening the gesture before that check would record an undo entry for a click on empty
-  // canvas - an undo step that corresponds to nothing the creator did.
+test("a press that hits neither a handle nor the text opens no gesture", () => {
+  // There are now TWO ways to start manipulating the layer (DG4.1): grab a corner to resize, or grab the text to move. Both
+  // must be gated, and the resize test must come first because a corner is inside the text box - asked the other way round,
+  // every corner press would move the layer and the handles would be unreachable.
+  //
+  // What this pins is the gate ORDER, which is the whole difference:
+  //   handle  -> gesture opens (resize)
+  //   text    -> gesture opens (move)
+  //   neither -> nothing opens, so a click on empty canvas records no undo step
   const at = live.indexOf("onPointerDown");
-  const region = live.slice(at, at + 1400);
+  const region = live.slice(at, at + 3000);
+  const handle = region.indexOf("handleAt(");
   const hit = region.indexOf("hitOverlay(");
-  const opens = region.indexOf("onDragStart?.()");
-  assert.ok(hit > -1, "the press must be tested against the text first");
-  assert.ok(hit < opens, "the gesture opens only after the press is known to be on the layer");
+  assert.ok(handle > -1, "the press must be tested against a corner handle");
+  assert.ok(hit > -1, "and against the text");
+  assert.ok(handle < hit, "the handle test comes first, or a corner press moves instead of resizing");
+
+  // Every gesture open sits after one of the two gates: no `onDragStart` before the first gate.
+  const firstOpen = region.indexOf("onDragStart?.()");
+  assert.ok(firstOpen > handle, "no gesture may open before the press is known to be on a handle or the text");
 });
 
 test("the editor exposes the pair and the dialog connects both ends", () => {
