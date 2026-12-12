@@ -179,6 +179,11 @@ def _source_words(source, work, clip):
 
     offset = max(0.0, clip["start"] - 1)
     duration = clip["end"] + 1 - offset
+    # The directory has to exist before ffmpeg is asked to write into it. It did not: the fallback path (a clip whose
+    # transcript was never published) failed with "Error opening output ... words/captions.wav: No such file or
+    # directory", and because the renderer's log was discarded the worker only reported "RuntimeError". Creating it here
+    # keeps the caller from having to know this function's internals.
+    work.mkdir(parents=True, exist_ok=True)
     wav = work / "captions.wav"
     media.run(["ffmpeg", "-v", "error", "-ss", f"{offset:.2f}", "-i", str(source), "-t", f"{duration:.2f}",
                "-vn", "-ac", "1", "-ar", "16000", "-af", "aresample=async=1:first_pts=0",

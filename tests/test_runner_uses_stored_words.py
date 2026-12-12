@@ -64,3 +64,41 @@ class StoredWordsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FallbackWordsDirectoryTests(unittest.TestCase):
+    """The transcription fallback must create its own output directory.
+
+    A clip whose transcript was never published falls back to transcribing the source. `_source_words` writes
+    `words/captions.wav`, and that directory did not exist, so ffmpeg failed with
+    "Error opening output ... No such file or directory". The renderer's log was discarded at the time, so the worker
+    reported only "RuntimeError" and the cause took a hand reproduction to find.
+    """
+
+    def test_the_fallback_creates_the_directory_it_writes_into(self):
+        from unittest.mock import patch
+
+        from saas.workers import remake
+
+        calls = {}
+
+        def fake_run(command, timeout=None):
+            # The output path is the last argument; assert its parent exists AT THE MOMENT ffmpeg would run.
+            out = Path(command[-1])
+            calls["parent_exists"] = out.parent.is_dir()
+            calls["out"] = out
+            out.write_bytes(b"\x00\x00")
+
+        class FakeMedia:
+            run = staticmethod(fake_run)
+
+        with TemporaryDirectory() as root:
+            work = Path(root) / "words"          # deliberately does NOT exist
+            self.assertFalse(work.exists(), "the test must start from a missing directory")
+            with patch.object(remake, "importlib", create=True), \
+                 patch("studio.media.run", fake_run), \
+                 patch("studio.media.load_audio", lambda p: []), \
+                 patch("studio.transcripts.words", lambda audio: []):
+                remake._source_words(Path("/nonexistent-source.mp4"), work, {"start": 0.0, "end": 4.0})
+
+        self.assertTrue(calls.get("parent_exists"), "ffmpeg was pointed at a directory that does not exist")
