@@ -873,6 +873,93 @@ OpusClip.
 - [ ] **Finish verification on existing pilot workflows.** Use existing records for [Creator Activity](#creator-activity-from-recorded-jobs) and a second workspace for isolation. Review [Profile and Processing Usage](#phases-2-and-3--learn-then-expand) with the signed-in owner. Reconcile [AI Settings](#b1-ai-selection-and-usage-parity) against shipped NVIDIA discovery, candidate testing and saved-default evidence. Keep any unverified role, workflow or second-provider check open in its owning section.
 - [ ] **Resume the next product slice after the pilot checks.** Follow [03a–03c](ROADMAP.md#03--twitch-recording-to-playable-clips) and [recorded pilot and links](#b-recorded-pilot-and-links). Reuse the shipped preview and selected-range worker preparation. Start by connecting one public Twitch VOD and range from the existing Home composer to the existing admission and job flow. Verify playable output, one reservation on replay and accurate charged duration before expanding guest and Creator Clips paths.
 
+## DG6 + DG7 verification · 2026-12-13
+
+Run in the `clip/saas-foundation` worktree. Commands, results and the environment, so the next agent can reproduce rather
+than trust.
+
+**DG6.1 — editor layout.** `saas/web/e2e/editor-layout.spec.ts`, 4 tests, both sizes:
+
+```
+XOCLIP_TEST_CLOUD_LIBRARY=1 XOCLIP_TEST_HOSTED_HOME=1 \
+  XOCLIP_WEB_TEST_URL=http://127.0.0.1:3101 npx playwright test editor-layout --project=desktop --workers=1
+  4 passed
+```
+
+| | 1280x900 | 1024x768 |
+|---|---|---|
+| stage width, before | 314 | 268 |
+| stage width, after | **344** | **294** |
+| overflow / panels / rail / timeline / actions | all pass | all pass |
+
+The picture is sized by `height: 68vh` x `aspect-ratio: 9/16`; its width FOLLOWS. The panel was never the constraint — 626px
+of stage column was available at 1024 while 268 was used. Also fixed: the editor and the clip dialog were both
+`dialog[open]` (two modals, two focus traps).
+
+**DG6.2 — timings.** `node saas/web/scripts/editor-timing.mjs --url http://127.0.0.1:8769 --runs 5`, build `6f7ca53`:
+
+```
+534 requests, 0 failed
+click-to-project       n=5  p50= 75  p75= 76  p95= 96     target <200 warm   MET
+click-to-first-frame   n=5  p50=715  p75=755  p95=786     target <800 cold   MET (by 45 ms)
+edit-to-visible-frame  n=5  p50=213  p75=225  p95=229
+seek-to-frame          n=5  p50= 53  p75= 58  p95= 68
+export-acceptance      n=5  p50=733  p75=740  p95=837
+render                 n=5  p50=2733 p75=2737 p95=2754
+download               n=5  p50=753  p75=809  p95=832
+```
+
+**DG7.1 — live pipeline.** `XOCLIP_LIVE=1 XOCLIP_BASELINE_SESSION=... XOCLIP_WEB_TEST_URL=http://127.0.0.1:8769 \
+npx playwright test pipeline-regression --project=desktop --workers=1`. All stages pass; 0 console errors, 0 failed requests:
+
+```
+authenticated, file staged, upload 201, parts sent, finalized,
+job 202, clip ready, quick edit, full editor, save 201,
+survived reload, export 202, render done, download 206 (ftyp), plays
+```
+
+It found a production bug: every upload failed at `finalize` with
+`psycopg.errors.InsufficientPrivilege: permission denied for table upload_sessions`, because the API role had SELECT and
+INSERT and never UPDATE. Fixed by `saas/data/migrations/0044_upload_sessions_update_grant.sql`. The unit tests could not
+have seen it: they build the schema as the OWNER and the local run uses SQLite, which has no table grants.
+
+**DG7.1 upload note (10 December) — retired.** Reproduced with a file of exactly 51,828,336 bytes: four parts at 16 MB, all
+200, finalize 200, one job, done with 2 clips. No failure, so nothing was left to capture.
+
+**DG7.2 — ranking and feedback, measured against the live database.**
+
+```
+prompt version   events  artifacts  unscored
+recorded-v4         366         50         0
+recorded-v3          28          5         0
+(null = fallback)    35         35        18   "Picked by loudness because the AI was unavailable"
+
+outcome kind      rows
+opened             230
+impression         150
+exported            43
+download_requested   6
+published            0   <- declared, never recorded
+
+transcripts: 54 rows, 50 with words (92.6%), all 50 with a coverage window.
+             the 4 without words are 2-byte failed attempts, not coverage gaps.
+```
+
+Three findings, left open on purpose:
+
+- `published` is in `OUTCOME_KINDS` and `EVALUATED_KINDS` but nothing inserts it. Needs a publishing action to attach to.
+- `score_version` has a column, a computing function with no callers, and no place in the INSERT. 429/429 NULL.
+- `scored_at` is 0/90 — **not** a code gap. `selection_prompt` is set on 55 rows and they are assigned in the same
+  statement, so the running code is not this code: `xoclip-recorded-worker` was deployed 2026-12-07 00:16, the line dates
+  from 2026-12-11 22:52. The fix is `modal deploy`, not a patch, and that is an owner release decision.
+
+**Not verified, and recorded as such:** part-level upload resume (no part ever failed); partial output and retention (read
+from code, not exercised); keyboard navigation through the editor after the dialog change.
+
+**Fixture/production discipline.** Running `npm run build:fixtures` leaves the fixture bundle in `saas/web/out` while nginx
+serves it. Rebuild production (`npm run build`) and `docker restart xoclip-creator-local` afterwards — the restart is
+required, the rebuild alone leaves 8769 at 403.
+
 ## Cloud dashboard cutover
 
 Use the [route and control audit](CLOUD-FRONTEND-AUDIT.md) as the current inventory. Port 8769 serves the dashboard and proxies its relative cloud requests to the API-only Modal deployment. Deploy the same frontend to the brand domain when it is ready, with that domain’s Supabase return URL and R2 upload origin. Build and verify cloud behavior without any request to Studio.

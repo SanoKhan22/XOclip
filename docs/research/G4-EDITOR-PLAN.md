@@ -87,6 +87,13 @@ The same paragraph also now explains WHY `published` has no producer: publishing
 hosted equivalent under `saas/api/`, so the "Post it" control reaches only the local path. That is a G5 gap, and it is the
 concrete reason G4.5's fourth outcome event cannot fire.
 
+**Confirmed against the live database, 2026-12-13 (DG7.2).** `published` has exactly 0 rows in `clip_choice_events` while the
+other four kinds are recorded (`opened` 230, `impression` 150, `exported` 43, `download_requested` 6). The analysis above is
+correct and this measurement is the evidence for it, not a new defect. Two further gaps were found in the same pass and are
+recorded in `DEBUG-GOALS.md` under DG7.2: `score_version` is computed by `score_version_of()` but that function has no
+callers and the INSERT omits the column, and `scored_at` is absent from every artifact row because the deployed
+`xoclip-recorded-worker` predates the code that writes it.
+
 **A wrong count in my own correction.** The first version of the new heading said "two of its five slices carry a PARTIAL"
 while the table beneath listed three. Fixed. I mention it because it is the same failure as everything else this goal found -
 a summary that disagrees with its own detail - and it took ten seconds to check.

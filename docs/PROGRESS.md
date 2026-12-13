@@ -9,6 +9,23 @@ steps, verification, debugging, and agent handoffs.
 
 ## Up next
 
+**DG6 and DG7 closed 2026-12-13** (`docs/research/DEBUG-GOALS.md`), and they found a production bug that had made uploads
+impossible: `POST /uploads/{id}/finalize` returned 500 for every upload because the API's database role lacked `UPDATE` on
+`xoclip.upload_sessions`. Fixed by migration `0044`. The whole recorded pipeline now passes live, upload through downloaded
+MP4, with 0 console errors and 0 failed requests.
+
+Open items from that round, in the order they matter:
+
+1. **`xoclip-recorded-worker` is a stale deploy** (2026-12-07 00:16) and therefore predates `scored_at` (2026-12-11). No
+   artifact row has a score timestamp. The fix is `modal deploy`; the decision is the owner's.
+2. **`published` is declared as an evaluated outcome but never recorded** (0 rows). It needs a publishing action to attach
+   to, which does not exist yet.
+3. **`score_version` is computed and never written** — `score_version_of()` has no callers and the INSERT omits the column.
+4. **Part-level upload resume is untested.** The available file never failed mid-flight, so no completed part was skipped.
+5. **Keyboard navigation through the editor** was not re-exercised after the clip dialog began closing when the editor opens.
+6. **Owner checks for DG6 and DG7 are still to be done** — the tracker never ticks those, by rule.
+
+
 **G1 is complete and verified live** (2026-12-07). All three import paths clip and play: local MP4, unregistered
 public Twitch VOD at the 0–20 minute default, and public Google Drive. Resumable upload is proven against real R2
 with a byte-identical object after resume. `build.agree` is true at revision `977c9a4`.
