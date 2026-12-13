@@ -4,7 +4,7 @@ import { request } from "@/features/staging/staging-client";
 import { CAPTION_STYLES, LAYOUTS } from "./caption-style";
 import { ClipPlayer } from "./clip-player";
 import type { Revision } from "./edit-document";
-import { draftDocument, describeOutcome, isDirty, savedFrom, whatChanged, type SaveNotice } from "./quick-edit-draft.ts";
+import { draftDocument, describeOutcome, isDirty, prefersLivePreview, savedFrom, whatChanged, type SaveNotice } from "./quick-edit-draft.ts";
 import { Autosaver } from "./edit-autosave";
 import { prepareRevisionWrite, putRevision, type RevisionWrite } from "./edit-save.ts";
 import { pendingRetryMs, refreshAt } from "./proxy-grant";
@@ -26,7 +26,6 @@ export function QuickLayout({ path, token, active, media, children }: {
   const [selection, setSelection] = useState<string>();
   const [styleSelection, setStyleSelection] = useState<string>();
   const [hookSelection, setHookSelection] = useState<string>();
-  const [showLivePreview, setShowLivePreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -138,7 +137,6 @@ export function QuickLayout({ path, token, active, media, children }: {
         setSelection(undefined);
         setStyleSelection(undefined);
         setHookSelection(undefined);
-        setShowLivePreview(true);
         setFeedback(describeOutcome("saved", undefined, moved));
       } else if (outcome.kind === "conflict") {
         pending.current = undefined;
@@ -199,8 +197,15 @@ export function QuickLayout({ path, token, active, media, children }: {
 
   const source = grant?.url;
   const mediaUnavailable = media?.failed || Boolean(source && source === failedSource);
-  // Open the finished clip first. Switch to the source-based player only after a layout change.
-  const preview = active && showLivePreview && head && coverage && source && media && !mediaUnavailable ? (
+  // Draw the DOCUMENT, not the finished file (bug 1). The rendered MP4 has the heading and captions baked in at the previous
+  // export's coordinates, so opening on it meant a typed hook or a moved layer changed nothing until the creator pressed
+  // Apply - and then the screen refreshed to a file that was itself out of date. The editor always draws the document, and
+  // "matches Editor view identically" can only mean the same here. The finished clip stays as the fallback for when the
+  // source proxy cannot be drawn at all.
+  const livePreview = prefersLivePreview({
+    ready: Boolean(head), sourceAvailable: Boolean(coverage && source && media), sourceFailed: Boolean(mediaUnavailable),
+  }) && active;
+  const preview = livePreview && head && coverage && source && media ? (
     <ClipPlayer key={source} src={source} document={previewDocument ?? head.document} words={media.words} revision={head.revision}
       coverage={coverage}
       onMediaError={() => setFailedSource(source)} />
@@ -248,7 +253,7 @@ export function QuickLayout({ path, token, active, media, children }: {
         onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry loading layout</Button>}
       {feedback?.kind === "conflict" && <Button type="button" variant="quiet" disabled={loading}
         onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Load latest version</Button>}
-      {showLivePreview && mediaUnavailable && <>
+      {livePreview && mediaUnavailable && <>
         <p role="alert">The live preview couldn’t load. The last rendered clip is shown when available.</p>
         <Button type="button" variant="quiet" onClick={() => { setFailedSource(undefined); media?.retry(); }}>Retry live preview</Button>
       </>}

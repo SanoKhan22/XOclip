@@ -7,11 +7,10 @@
  * Why a debounce: each save is a new revision, and the export dedupe keys on revision. Per-change saving would make five
  * export identities out of one experiment with a dropdown.
  */
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  DEFAULT_LAYOUT, DEFAULT_STYLE, describeOutcome, draftDocument, isDirty, savedFrom, whatChanged,
-} from "./quick-edit-draft.ts";
+import { DEFAULT_LAYOUT, DEFAULT_STYLE, describeOutcome, draftDocument, isDirty, savedFrom, whatChanged, prefersLivePreview } from "./quick-edit-draft.ts";
 
 const DOC = {
   schema_version: 1,
@@ -102,4 +101,33 @@ test("every non-success outcome retains the selection", () => {
     assert.equal(describeOutcome(kind).retainSelection, true, kind);
     assert.equal(describeOutcome(kind).actionable, true, kind);
   }
+});
+
+test("the live preview is preferred whenever it can be built", () => {
+  // bug 1. The dialog used to open on the RENDERED file, which has the heading and captions baked in at the last export's
+  // coordinates - so typing a hook or moving a layer changed nothing on screen until Apply. The editor always draws the
+  // document; this makes the quick dialog do the same.
+  assert.equal(prefersLivePreview({ ready: true, sourceAvailable: true, sourceFailed: false }), true,
+    "an opened, loaded clip must draw its DOCUMENT, not the finished file");
+});
+
+test("the finished file is a fallback, not a starting state", () => {
+  // Only when the source proxy cannot be drawn: no revision yet, no source, or the last attempt failed.
+  assert.equal(prefersLivePreview({ ready: false, sourceAvailable: true, sourceFailed: false }), false);
+  assert.equal(prefersLivePreview({ ready: true, sourceAvailable: false, sourceFailed: false }), false);
+  assert.equal(prefersLivePreview({ ready: true, sourceAvailable: true, sourceFailed: true }), false,
+    "a source that already failed must not be tried again without the creator asking");
+});
+
+test("the quick dialog does not wait for a save before drawing the document", () => {
+  // The wiring, not the decision. `clip-layout.tsx` gated the live preview on a `showLivePreview` state that started false
+  // and flipped true only AFTER a successful save - so on open the dialog showed the rendered MP4, which has the text baked
+  // in at the previous export's coordinates. A pure function that nobody calls fixes nothing.
+  const source = readFileSync(new URL("./quick-layout.tsx", import.meta.url), "utf8");
+  const live = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  // Assigned FROM the decision, not merely mentioning it: `false && prefersLivePreview(...)` would satisfy a bare presence
+  // check while disabling the exact behaviour this is here to protect.
+  assert.match(live, /const livePreview = prefersLivePreview\(/, "the dialog must assign its preview from the shared decision");
+  assert.doesNotMatch(live, /const \[showLivePreview, setShowLivePreview\] = useState\(false\)/,
+    "a state that starts false is what made the finished file the opening view");
 });

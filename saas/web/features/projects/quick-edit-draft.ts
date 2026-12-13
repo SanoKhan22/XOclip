@@ -115,3 +115,25 @@ export function whatChanged(selection: QuickSelection, saved: SavedQuick): "Capt
   // them would be a lie about what was stored.
   return changed.length === 1 ? changed[0][0] : undefined;
 }
+
+/**
+ * Whether the preview should draw the DOCUMENT rather than the finished file (bug 1).
+ *
+ * The quick dialog used to open on the rendered MP4 and switch to the source-based player only after a save. The rendered file
+ * has the heading and captions BAKED IN at whatever coordinates the last export used, so typing a new hook or moving a layer
+ * changed nothing on screen until the creator pressed Apply - and then the screen refreshed to a file that was itself out of
+ * date. The editor never behaved that way: it always draws the document.
+ *
+ * The rule here is that the live preview wins whenever it CAN be built. The finished clip is a FALLBACK for when the source
+ * proxy is unavailable, not a starting state - that is the only reading of "matches Editor view identically".
+ */
+export function prefersLivePreview(state: {
+  /** A revision has loaded, so there is a document to draw. */
+  ready: boolean;
+  /** The source proxy and its words are available. */
+  sourceAvailable: boolean;
+  /** The live preview failed to load for this source, so drawing it again would fail again. */
+  sourceFailed: boolean;
+}): boolean {
+  return state.ready && state.sourceAvailable && !state.sourceFailed;
+}
