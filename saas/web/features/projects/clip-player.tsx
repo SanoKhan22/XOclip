@@ -317,7 +317,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     );
 
     if (!group) { if (order[0] === "captions") paintOverlay(); return; }
-    const line = layoutLine(group, { style, measure, capY, strong, at: atSeconds });
+    const line = layoutLine(group, { style, measure, capY, capX: capAt.x, strong, at: atSeconds });
     const outline = (style.outline * line.size) / style.size;
 
     for (const word of line.words) {
@@ -344,12 +344,18 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   }, [document, words, layout, style, intrinsic, resolved, geometry]);
 
   // Draw once when the fonts arrive, so the first painted frame is not in a fallback face.
+  //
+  // `draw` is deliberately NOT a dependency. It changes on every document change, so depending on it turned this into an
+  // always-repaint: every keystroke and every pointer move during a drag reset the scheduler and redrew the whole canvas.
+  // That is a cost, but worse it HID a real defect - the scheduler's own key omitted the caption and hook placement, so a drag
+  // would not have repainted on its own, and this effect was quietly doing the work instead. Reading through the ref keeps the
+  // effect about fonts while still painting with the current document.
   useEffect(() => {
     if (fontsReady && ready) {
       scheduler.current.reset();
-      draw(sourceSeconds(video.current?.currentTime ?? 0, coverage));
+      drawRef.current(sourceSeconds(video.current?.currentTime ?? 0, coverage));
     }
-  }, [fontsReady, ready, draw, coverage]);
+  }, [fontsReady, ready, coverage]);
 
   // The latest paint, reachable without being a dependency of the loops that call it.
   //
@@ -671,7 +677,11 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
             const groups = groupWords(shown, style.per);
             const group = activeGroup(groups, sourceSeconds(video.current?.currentTime ?? 0, coverage));
             if (!group) return null;
-            const line = layoutLine(group, { style, measure: measureText, capY: captionCentre(document, resolved).y, strong: new Set(), at: sourceSeconds(video.current?.currentTime ?? 0, coverage) });
+            // The SAME two anchors the painter uses. Laying this out at the frame centre while the paint used the stored x is
+            // what made a moved caption unpressable: the box was computed somewhere the words were not.
+            const capAtNow = captionCentre(document, resolved);
+            const line = layoutLine(group, { style, measure: measureText, capY: capAtNow.y, capX: capAtNow.x,
+                                            strong: new Set(), at: sourceSeconds(video.current?.currentTime ?? 0, coverage) });
             const left = Math.min(...line.words.map((w) => w.x - w.em * 0.5));
             const right = Math.max(...line.words.map((w) => w.x + w.em * 0.5));
             return { width: Math.max(120, right - left), height: Math.max(40, line.size * 1.2) };

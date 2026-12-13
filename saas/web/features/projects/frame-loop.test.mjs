@@ -10,6 +10,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { paintKey, needsPaint, FrameScheduler } from "./frame-loop.ts";
+import { layoutLine } from "./caption-layout.ts";
+import { CAPTION_STYLES } from "./caption-style.ts";
+
+const STYLE = CAPTION_STYLES.bounce;
+/** A fixed-width measure, so the assertion is about the anchor and not about font metrics. */
+const MEASURE = (text, font, size) => text.length * size * 0.55;
+const word = (text) => ({ id: text, w: text, s: 0, e: 1 });
+const group = (words) => words;
 
 function doc(over = {}) {
   return { schema_version: 1,
@@ -113,4 +121,25 @@ test("a heading that cannot be drawn is still part of the key", () => {
   const withHook = doc({ hook: { kind: "text", text: "A HEADING" } });
   const moved = doc({ hook: { kind: "text", text: "A HEADING" }, geometry: { hook: { x: 0.2, y: 0.1 } } });
   assert.notEqual(paintKey(withHook, words, 0.6), paintKey(moved, words, 0.6));
+});
+
+test("the preview draws the caption at its stored x, not always centred", () => {
+  // THE DRAG BUG, and the reason a press on the caption missed it. `layoutLine` laid every line out with
+  // `x = (FRAME_W - total) / 2` - the frame centre - regardless of the stored `geometry.caption.x`. So a caption the creator
+  // had moved to 0.35 was still DRAWN at 0.5, while the hit test looked for it at 0.35. Pressing the words hit nothing, the
+  // press fell through to play/pause, and the layer could not be grabbed at all.
+  const centred = layoutLine(group([word("An"), word("octopus")]), { style: STYLE, measure: MEASURE, capY: 1056, strong: new Set(), at: 0.6 });
+  const moved = layoutLine(group([word("An"), word("octopus")]), { style: STYLE, measure: MEASURE, capY: 1056, strong: new Set(), at: 0.6, capX: 0.35 * 1080 });
+  // Compare the SAME word in both layouts. Averaging the first and last word centres would be skewed by unequal word widths
+  // ("An" is two characters, "octopus" seven), which is a property of the font rather than of the placement.
+  const firstOf = (line) => line.words[0].x;
+  const shift = firstOf(moved) - firstOf(centred);
+  assert.ok(Math.abs(shift - (0.35 * 1080 - 540)) < 40,
+            `the line must move by the stored offset (-162 px), measured ${shift.toFixed(1)}`);
+  // And the default is genuinely centred: the line's own midpoint sits on 540.
+  const lineMid = (line) => {
+    const widths = line.words.map((w) => MEASURE(w.text, STYLE.font, w.em));
+    return (line.words[0].x - widths[0] / 2 + line.words.at(-1).x + widths.at(-1) / 2) / 2;
+  };
+  assert.ok(Math.abs(lineMid(centred) - 540) < 40, `default line midpoint ${lineMid(centred).toFixed(1)}, expected 540`);
 });

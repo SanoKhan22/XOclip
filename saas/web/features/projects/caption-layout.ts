@@ -143,6 +143,14 @@ export type LayoutLineOptions = {
   measure: Measure;
   /** Caption centre line in the 1920-tall frame. */
   capY: number;
+  /**
+   * Horizontal centre in frame pixels, when the creator has moved the line.
+   *
+   * Omitted means the frame centre, which is what every document before `geometry.caption` existed used. This is not cosmetic:
+   * the hit test places the caption's tappable box from the STORED value, so a line drawn at the centre while the hit test
+   * looked somewhere else could not be pressed at all - the press fell through to play/pause.
+   */
+  capX?: number;
   /** Words that should be drawn in the emphasised colour. */
   strong: Set<string>;
   /** Source time in seconds, for deciding which word is being said. */
@@ -151,7 +159,7 @@ export type LayoutLineOptions = {
 
 /** Place every word of one group exactly as the renderer would. */
 export function layoutLine(group: Word[], options: LayoutLineOptions): PaintedLine {
-  const { style, measure, capY, strong, at } = options;
+  const { style, measure, capY, capX, strong, at } = options;
   const font = style.font;
   const texts = group.map((w) => drawnText(w.w, style));
   const { size, shrunk } = fitSize(measure, style, font, texts);
@@ -163,7 +171,10 @@ export function layoutLine(group: Word[], options: LayoutLineOptions): PaintedLi
   // anchor plus the shift back down.
   const y = capY + capShiftOf(font, size);
 
-  let x = (FRAME_W - total) / 2;
+  // Centred on the stored x (default: the frame centre), and clamped inside the frame: text running off the picture is not a
+  // placement the preview should draw, and the export clamps identically.
+  const centreX = capX ?? FRAME_W / 2;
+  let x = Math.max(0, Math.min(FRAME_W - total, centreX - total / 2));
   const placed: PlacedWord[] = group.map((word, i) => {
     const text = texts[i];
     const width = measure(text, font, size);
