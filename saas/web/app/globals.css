@@ -1490,6 +1490,13 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .studio-inspector-dim-missing { grid-column: 1 / -1; color: var(--secondary); font-size: 11px; font-style: italic; }
 .studio-inspector-score span { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .studio-inspector-score small, .studio-inspector-reason p { color: var(--secondary); }
+/* The clip's own words, under the reason for picking it. Visually subordinate to the reason: the reason is the judgement,
+   this is the evidence, and the evidence is longer - a heading the same weight as "Why this clip" would make the panel read
+   as two competing blocks. The left rule marks it as quoted speech rather than more commentary. */
+.clip-spoken { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--line); }
+.clip-spoken h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.clip-spoken p { margin: 0; color: var(--secondary); font-size: 13px; line-height: 1.5; }
 .studio-inspector-score small { margin-left: 2px; font-size: 13px; }
 .studio-inspector-score meter { display: block; width: 100%; height: 10px; accent-color: var(--orange); }
 .studio-inspector-score meter::-webkit-meter-bar { background: var(--studio-control); border: 0; }

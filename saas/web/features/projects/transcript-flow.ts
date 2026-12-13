@@ -80,3 +80,29 @@ export function isSpoken(word: Word, playhead: number | null): boolean {
 export function pauseLabel(seconds: number): string {
   return `${seconds.toFixed(2)}s`;
 }
+
+/**
+ * The words actually spoken inside one clip, in source seconds, as readable text.
+ *
+ * The owner asked for the clip's own transcript under "Why this clip", so the panel says what is said rather than only what
+ * the model thought of it. Two rules make that honest:
+ *
+ *   - Only words inside `[start, end)` are included, so a 20-second clip shows 20 seconds of speech and not the paragraph
+ *     around it. A word that STRADDLES the boundary is kept: a clip that begins mid-sentence would otherwise open with a
+ *     fragment missing its first word, which reads as a transcription error rather than a cut.
+ *   - Words are joined with spaces and sentences are NOT re-punctuated. The transcript is a record of what was said; adding
+ *     full stops the speaker did not say would make the panel a summary wearing a transcript's clothes.
+ */
+export function clipTranscript(
+  words: Word[], window: { start?: number; end?: number } | undefined,
+): string {
+  if (!words.length) return "";
+  const start = window?.start;
+  const end = window?.end;
+  const inside = words.filter((word) => {
+    if (typeof end === "number" && word.s >= end) return false;
+    if (typeof start === "number" && word.e <= start) return false;
+    return true;
+  });
+  return inside.map((word) => word.w).join(" ").replace(/\s+/g, " ").trim();
+}

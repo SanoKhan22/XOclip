@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PAUSE_FLOOR, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow.ts";
+import { PAUSE_FLOOR, clipTranscript, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow.ts";
 
 const W = (id, w, s, e) => ({ id, w, s, e });
 
@@ -67,4 +67,30 @@ test("a word is spoken once the playhead reaches its end", () => {
 test("a pause reads as seconds with two decimals", () => {
   assert.equal(pauseLabel(0.59), "0.59s");
   assert.equal(pauseLabel(1), "1.00s");
+});
+
+test("a clip's transcript is only the words inside its own range", () => {
+  // The owner's rule: "if the clip is 20sec we will only show that transcript". A clip is a window on the source, so the
+  // panel must show the window and not the paragraph around it.
+  const words = [
+    W("a", "before", 0.0, 0.9), W("b", "inside", 1.0, 1.5), W("c", "more", 1.6, 2.0),
+    W("d", "after", 2.1, 2.9),
+  ];
+  assert.equal(clipTranscript(words, { start: 1.0, end: 2.05 }), "inside more");
+
+  // No window means the whole transcript, which is what an unfiltered source should read as.
+  assert.equal(clipTranscript(words, undefined), "before inside more after");
+  assert.equal(clipTranscript([], { start: 0, end: 9 }), "");
+});
+
+test("a word straddling the clip edge is kept, and a word fully outside is not", () => {
+  // A clip that starts mid-sentence would otherwise open with a fragment missing its first word, which reads as a
+  // transcription error rather than a cut. The boundary test is on the word's END for the start and its START for the end.
+  const words = [
+    W("a", "halfway", 0.5, 1.4),   // starts before 1.0, ends after it -> kept
+    W("b", "gone", 0.0, 0.9),      // ends before 1.0 -> dropped
+    W("c", "straddles", 2.9, 3.6), // starts before 3.0, ends after -> kept
+    W("d", "later", 3.4, 4.0),     // starts after 3.0 -> dropped
+  ];
+  assert.equal(clipTranscript(words, { start: 1.0, end: 3.0 }), "halfway straddles");
 });

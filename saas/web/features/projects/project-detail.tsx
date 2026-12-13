@@ -13,6 +13,7 @@ import { formatTime, loadLocalProject, localProject, type LocalJob } from "./loc
 import { LocalClipControls } from "./local-clip-controls";
 import { FULL_EDITOR, QUICK_DIALOG } from "./inspector-ownership";
 import { RecordedTranscript } from "./recorded-transcript";
+import { clipTranscript } from "./transcript-flow";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
 import { ClipTimeline } from "./clip-timeline";
 import type { AudioInput, OverlayInput } from "./edit-operations";
@@ -646,7 +647,29 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                 <p>{selected.description || "No description yet."}</p>
               </div>
               {!!selected.hashtags?.length && <p className="clip-details-tags">{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
-              {hostedMedia && selected.local?.reason && <div className="studio-inspector-reason"><h3>Why this clip</h3><p>{selected.local.reason}</p></div>}
+              {hostedMedia && selected.local?.reason && <div className="studio-inspector-reason">
+                <h3>Why this clip</h3>
+                <p>{selected.local.reason}</p>
+                {/* What is actually SAID in this clip, under the reason for it. `clipTranscript` keeps only the words inside
+                    the clip's own range, so a 20-second clip shows 20 seconds of speech - the owner's rule - rather than the
+                    surrounding paragraph. Rendered only when the transcript has loaded and holds something for this clip,
+                    so a clip with no words does not leave an empty heading behind. */}
+                {(() => {
+                  const spoken = clipTranscript(quickMedia?.words ?? [], { start: selected.local?.start, end: selected.local?.end });
+                  return spoken ? (
+                    <div className="clip-spoken">
+                      <h4>Transcript
+                        <button type="button" className="clip-details-copy" aria-label="Copy the transcript"
+                          title="Copy the transcript"
+                          onClick={() => { void navigator.clipboard?.writeText(spoken); setMessage("Transcript copied."); }}>
+                          <Copy size={14} aria-hidden="true" />
+                        </button>
+                      </h4>
+                      <p>{spoken}</p>
+                    </div>
+                  ) : null;
+                })()}
+              </div>}
               {message && <p role="status">{message}</p>}
             </div>
             <div className="clip-actions-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip actions" : undefined}>
