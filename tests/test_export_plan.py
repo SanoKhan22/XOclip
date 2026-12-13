@@ -185,3 +185,56 @@ class WordIdTests(unittest.TestCase):
                            settings={"style": "hype", "layout": "zoom"})
         self.assertEqual(plan.style, "clean")
         self.assertEqual(plan.layout, "crop")
+
+
+class TextPlacementReachesTheExportTests(unittest.TestCase):
+    """The exported file must burn the caption and hook positions the creator set (DG4.1 / bug 2).
+
+    `render.py` reads `clip["geometry"]["caption"]` and `clip["geometry"]["hook"]` and honours them - `test_export_decoded`
+    proves that against a decoded frame. What this file pins is the link BEFORE that: `clip_from_plan` builds the dict the
+    renderer receives, and it never copied `geometry` at all. So every export rendered at the layout's default positions no
+    matter where the creator had dragged either layer, while the editor and the API both held the new coordinates. The screen
+    said "exported" and the file was of the old placement.
+    """
+
+    def _plan(self, geometry):
+        from saas.workers.export import plan_export
+        document = {
+            "schema_version": 1,
+            "segments": [{"source_start_us": 0, "source_end_us": 3_900_000, "output_start_us": 0}],
+            "captions": {"hidden": [], "text": {}},
+            "geometry": geometry,
+            "audio": {}, "overlay": None, "source": {}, "marks": [],
+            "hook": {"kind": "text", "text": "STAY CONSISTENT"},
+        }
+        # `source_words` is the stored transcript, a LIST of word dicts in source seconds.
+        return plan_export(document, [{"id": "w1", "w": "hello", "s": 0.0, "e": 0.6}],
+                           hook="STAY CONSISTENT", settings={"style": "bounce", "layout": "blur", "captions": True})
+
+    def test_the_plan_carries_the_placement(self):
+        plan = self._plan({"caption": {"x": 0.35, "y": 0.55}, "hook": {"x": 0.7, "y": 0.08, "scale": 1.4}})
+        self.assertEqual(plan.geometry.get("caption"), {"x": 0.35, "y": 0.55})
+        self.assertEqual(plan.geometry.get("hook"), {"x": 0.7, "y": 0.08, "scale": 1.4})
+
+    def test_the_clip_dict_the_renderer_receives_has_it(self):
+        # This is the actual handoff: `render.py` reads `clip["geometry"]`, so a plan field alone would not be enough.
+        from saas.workers.export import clip_from_plan
+        clip = clip_from_plan(self._plan({"caption": {"x": 0.35, "y": 0.55}, "hook": {"x": 0.7, "y": 0.08}}))
+        self.assertEqual(clip["geometry"]["caption"], {"x": 0.35, "y": 0.55})
+        self.assertEqual(clip["geometry"]["hook"], {"x": 0.7, "y": 0.08})
+
+    def test_a_document_without_placement_still_exports(self):
+        # Optional: absent means the layout's own placement, which is every clip written before the fields existed.
+        from saas.workers.export import clip_from_plan
+        clip = clip_from_plan(self._plan({}))
+        self.assertFalse(clip["geometry"].get("caption"))
+        self.assertFalse(clip["geometry"].get("hook"))
+
+    def test_the_placement_survives_a_base_override(self):
+        # `clip_from_plan` merges over a base dict of the stored artifact fields. A base carrying a stale `geometry` must not
+        # win: the DOCUMENT is authoritative, which is the same precedence the rest of the plan uses.
+        from saas.workers.export import clip_from_plan
+        clip = clip_from_plan(self._plan({"caption": {"x": 0.35, "y": 0.55}}),
+                              {"geometry": {"caption": {"x": 0.5, "y": 0.7}}, "title": "keep me"})
+        self.assertEqual(clip["geometry"]["caption"], {"x": 0.35, "y": 0.55})
+        self.assertEqual(clip["title"], "keep me")

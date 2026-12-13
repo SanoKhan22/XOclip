@@ -60,6 +60,10 @@ class ExportPlan:
     crop: dict | None = None
     # Fades and a gain trim (G3.5.3), already validated by `edl.py`. Empty means the audio is untouched.
     audio: dict | None = None
+    # Where the creator put the captions and the heading (DG4.1), already normalised by `edl.py`. Absent means the layout's own
+    # placement. Without this the renderer fell back to the defaults for EVERY export, so a moved layer appeared at its old
+    # position in the file while the editor showed the new one.
+    geometry: dict | None = None
 
 
 def _crop_of(geometry: dict) -> dict | None:
@@ -202,6 +206,9 @@ def plan_export(document: dict, source_words: list[dict], *, hook: str = "",
         overlay=document.get("overlay"),
         crop=_crop_of(geometry),
         audio=dict(document.get("audio") or {}),
+        # The two PLACEMENT keys only. `style`, `layout`, `aspect` and `resolution` are already resolved into their own plan
+        # fields above, and `crop` has its own; copying the whole block would duplicate them and let the two disagree.
+        geometry={key: geometry[key] for key in ("caption", "hook") if geometry.get(key)},
     )
 
 
@@ -216,6 +223,10 @@ def clip_from_plan(plan: ExportPlan, base: dict | None = None) -> dict:
                 captions=plan.captions, hook=plan.hook,
                 highlight_words=list(plan.highlight_words),
                 overlay=plan.overlay, crop=plan.crop, audio=plan.audio,
+                # `render.py` reads `clip["geometry"]["caption"]` / `["hook"]`. This is the handoff that was missing, so the
+                # plan could have carried the placement and the file would still have ignored it. Set unconditionally (to the
+                # plan's value, which may be empty) so a stale `geometry` in `base` cannot win: the document is authoritative.
+                geometry=dict(plan.geometry or {}),
                 frame_size=list(plan.frame_size) if plan.frame_size else None)
     # `plan.words` are in OUTPUT seconds. A single-segment clip renders through the plain seek path, so `pieces` stays
     # absent (that path is unchanged), but the CAPTION clock still has to be the output one - otherwise every word stamp

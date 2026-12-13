@@ -19,11 +19,18 @@ import { captionLines, type Word } from "./caption-painter.ts";
  */
 export function paintKey(document: EditDocument, words: Word[], atSeconds: number): string {
   const lines = captionLines(document, words, atSeconds);
-  const style = (document.geometry as Record<string, unknown>).caption_style ?? "";
-  const crop = (document.geometry as Record<string, unknown>).crop ?? "";
+  const geometry = (document.geometry ?? {}) as Record<string, unknown>;
+  const style = geometry.caption_style ?? "";
+  const crop = geometry.crop ?? "";
+  // The caption's and the heading's stored PLACEMENT belong here too (DG4.1). They were missing, so dragging either layer
+  // produced an identical key, `FrameScheduler.due` answered "nothing changed", and the canvas kept the caption drawn at its
+  // old position while the video played on - the owner's "captions freeze on a single word" report. The picture genuinely
+  // changes, so the key has to.
+  const caption = geometry.caption ?? null;
+  const hook = geometry.hook ?? null;
   // The overlay is part of what gets painted: without it here, editing a text layer while its time range is on screen
   // would not repaint, and the change would appear only after a seek.
-  return JSON.stringify({ lines, style, crop, overlay: document.overlay ?? null });
+  return JSON.stringify({ lines, style, crop, caption, hook, overlay: document.overlay ?? null });
 }
 
 /** Whether the key differs from the last one painted. `null` last means nothing has been painted yet. */

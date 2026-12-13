@@ -56,16 +56,30 @@ class RenderedFileDecodesTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = Path(cls.tmp.name)
-        cls.clip = {
-            "start": 0.0, "end": 3.0, "style": "bounce", "layout": "blur", "captions": True,
-            "hook": "STAY CONSISTENT",
+        # The clip dict is built through the REAL export pipeline - plan_export then clip_from_plan - not by hand.
+        #
+        # That distinction is the bug this file now guards. It used to hand `render_clip` a dict with `geometry` in it, which
+        # proved the RENDERER honours a placement and said nothing about the export path. `clip_from_plan` was meanwhile
+        # dropping `geometry` entirely, so every real export rendered at the layout defaults while this test stayed green. A
+        # test that skips the wiring proves the wiring works only by accident.
+        from saas.workers.export import clip_from_plan, plan_export
+        from studio import render
+
+        cls.document = {
+            "schema_version": 1,
+            "segments": [{"source_start_us": 0, "source_end_us": 3_000_000, "output_start_us": 0}],
+            "captions": {"hidden": [], "text": {}},
             # A placement no layout default would produce: the caption low and left of centre, the hook well right of centre
             # and slightly larger. If the export ignores `geometry`, the picture lands somewhere else and these fail.
             "geometry": {"caption": {"x": 0.35, "y": 0.55}, "hook": {"x": 0.7, "y": 0.08, "scale": 1.4}},
+            "audio": {}, "overlay": None, "source": {}, "marks": [],
+            "hook": {"kind": "text", "text": "STAY CONSISTENT"},
         }
-        cls.words = [{"w": "hello", "s": 0.0, "e": 0.7}, {"w": "world", "s": 0.7, "e": 1.4}]
-
-        from studio import render
+        plan = plan_export(cls.document,
+                           [{"id": "w1", "w": "hello", "s": 0.0, "e": 0.7}, {"id": "w2", "w": "world", "s": 0.7, "e": 1.4}],
+                           settings={"style": "bounce", "layout": "blur", "captions": True})
+        cls.clip = clip_from_plan(plan)
+        cls.words = list(plan.words)
         cls.files = render.render_clip(SOURCE, cls.out, "decoded", cls.clip, cls.words, 640, 360)
         cls.video = cls.out / cls.files["file"]
 
@@ -85,6 +99,11 @@ class RenderedFileDecodesTests(unittest.TestCase):
                         "-frames:v", "1", "-y", str(out)], capture_output=True, timeout=120, check=True)
         self.assertTrue(out.exists(), "a frame must be extractable from the finished file")
         return out
+
+    def test_the_export_path_carried_the_placement_to_the_renderer(self):
+        # Fails with the CAUSE, before any pixel is measured, when `clip_from_plan` stops forwarding `geometry`.
+        self.assertEqual(self.clip["geometry"]["caption"], {"x": 0.35, "y": 0.55})
+        self.assertEqual(self.clip["geometry"]["hook"], {"x": 0.7, "y": 0.08, "scale": 1.4})
 
     def test_the_file_is_a_real_mp4_of_the_requested_length(self):
         text = self._probe()

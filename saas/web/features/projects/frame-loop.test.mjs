@@ -82,3 +82,35 @@ test("a forced repaint overrides the key check", () => {
   s.due("a");
   assert.equal(s.due("a", true), true);
 });
+
+test("moving the caption changes the key, so a drag repaints", () => {
+  // THE FREEZE. `paintKey` listed the style and the crop but not the caption's or the heading's stored PLACEMENT, so dragging
+  // either one produced the same key and `FrameScheduler.due` skipped the repaint. The caption stayed drawn where it was
+  // while the video kept playing - the owner's "captions freeze on a single word" report. The paint genuinely changes, so the
+  // key must change with it.
+  const moved = doc({ geometry: { caption: { x: 0.35, y: 0.55 } } });
+  assert.notEqual(paintKey(doc(), words, 0.6), paintKey(moved, words, 0.6),
+                  "a moved caption is a different picture and must be repainted");
+});
+
+test("resizing the caption changes the key", () => {
+  const bigger = doc({ geometry: { caption: { x: 0.5, y: 0.7, size: 0.2 } } });
+  const plain = doc({ geometry: { caption: { x: 0.5, y: 0.7 } } });
+  assert.notEqual(paintKey(plain, words, 0.6), paintKey(bigger, words, 0.6));
+});
+
+test("moving or scaling the heading changes the key", () => {
+  const moved = doc({ geometry: { hook: { x: 0.7, y: 0.1 } } });
+  const scaled = doc({ geometry: { hook: { x: 0.5, y: 0.1, scale: 1.4 } } });
+  assert.notEqual(paintKey(doc(), words, 0.6), paintKey(moved, words, 0.6),
+                  "a moved heading is a different picture");
+  assert.notEqual(paintKey(moved, words, 0.6), paintKey(scaled, words, 0.6),
+                  "a resized heading is a different picture");
+});
+
+test("a heading that cannot be drawn is still part of the key", () => {
+  // The heading is drawn even in a stretch with no words, so its change must force a repaint there too.
+  const withHook = doc({ hook: { kind: "text", text: "A HEADING" } });
+  const moved = doc({ hook: { kind: "text", text: "A HEADING" }, geometry: { hook: { x: 0.2, y: 0.1 } } });
+  assert.notEqual(paintKey(withHook, words, 0.6), paintKey(moved, words, 0.6));
+});
