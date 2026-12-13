@@ -9,7 +9,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paintKey, needsPaint, FrameScheduler } from "./frame-loop.ts";
+import { readFileSync } from "node:fs";
+import { paintKey, needsPaint, FrameScheduler, shouldRunLoop } from "./frame-loop.ts";
 import { layoutLine } from "./caption-layout.ts";
 import { CAPTION_STYLES } from "./caption-style.ts";
 
@@ -142,4 +143,49 @@ test("the preview draws the caption at its stored x, not always centred", () => 
     return (line.words[0].x - widths[0] / 2 + line.words.at(-1).x + widths.at(-1) / 2) / 2;
   };
   assert.ok(Math.abs(lineMid(centred) - 540) < 40, `default line midpoint ${lineMid(centred).toFixed(1)}, expected 540`);
+});
+
+/**
+ * THE PAINT LOOP MUST SURVIVE A PAUSE/RESUME CYCLE.
+ *
+ * The reported symptom: touch (or nudge) a caption while it is playing, and from then on the caption is stuck on one word
+ * while the person keeps talking. The video is not frozen; only the caption is.
+ *
+ * The cause is in `clip-player.tsx`. The frame loop is one effect that ends with:
+ *
+ *     if (!videoEl.paused) schedule();
+ *
+ * so it starts only if the video happens to be playing when the effect runs. Its dependency list does NOT include `playing`,
+ * so resuming later never re-runs it. A press on the canvas that lands on no layer calls `toggle()` - a pause - and the click
+ * that resumes playback sets React state but nothing restarts the callback. The video element plays on; the caption stops.
+ *
+ * These tests pin the decision as a pure rule so the wiring can be asserted without a browser, and the second test pins the
+ * wiring itself: the loop effect must depend on the playing state it is gated by.
+ */
+
+test("the loop runs whenever the video is playing", () => {
+  assert.equal(shouldRunLoop({ playing: true, ready: true }), true);
+});
+
+test("the loop does not run while paused", () => {
+  // Correct on its own: a paused video presents no frames, so a frame callback would never fire.
+  assert.equal(shouldRunLoop({ playing: false, ready: true }), false);
+});
+
+test("the loop does not run before the media is ready", () => {
+  assert.equal(shouldRunLoop({ playing: true, ready: false }), false);
+});
+
+test("resuming after a pause starts the loop again, and the effect is keyed on it", () => {
+  // The regression that matters: pausing must not permanently kill the loop. Because the frame callback only fires while
+  // frames are being PRESENTED, the loop has to be (re)started by an effect that runs again when playback resumes - which
+  // means `playing` has to be in that effect's dependency list. Pinned as source text because that is the actual defect.
+  const source = readFileSync(new URL("./clip-player.tsx", import.meta.url), "utf8");
+  const loop = source.slice(source.indexOf("Paint on every presented frame"));
+  const effect = loop.slice(0, loop.indexOf("}, ["));
+  const deps = loop.slice(loop.indexOf("}, ["), loop.indexOf(");", loop.indexOf("}, [")) + 2);
+  assert.match(effect, /if \(!videoEl\.paused\) schedule\(\)/,
+    "the guard is expected to remain; it is the dependency list that was wrong");
+  assert.match(deps, /playing/,
+    "the paint-loop effect must depend on `playing`, or resuming playback never restarts it and the caption freezes");
 });

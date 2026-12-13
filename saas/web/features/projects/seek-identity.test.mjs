@@ -101,6 +101,13 @@ test("the play loop does not restart for state it only reads", () => {
     assert.doesNotMatch(deps, new RegExp(`\\b${forbidden}\\b`),
       `\`${forbidden}\` in the play loop's deps restarts the frame callback while the clip is playing`);
   }
-  assert.equal(deps.replace(/^\}, \s*/, "").replace(/\s+/g, " ").trim(), "[ready, coverage, bounds, onEnded]",
-    "the loop restarts only when the media becomes ready or the edit window changes");
+  // `playing` IS allowed - and required. It is not like `position` or `draw`: it changes only on a play/pause TRANSITION, not
+  // several times a second, so restarting the loop on it costs one teardown per press rather than one per tick.
+  //
+  // It is also the fix for the reported freeze. The loop only registers a frame callback while frames are being presented, so a
+  // pause and resume has to re-run the effect that starts it. Without `playing` in this list the guard was evaluated once, and
+  // a press that paused the canvas left the caption stuck on its last word for the rest of the clip.
+  const allowed = deps.replace(/^\}, \s*/, "").replace(/\s+/g, " ").trim();
+  assert.equal(allowed, "[playing, ready, coverage, bounds, onEnded]",
+    "the loop restarts when playback starts or stops, when the media becomes ready, or when the edit window changes");
 });

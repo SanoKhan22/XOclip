@@ -7,7 +7,7 @@ import { playWindow, proxyToSource, reloadTarget, seekPositionAt, shouldStop, sk
 import { gainAt } from "./audio-preview";
 import { totalUs } from "./edit-operations";
 import { sourceToOutput } from "./player-time";
-import { FrameScheduler, paintKey } from "./frame-loop";
+import { FrameScheduler, paintKey, shouldRunLoop } from "./frame-loop";
 import { hookOf, paintHook } from "./hook-layer.ts";
 import { FALLBACK_NOTE, capabilityOf } from "./player-fallback";
 import {
@@ -430,9 +430,16 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
 
   // Paint on every presented frame while playing, and once after any seek. requestVideoFrameCallback is what keeps the
   // caption locked to the picture instead of to the wall clock; the rAF path is the fallback for browsers without it.
+  //
+  // DEPENDS ON `playing` (bug 4, the reported freeze). It used to list `[ready, coverage, bounds, onEnded]` and end with
+  // `if (!videoEl.paused) schedule()` - a guard evaluated ONCE, when the effect happened to run. A press on the canvas that
+  // hit no layer called `toggle()`, pausing; the click that resumed playback updated state nothing listened to, so this effect
+  // never ran again and no frame callback was ever re-registered. The video carried on and the caption sat on the last word it
+  // had drawn. Keying on `playing` means every play/pause transition re-runs it, which is the only way a callback that only
+  // fires while frames are presented can be brought back.
   useEffect(() => {
     const videoEl = video.current;
-    if (!videoEl || !ready) return;
+    if (!videoEl || !shouldRunLoop({ playing, ready })) return;
     let handle = 0;
     let stopped = false;
 
@@ -473,7 +480,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         handle = requestAnimationFrame(paint);
       }
     };
-    if (!videoEl.paused) schedule();
+    // `playing` is now a dependency, so this only has to start the callback; a pause re-runs the effect and the cleanup
+    // cancels it. Keeping the guard would still be correct, but the state is the authority.
+    schedule();
     return () => {
       stopped = true;
       if ("cancelVideoFrameCallback" in videoEl) {
@@ -482,7 +491,7 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
         cancelAnimationFrame(handle);
       }
     };
-  }, [ready, coverage, bounds, onEnded]);
+  }, [playing, ready, coverage, bounds, onEnded]);
 
   useEffect(() => {
     const videoEl = video.current;

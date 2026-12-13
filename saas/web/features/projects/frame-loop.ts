@@ -53,3 +53,22 @@ export class FrameScheduler {
     this.last = null;
   }
 }
+
+/**
+ * Whether the caption paint loop should be running.
+ *
+ * The loop is driven by `requestVideoFrameCallback`, which only fires while frames are being PRESENTED - so it must not run for
+ * a paused video, and it cannot run before the media is ready.
+ *
+ * This exists as a function because the bug it guards was one word long. The loop effect ended with
+ *
+ *     if (!videoEl.paused) schedule();
+ *
+ * and listed `[ready, coverage, bounds, onEnded]` in its dependencies. `playing` was React state (`onPlay` set it) but the
+ * effect never depended on it, so the guard was evaluated ONCE. A press on the canvas that hit no layer called `toggle()` -
+ * a pause - and the click that resumed playback updated state that nothing listened to. The video carried on, the caption
+ * stopped on whatever word it had drawn last, and it stayed there for the rest of the clip.
+ */
+export function shouldRunLoop(state: { playing: boolean; ready: boolean }): boolean {
+  return state.ready && state.playing;
+}
