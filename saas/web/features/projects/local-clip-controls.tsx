@@ -225,13 +225,20 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       </section>
       </fieldset>
       <section className="clip-control-section">
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" disabled={marksDisabled} aria-pressed={isFavourite}
-            onClick={() => void toggleFavourite()}><Heart size={15} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /> {isFavourite ? "Remove from favourites" : "Add to favourites"}</Button>
-          <Button type="button" variant="secondary" disabled={marksDisabled} aria-expanded={showCollections} onClick={() => {
-            setCollections((library?.collections ?? []).filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
-            setShowCollections(!showCollections);
-          }}><Folder size={15} aria-hidden="true" /> Add to a collection</Button>
+        {/* Icon-only, matching the marks already on every clip card ("we already have this in clip section"). Two labelled
+            buttons took a whole row of the panel for actions whose icons are already learned, and the panel's width is the
+            scarcest space on the screen. `aria-label` and `title` carry the words instead of visible text, so the meaning is
+            not lost to a screen reader or a hover. */}
+        <div className="clip-mark-row">
+          <Button type="button" variant="secondary" className="clip-mark-button" disabled={marksDisabled} aria-pressed={isFavourite}
+            aria-label={isFavourite ? "Remove from favourites" : "Add to favourites"}
+            title={isFavourite ? "Remove from favourites" : "Add to favourites"}
+            onClick={() => void toggleFavourite()}><Heart size={16} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /></Button>
+          <Button type="button" variant="secondary" className="clip-mark-button" disabled={marksDisabled} aria-expanded={showCollections}
+            aria-label="Add to a collection" title="Add to a collection" onClick={() => {
+              setCollections((library?.collections ?? []).filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
+              setShowCollections(!showCollections);
+            }}><Folder size={16} aria-hidden="true" /></Button>
         </div>
         {showCollections && <div className="storage-note clip-edit-fields">
           <h3>Add this clip to a collection</h3>

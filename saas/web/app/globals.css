@@ -204,6 +204,11 @@ a, button { cursor: pointer; }
 .clip-mark[aria-pressed=true] { color: #ff5d5d; }
 .clip-mark:disabled { opacity: .5; cursor: default; }
 .clip-mark:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+/* The same two marks, in the clip panel rather than on the cover. They are square and icon-only so the pair reads as a pair of
+   toggles; `aria-pressed` fills the heart, which is the only state the icon itself can show. */
+.clip-mark-row { display: flex; align-items: center; gap: 6px; }
+.clip-mark-button { width: 34px; min-height: 34px; padding: 0; }
+.clip-mark-button[aria-pressed="true"] { color: var(--bad); border-color: var(--bad); }
 
 /* The row the reference puts under the picture: score, then the actions as icons. */
 .clip-bar { display: flex; align-items: center; gap: 4px; padding: 9px 10px 0; }
