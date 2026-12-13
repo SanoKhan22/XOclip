@@ -69,26 +69,28 @@ test("the score panel shows a letter per dimension and one for the total", async
 
   // The tooltip now carries the NUMBER as well as the sentence, because the letter replaced the "/10" fraction on screen and
   // 8/10 and 9/10 are the same letter. Asserted in full so a later edit cannot quietly drop the score back out.
+  // A dimension of n/10 is n*10 on the total's scale, so the rows land on 90, 90, 60 and 80 - which on the five-point
+  // ladder are A+, A+, D+ and B+. The 60 row is the one that catches a missing /10 -> /100 conversion.
   expect(shown).toEqual([
-    { label: "Hook", grade: "A", note: null, title: "Hook: A (9/10) - Cube poop is bizarre and grabs attention immediately." },
-    { label: "Flow", grade: "A", note: null, title: "Flow: A (9/10) - Explains what, why, and ends with a punchline." },
-    // 6/10 is 60/100, which is a C. This is the row that catches a missing /10 -> /100 conversion.
-    { label: "Value", grade: "C", note: null, title: "Value: C (6/10) - Not gaming content, but strong standalone short-form." },
-    { label: "Trend", grade: "B", note: null, title: "Trend: B (8/10) - Gross animal facts trend well on TikTok and Reels." },
+    { label: "Hook", grade: "A+", note: null, title: "Hook: A+ (9/10) - Cube poop is bizarre and grabs attention immediately." },
+    { label: "Flow", grade: "A+", note: null, title: "Flow: A+ (9/10) - Explains what, why, and ends with a punchline." },
+    { label: "Value", grade: "D+", note: null, title: "Value: D+ (6/10) - Not gaming content, but strong standalone short-form." },
+    { label: "Trend", grade: "B+", note: null, title: "Trend: B+ (8/10) - Gross animal facts trend well on TikTok and Reels." },
   ]);
 
   // The explanations are not deleted, they moved to the tooltip: the row must still carry its sentence.
   for (const row of shown) expect(row.title, `${row.label} lost its explanation`).toBeTruthy();
 
   // The total carries its own letter, which is what gives a grade to the 74 clips that predate the four dimensions.
-  // 86 sits in the B band's top five (85-89), so it is a B+. That is the owner's "after 85 => B+" doing its job, and it is
-  // also why every judged clip in the corpus grades B or B+ rather than reaching A.
-  await expect(dialog.locator(".studio-inspector-total-grade")).toHaveText("B+");
+  // 86 sits in the A band (85-89), so the total reads A. Under the earlier "top five of each wider band" rule it read B+,
+  // which is exactly the boundary the ladder moved.
+  await expect(dialog.locator(".studio-inspector-total-grade")).toHaveText("A");
 
   // Colour is the only thing that distinguishes the bands at a glance, so each band must actually differ.
   const colours = await rows.evaluateAll((items) => items.map((li) => {
     const el = li.querySelector(".studio-inspector-dim-grade");
     return el ? getComputedStyle(el).color : "none";
   }));
-  expect(new Set(colours).size, `A/C/B should not all paint the same colour: ${colours.join(", ")}`).toBe(3);
+  // A+ and B+ are green and ink, D+ is orange - three distinct colours.
+  expect(new Set(colours).size, `A+/D+/B+ should not all paint the same colour: ${colours.join(", ")}`).toBe(3);
 });

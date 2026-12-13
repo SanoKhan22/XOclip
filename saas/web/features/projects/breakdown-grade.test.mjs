@@ -1,109 +1,113 @@
 /**
  * Letter grades for the score panel.
  *
- * The owner asked for the four dimension lines to become grades instead of four sentences, because the panel took too much
- * room. The bands are his: A from 90, B from 70, C from 50, and everything below 50 is D.
+ * The owner asked for the four explanation lines to become grades, because they took too much room. He then fixed the
+ * ladder: "90-100 A+, 85 to 89 A, 80 to 84 B+, . . . go with that". So the bands are a fixed FIVE points wide, laid out
+ * from the top down:
  *
- * These tests pin the BOUNDARIES, because an off-by-one here is invisible on screen - a clip at exactly 70 reading "C"
- * instead of "B" looks like a different judgement, not a bug.
+ *   A+  90-100      A   85-89       B+  80-84       B   75-79
+ *   C+  70-74       C   65-69       D+  60-64       D   0-59
+ *
+ * The ladder has eight labels and five-point steps, so it reaches down to 60 and then runs out. His earlier rule - "50 or
+ * less is D till zero" - settles the remainder: D is the floor and absorbs everything below it rather than the panel
+ * printing nothing for a weak clip.
+ *
+ * These tests pin the BOUNDARIES, because an off-by-one here is invisible on screen: a clip at exactly 85 reading "B+"
+ * instead of "A" looks like a different judgement, not a bug.
  */
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { gradeOf, gradeOfDimension } from "./breakdown-grade.ts";
 
-test("the band floors the owner set", () => {
-  // CORRECTED: the owner first said "below 50 is D", then "50 or less is D till zero". The second is current, so 50 is a D
-  // and the C band starts at 51. Recorded here because the two readings differ by exactly one point and only one of them is
-  // the rule now in force.
-  assert.equal(gradeOf(100), "A+");
-  assert.equal(gradeOf(90), "A", "90 is the bottom of A");
-  assert.equal(gradeOf(89), "B+");
-  assert.equal(gradeOf(70), "B", "70 is the bottom of B");
-  assert.equal(gradeOf(69), "C+");
-  assert.equal(gradeOf(51), "C", "51 is the bottom of C");
-  assert.equal(gradeOf(50), "D+", "50 or less is D, and 50 is the top of D so it carries the plus");
-  assert.equal(gradeOf(0), "D", "a zero is a D, not a missing grade");
-});
-
-test("the two anchors the owner gave, exactly", () => {
-  // He said "after 85 => B+, 95 => A+". Both are reproduced by one rule: the top 5 points of a band carry the plus. That is
-  // not a coincidence - 90+5 = 95 and 70+(19-15) ... it is 85 because the B band runs 70-89 and its top five are 85-89.
-  assert.equal(gradeOf(95), "A+", "95 must be A+");
-  assert.equal(gradeOf(85), "B+", "85 must be B+");
-  // And the same rule applied to the two bands below, which is what "same for others" asks for.
-  assert.equal(gradeOf(65), "C+");
-  assert.equal(gradeOf(46), "D+", "the D band runs 0-50, so its top five are 46-50");
-  assert.equal(gradeOf(45), "D", "45 is below the plus tier, so a plain D");
-});
-
-test("every +/- boundary is exactly five points wide", () => {
-  // The rule stated once and checked everywhere: within a band, the letter changes to "+" at floor+15 for B/C/D and at 95 for
-  // A. Written as data so an edit that moves one floor cannot leave another silently behind.
+test("the five-point ladder, at every boundary", () => {
+  // Written as data, so an edit that moves one floor cannot leave another silently behind.
   const expect = [
-    [100, "A+"], [95, "A+"], [94, "A"], [90, "A"],
-    [89, "B+"], [85, "B+"], [84, "B"], [70, "B"],
-    [69, "C+"], [65, "C+"], [64, "C"], [51, "C"],
-    [50, "D+"], [46, "D+"], [45, "D"], [0, "D"],
+    [100, "A+"], [90, "A+"], [89, "A"], [85, "A"],
+    [84, "B+"], [80, "B+"], [79, "B"], [75, "B"],
+    [74, "C+"], [70, "C+"], [69, "C"], [65, "C"],
+    [64, "D+"], [60, "D+"], [59, "D"], [0, "D"],
   ];
   for (const [score, grade] of expect) assert.equal(gradeOf(score), grade, `${score} should be ${grade}`);
 });
 
-test("every whole number from 0 to 100 gets a grade, and none is undefined", () => {
-  // A hole in this range would render as "undefined" inside the panel, which is the one outcome worse than a wrong letter.
-  for (let score = 0; score <= 100; score += 1) {
-    const grade = gradeOf(score);
-    assert.ok(["A+", "A", "B+", "B", "C+", "C", "D+", "D"].includes(grade), `${score} produced ${grade}`);
+test("the ladder starts at 90, so 89 is an A and not an A+", () => {
+  // The one-point difference that moved when the rule changed from "top five of each band" to "five-point bands". Worth its
+  // own test because it is the boundary most likely to be re-derived wrongly from memory.
+  assert.equal(gradeOf(90), "A+");
+  assert.equal(gradeOf(89), "A");
+  assert.equal(gradeOf(85), "A", "85 is the bottom of the A band");
+  assert.equal(gradeOf(84), "B+");
+  assert.equal(gradeOf(80), "B+", "80 is the bottom of the B+ band");
+});
+
+test("the ladder runs out of letters, so D absorbs everything below it", () => {
+  // Eight labels at five points each reach down to 60. Below that there is no next letter, and his earlier rule was "50 or
+  // less is D till zero", so D is the floor and catches the whole remainder rather than leaving a clip ungraded.
+  for (const score of [59, 55, 50, 49, 30, 1, 0]) {
+    assert.equal(gradeOf(score), "D", `${score} must be a D rather than ungraded`);
   }
 });
 
+test("every whole number from 0 to 100 gets a grade, and none is undefined", () => {
+  // A hole in this range would render as "undefined" inside the panel, which is the one outcome worse than a wrong letter.
+  const valid = ["A+", "A", "B+", "B", "C+", "C", "D+", "D"];
+  for (let score = 0; score <= 100; score += 1) {
+    const grade = gradeOf(score);
+    assert.ok(valid.includes(grade), `${score} produced ${grade}`);
+  }
+});
+
+test("every grade is reachable from the total", () => {
+  // The ladder should use all eight labels. A band nobody can reach is a band that will drift out of sync with the rest.
+  const reached = new Set();
+  for (let score = 0; score <= 100; score += 1) reached.add(gradeOf(score));
+  assert.deepEqual([...reached].sort(), ["A", "A+", "B", "B+", "C", "C+", "D", "D+"]);
+});
+
 test("a dimension score is /10, so it is converted before it is graded", () => {
-  // The dimensions arrive as 0-10 and the bands are defined on 0-100. Grading a 9 against a 90 threshold without converting
+  // The dimensions arrive as 0-10 and the ladder is defined on 0-100. Grading a 9 against a floor of 90 without converting
   // would make every dimension a D - the bug this conversion exists to prevent.
-  assert.equal(gradeOfDimension(10), "A+");
-  assert.equal(gradeOfDimension(9), "A");
-  assert.equal(gradeOfDimension(8), "B");
-  assert.equal(gradeOfDimension(7), "B");
-  assert.equal(gradeOfDimension(6), "C");
-  assert.equal(gradeOfDimension(5), "D+", "5/10 is 50/100, and 50 or less is D");
-  assert.equal(gradeOfDimension(4), "D", "4/10 is 40/100, inside D");
+  assert.equal(gradeOfDimension(10), "A+", "10/10 is 100");
+  assert.equal(gradeOfDimension(9), "A+", "9/10 is 90, which is the bottom of A+");
+  assert.equal(gradeOfDimension(8), "B+", "8/10 is 80");
+  assert.equal(gradeOfDimension(7), "C+", "7/10 is 70");
+  assert.equal(gradeOfDimension(6), "D+", "6/10 is 60");
+  assert.equal(gradeOfDimension(5), "D", "5/10 is 50, which is inside D");
+  assert.equal(gradeOfDimension(4), "D", "4/10 is 40, still D");
   assert.equal(gradeOfDimension(0), "D");
 });
 
-test("on a /10 dimension only the A+ and plain letters are reachable", () => {
-  // A real consequence of the rule worth pinning, because it is the opposite of what a reader might assume: the plus tiers
-  // span 5 points of a 0-100 scale, which is HALF a point of a 0-10 dimension. Since dimension scores are whole numbers, a
-  // plus can only be reached at a perfect 10 (100/100). Every plus below A+ is unreachable for a dimension - not a bug, but
-  // it means the per-dimension panel shows pluses far more rarely than the total does.
+test("on a /10 dimension a five-point band is half a point, so most pluses are unreachable", () => {
+  // A real consequence of five-point bands worth pinning, because it is the opposite of what a reader assumes: a band spans
+  // 5 points of a 0-100 scale, which is HALF a point of a 0-10 dimension. Dimension scores are whole numbers, so a dimension
+  // lands only on the band FLOORS (100, 90, 80, 70, 60, 50...). It reaches D+ at 60 and D at 50, but never C, C+, B or A.
   const reachable = new Set();
   for (let d = 0; d <= 10; d += 1) reachable.add(gradeOfDimension(d));
-  assert.deepEqual([...reachable].sort(), ["A", "A+", "B", "C", "D", "D+"],
-    "a /10 dimension can only reach these grades");
-  // The total, being 0-100, reaches every grade.
-  const totals = new Set();
-  for (let t = 0; t <= 100; t += 1) totals.add(gradeOf(t));
-  assert.equal(totals.size, 8, "the 0-100 total should reach all eight grades");
+  assert.deepEqual([...reachable].sort(), ["A+", "B+", "C+", "D", "D+"],
+    "a /10 dimension can only reach the band floors");
 });
 
-test("grades for the real corpus match the totals the API stored", () => {
-  // Taken from xoclip.clip_artifacts: the totals actually in the database, so a later band change has to argue with real
-  // data rather than with a hypothetical.
+test("grades for the real corpus, from the totals actually stored", () => {
+  // From xoclip.clip_artifacts: the judged totals in the database. Under the ladder these span two bands, which is the point
+  // of a finer scale - the old four-band rule put all of them in B.
   const stored = [89, 89, 88, 86, 86, 85, 85, 84, 84, 82, 82, 81, 81, 79];
   const counts = {};
   for (const total of stored) counts[gradeOf(total)] = (counts[gradeOf(total)] ?? 0) + 1;
-  assert.deepEqual(counts, { B: 7, "B+": 7 }, "every clip at 85 or above takes the plus");
+  // Seven clips at 85-89 are A, six at 80-84 are B+, and the single clip at 79 falls below the B+ floor into B.
+  assert.deepEqual(counts, { A: 7, "B+": 6, B: 1 }, "85-89 is A, 80-84 is B+, and 79 is a plain B");
 
-  // The loudness fallback is stored as exactly 50, which is now the TOP of D - so a clip nobody judged would print D+.
-  assert.equal(gradeOf(50), "D+",
-    "unjudged fallback clips sit at 50 and would grade D+; the panel must not print a grade for them");
+  // The loudness fallback is stored as exactly 50, which is a D. The panel draws no grade for those clips at all, because
+  // nobody judged them - but if it did, it would read D, which is at least not flattering.
+  assert.equal(gradeOf(50), "D");
 });
 
 test("an unrecognised input is treated as the worst band, never as a pass", () => {
-  // These arrive from JSON, so a string or a null is possible. Guessing "A" for junk would flatter a clip that was never
+  // These arrive from JSON, so a string or a null is possible. Guessing "A+" for junk would flatter a clip that was never
   // judged; the unjudged case is handled separately by the caller, which does not print a grade at all.
   assert.equal(gradeOf(Number.NaN), "D");
   assert.equal(gradeOf(-5), "D");
-  assert.equal(gradeOf(140), "A+", "above the scale clamps to the top rather than overflowing the bands");
+  assert.equal(gradeOf(140), "A+", "above the scale clamps to the top rather than overflowing the ladder");
 });
 
 test("every grade has a colour, and every colour it names is actually defined", () => {
@@ -111,13 +115,13 @@ test("every grade has a colour, and every colour it names is actually defined", 
   // because an undefined var falls back to the inherited colour - so B was the ink colour by accident, and any future theme
   // change would have moved it silently. This asserts the token exists rather than trusting that it renders.
   const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-  // The selector is a PREFIX match (`[data-grade^="A"]`) because a grade is now "A+" as often as "A". Both the dimension and
-  // the total rules must use it, or the plus tiers silently fall back to inherited colour.
-  for (const grade of ["A", "B", "C", "D"]) {
-    assert.match(css, new RegExp(`\\.studio-inspector-dim-grade\\[data-grade\\^="${grade}"\\] \\{ color: var\\(--[a-z-]+\\); \\}`),
-      `grade ${grade} has no colour rule`);
-    assert.match(css, new RegExp(`\\.studio-inspector-total-grade\\[data-grade\\^="${grade}"\\] \\{ color: var\\(--[a-z-]+\\); \\}`),
-      `total grade ${grade} has no colour rule`);
+  // The selector is a PREFIX match (`[data-grade^="A"]`) because the grades are "A+" and "A". Both the dimension and the
+  // total rules must use it, or a plus tier silently falls back to inherited colour.
+  for (const band of ["A", "B", "C", "D"]) {
+    assert.match(css, new RegExp(`\\.studio-inspector-dim-grade\\[data-grade\\^="${band}"\\] \\{ color: var\\((--[a-z-]+)\\); \\}`),
+      `band ${band} has no colour rule`);
+    assert.match(css, new RegExp(`\\.studio-inspector-total-grade\\[data-grade\\^="${band}"\\] \\{ color: var\\((--[a-z-]+)\\); \\}`),
+      `total band ${band} has no colour rule`);
   }
   // Collect every `var(--token)` the grade rules use and confirm each one is declared as `--token:` somewhere.
   const used = [...css.matchAll(/studio-inspector-(?:dim|total)-grade\[data-grade\^="[A-D]"\] \{ color: var\((--[a-z-]+)\)/g)]
