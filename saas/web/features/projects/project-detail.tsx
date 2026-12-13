@@ -179,9 +179,15 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
 
   useEffect(() => {
     const element = dialog.current;
-    if (selected && element && !element.open) element.showModal();
+    // The CLIP dialog and the FULL EDITOR are two separate modals, and the editor is opened from inside the clip dialog - so
+    // both were `open` at once. Two modal dialogs means two focus traps and two top layers: a screen reader announces both, and
+    // a press can land in the lower one and appear to do nothing. The editor is the more specific surface, so when it is open
+    // for this clip the clip dialog must not be.
+    const editorIsOpen = Boolean(editorClipId) && editorClipId === selectedId;
+    if (selected && !editorIsOpen && element && !element.open) element.showModal();
+    if (selected && editorIsOpen && element?.open) element.close();
     if (!selected) lastCard.current?.focus({ preventScroll: true });
-  }, [selected]);
+  }, [selected, editorClipId, selectedId]);
 
   useEffect(() => {
     if (!editorClipId) return;

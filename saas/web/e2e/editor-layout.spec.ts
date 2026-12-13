@@ -285,3 +285,38 @@ test("the stage width follows the height cap, not the panel width", async ({ pag
   expect(relation.spentOfColumn, "the stage fills its column, so the panel IS the constraint after all")
     .toBeLessThan(0.9);
 });
+
+
+/**
+ * DG6.1: one dialog owns the screen.
+ *
+ * On live data the editor opened with TWO `dialog[open]` elements - the clip dialog (`clip-dialog studio-surface
+ * studio-inspector`) and the full editor (`clip-dialog studio-full-editor`). Both are modal, so both are focusable and both
+ * receive pointer events in their own stacking band. That is an accessibility fault (a screen reader sees two modals) and a
+ * source of "my click did nothing" when the press lands in the lower one.
+ */
+test("only the editor dialog is open while editing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const console_ = watchConsole(page);
+  await stub(page);
+  await openEditor(page);
+
+  const count = await page.locator("dialog[open]").count();
+  expect(count, "two modals are open at once, so focus and pointer events are split between them").toBe(1);
+
+  // And the one that is open is the editor - a press near the top must reach it, not something behind it.
+  const owner = await page.evaluate(() => {
+    const el = document.elementFromPoint(60, 400);
+    return el?.closest("dialog")?.className ?? null;
+  });
+  expect(owner).toContain("studio-full-editor");
+
+  // Closing the editor must hand the screen BACK to the clip dialog. Suppressing the clip dialog while the editor is open is
+  // easy to write in a way that also suppresses it afterwards, which would strand the creator on the clip grid.
+  await page.getByRole("button", { name: "Back to the clips" }).click({ force: true });
+  await expect(page.locator(".studio-full-editor[open]")).toHaveCount(0, { timeout: 10000 });
+  await expect(page.locator("dialog[open]").first()).toBeVisible({ timeout: 10000 });
+  expect(await page.locator("dialog[open]").count(), "the clip dialog did not come back").toBe(1);
+
+  expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
+});
