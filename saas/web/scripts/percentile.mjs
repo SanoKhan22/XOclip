@@ -17,3 +17,25 @@ export function percentile(values, fraction) {
 
 /** The 95th percentile, which is the figure the capacity budgets are written against. */
 export const p95 = (values) => percentile(values, 0.95);
+
+/** The median. DG6.2 reports p50/p75/p95 for every scenario, so all three live beside the definition. */
+export const p50 = (values) => percentile(values, 0.5);
+export const p75 = (values) => percentile(values, 0.75);
+
+/**
+ * A full summary for one measured scenario.
+ *
+ * `n` is included because a percentile of three samples is not a percentile in any useful sense, and a reader needs to see how
+ * thin the evidence is before trusting the figure. `null` propagates: an unmeasured scenario must not look like an instant one.
+ */
+export function summarise(values) {
+  const usable = values.filter((n) => typeof n === "number" && Number.isFinite(n));
+  return {
+    n: usable.length,
+    min: usable.length ? Math.min(...usable) : null,
+    p50: p50(usable),
+    p75: p75(usable),
+    p95: p95(usable),
+    max: usable.length ? Math.max(...usable) : null,
+  };
+}
