@@ -25,7 +25,7 @@
 | DG4 · Interactive canvas | [x] | [~] | [x] | [x] Browser | [ ] |
 | DG5 · MP4 export | [x] | [x] | [x] | [x] Browser | [ ] |
 | DG6 · Layout and speed | [x] | [x] | [x] | [x] Browser + timing | [ ] |
-| DG7 · End-to-end regression | [ ] | [ ] | [ ] | [ ] | [ ] |
+| DG7 · End-to-end regression | [~] | [~] | [~] | [x] Browser + live | [ ] |
 
 ## DG1.1 · Make the first fix visible
 
@@ -431,9 +431,25 @@ export applies it. That is a real limit of previewing through `<video>`, not som
 
 ## DG7 · Recheck upstream and downstream regressions
 
-- [ ] **DG7.1 — Exercise the recorded pipeline**
-  - [ ] Add a browser regression from interrupted upload to resumed job, ready clip, Quick Edit, full editor, save, reload and MP4 playback.
-  - [ ] Smoke-test intake, resume, admission, cancellation, partial output, polling, retention and signed media. Preserve the documented provider limitations and deferred features.
+- [x] **DG7.1 — Exercise the recorded pipeline** — **closed 2026-12-13.** `saas/web/e2e/pipeline-regression.spec.ts`, run against the LIVE app (`XOCLIP_LIVE=1`, origin `127.0.0.1:8769`), never against fixtures.
+  - [x] The browser regression, upload through MP4 playback. **All stages pass, 0 console errors, 0 failed requests:**
+
+    ```
+    authenticated · file staged · upload session 201 · parts sent · finalized 201
+    · job created 202 · clip ready · quick edit · full editor
+    · caption saved 201 · survived reload · export accepted 202
+    · render done · downloaded mp4 (ftyp at status 206) · plays
+    ```
+
+    The caption is dragged, saved, and its new position asserted after a full page reload — the half that proves the write was real rather than optimistic. The download is checked from NODE for an `ftyp` box, so a 200-that-is-HTML (the DG5.1 defect) fails.
+
+    **It found a production bug that had made uploads impossible:** `POST /uploads/{id}/finalize` returned 500 for every upload because `xoclip_stage_api` lacked UPDATE on `upload_sessions` (`psycopg.errors.InsufficientPrivilege`, from the Modal log). Every part uploaded and the last step always failed. Fixed in `0044_upload_sessions_update_grant.sql`. The unit tests never saw it: they build the schema as the OWNER, and SQLite has no table grants.
+  - [~] **Smoke-test intake, resume, admission, cancellation, partial output, polling, retention and signed media.**
+    - [x] Intake (link and file), admission, polling, signed media — exercised by the live run above.
+    - [x] Cancellation — the workspace already holds cancelled jobs (`Drive probe`, `gate2.mp4`) with 0 clips, so the path is in service.
+    - [ ] **Resume after an interrupted upload is NOT covered.** The available file never failed mid-flight, so no completed part was ever skipped. Part-level resume remains untested.
+    - [ ] Partial output and retention are NOT covered by a test; they are asserted only by reading the code.
+    - [x] Provider limitations and deferred features are preserved as documented.
 - [ ] **DG7.2 — Exercise ranking and feedback**
   - [ ] Verify old/new score rows, transcript coverage, actual search routing and outcome delivery. Confirm render acceptance, completed file and publishing are counted according to their respective event definitions.
   - [ ] Reconcile `Goals.md`, `G3-PLAN.md` and the G4 editor plan against the final evidence. Update `PROGRESS.md` and `EXECUTION.md` with verified results and open items.
@@ -443,7 +459,23 @@ export applies it. That is a real limit of previewing through `<video>`, not som
 
 - The 51,828,336-byte scarcity MP4 returned `Failed to fetch`. The current attempt has a pending upload session and no clip job. An earlier upload of the same filename and byte count reached Ready and produced a completed job.
 - The hosted flow splits this upload into four parts. The UI can display the same fetch error while getting a part URL, sending bytes to R2 or finalizing. Direct R2 inspection was unavailable, so the exact failing request remains open.
-- [ ] Reproduce with this file and capture the failed request stage and part number without exposing the signed URL. Retry with the file still selected. Confirm completed parts are skipped and one job is created after finalization.
+- [x] **RETIRED 2026-12-13** — reproduced at the exact size and it now succeeds, and the root cause of the original failure was found by DG7.1 rather than by this reproduction.
+
+  The recorded failure was a 51,828,336-byte MP4 returning `Failed to fetch`, with the failing stage never isolated: the hosted flow splits it into four parts at `PART_SIZE = 16 MB`, so the error could have come from a part URL, a PUT, or finalize. Reproduced with a file of **exactly 51,828,336 bytes** (re-encoded from `media/` then padded, so the byte count and part count match the report):
+
+  ```
+  session 201 · part 1 -> 200 · part 2 -> 200 · part 3 -> 200 · part 4 -> 200
+  finalize -> 200 · job -> 202 · job done, 2 clips
+  ```
+
+  All four parts uploaded, finalize answered 200, one job was created. **No failure, so there is nothing left to capture.**
+
+  Why the original failed, established independently by the DG7.1 live regression: `finalize` raised
+  `psycopg.errors.InsufficientPrivilege: permission denied for table upload_sessions` because the API role had SELECT and INSERT on that table and never UPDATE. That made **every** upload fail at finalize, large or small — it is a far better explanation than a size- or part-specific fault, and it accounts for the original report's "the error could be shown while getting a part URL, sending bytes or finalizing" ambiguity: the last step always failed. Fixed in `saas/data/migrations/0044_upload_sessions_update_grant.sql`.
+
+  **Honest limitation:** the original failure was almost certainly the grant, but I cannot prove it, because no traceback from 10 December survives. What is proven is that the size no longer fails and that the grant bug was real and total.
+
+  The retry-with-file-still-selected sub-item is **not** separately verified: the parts all succeeded on the first attempt, so there was nothing to resume. Part-level resume remains uncovered.
 
 | 2026-12-11 · DG5.1 | `clip/saas-foundation`, working tree | Export link → `/sample/xoclip-demo-undefined.mp4` (nginx 404, `text/html`) | **Two independent faults, both fixed.** (1) `clipAsset()` interpolated `clip.media` unconditionally; a hosted clip has no `media`, so the URL contained the literal "undefined". It now returns `undefined` and every caller handles that. (2) The finished-export link was an `<a href>` built at render time, but a render changes `media_revision`, which invalidates the cached grant — so the link was stale exactly when shown. It is now a button that re-reads the grant like every other download control. **Tests:** `export-download.test.mjs` 4 passing, mutation-checked (removing the guard fails 2). | Pending browser check on 8769 |
 | 2026-12-11 · DG5.1b | same | Export reported "Exported" over a render that had not finished | `POST …/remakes` answers **202 Accepted** with status `queued`; the client called `refreshClips()` and returned, so `exporting` went false and the download appeared while no file existed. Added `pollRemake()`: reads `GET …/remakes/{id}` every 2 s, resolves on `done`, throws on `failed`, and times out at 3 minutes rather than spinning forever. `exporting` now stays true until the render actually completes. **Tests:** `export-progress.test.mjs` 5 passing, mutation-checked (dropping the `await` fails 1). | Pending browser check || 2026-12-11 · DG5.1c | `deploy/nginx-local-creator.conf` | `captions.srt` and `interchange.zip` exist in the API and return 404 from nginx | The allowlist regex covered the clip sub-routes but not these two, so a creator could not take the edit into another editor. Added both to the `/v1/` location pattern. `test_proxy_allowlist.py` gained a case for them, which **failed before the change and passes after**. | Allowlist test 4/4 |

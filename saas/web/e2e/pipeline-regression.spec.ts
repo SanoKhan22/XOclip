@@ -148,6 +148,17 @@ test("upload to downloaded MP4, end to end on the live app", async ({ page }) =>
   }
   record("file staged", true);
 
+  // Every part must arrive, and the count is not fixed: a file over 16 MB is split (PART_SIZE in saas/api/uploads.py). The 10
+  // December failure was a 51,828,336-byte upload that split into four parts and never finished, so a single-part run proves
+  // nothing about it. Recording each part makes a mid-upload failure name the part that broke.
+  const parts: { part: number; status: number }[] = [];
+  page.on("response", (r) => {
+    const match = /\/uploads\/[0-9a-f-]+\/parts\/(\d+)$/.exec(r.url());
+    if (match) parts.push({ part: Number(match[1]), status: r.status() });
+  });
+  const finalize = page.waitForResponse(
+    (r) => /\/finalize$/.test(r.url()) && r.request().method() === "POST", { timeout: 300000 });
+
   const uploadStart = page.waitForResponse(
     (r) => /\/uploads$/.test(r.url()) && r.request().method() === "POST", { timeout: 60000 });
   // A DOM click: the composer's own label span sits over this button, so Playwright refuses the press as occluded. The handler
@@ -161,6 +172,17 @@ test("upload to downloaded MP4, end to end on the live app", async ({ page }) =>
   record("upload session created", Boolean(created), { status: created?.status() });
   expect(created, "POST /uploads never fired - the file did not reach the composer").not.toBeNull();
   expect(created!.status(), "the upload session was refused").toBeLessThan(400);
+
+  // The parts, then finalize. The DG7.1 note of 10 December records a 51.8 MB upload that returned "Failed to fetch" and whose
+  // failing stage was never isolated; every part asserted here means a repeat names the part and status rather than the flow.
+  const finalized = await finalize.catch(() => null);
+  const partReport = parts.map((p) => `p${p.part}:${p.status}`).join(" ") || "none";
+  record("parts sent", parts.length > 0 && parts.every((p) => p.status < 400), { detail: partReport });
+  expect(parts.length, "no upload parts were sent").toBeGreaterThan(0);
+  expect(parts.filter((p) => p.status >= 400), `a part failed: ${partReport}`).toEqual([]);
+  expect(finalized, `finalize never answered (parts: ${partReport})`).not.toBeNull();
+  expect(finalized!.status(), `finalize answered ${finalized!.status()} (parts: ${partReport})`).toBeLessThan(400);
+  record("finalized", true, { status: finalized!.status(), detail: `${parts.length} parts` });
 
   // ---- STAGE 3: the job is created and reaches a terminal state.
   //
