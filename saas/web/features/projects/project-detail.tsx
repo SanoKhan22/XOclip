@@ -680,7 +680,8 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                     dimension scores - and a panel that showed a letter for the 15 and nothing for the rest would look
                     broken rather than short. `aria-hidden` because the number says the same thing more precisely. */}
                 <div><span>{selected.score}<small>/100</small></span>
-                  <span className="studio-inspector-total-grade" data-grade={gradeOf(selected.score)} aria-hidden="true">
+                  <span className="studio-inspector-total-grade" data-grade={gradeOf(selected.score)} aria-hidden="true"
+                    title={`${gradeOf(selected.score)} (${selected.score}/100)`}>
                     {gradeOf(selected.score)}
                   </span></div>
                 <meter aria-label="AI score" min={0} max={100} value={selected.score} />
@@ -1174,8 +1175,13 @@ function BreakdownRows({ breakdown, dimensions }: {
       {present.map(({ key, label }) => {
         const { score, comment } = scored[key];
         const grade = gradeOfDimension(score);
+        // The tooltip carries the NUMBER as well as the sentence. The letter replaced the "/10" fraction on screen, so without
+        // this the exact figure would be gone entirely - and 8/10 and 9/10 are the same letter, which makes the number the
+        // only thing that separates two clips a creator is deciding between. The grade is repeated too, because the tooltip is
+        // read on its own when the pointer is over the row.
+        const title = [`${label}: ${grade} (${score}/10)`, comment].filter(Boolean).join(" - ");
         return (
-          <li key={key} title={comment || undefined}>
+          <li key={key} title={title}>
             <span className="studio-inspector-dim-label">{label}</span>
             <span className="studio-inspector-dim-grade" data-grade={grade}>{grade}</span>
           </li>

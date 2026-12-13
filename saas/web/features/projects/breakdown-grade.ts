@@ -15,14 +15,27 @@
  * honest about the resolution the model actually has.
  */
 
-export type Grade = "A" | "B" | "C" | "D";
+export type Grade = "A+" | "A" | "B+" | "B" | "C+" | "C" | "D+" | "D";
 
-/** The bands, highest first, each with the score it starts at. */
-const BANDS: { floor: number; grade: Grade }[] = [
-  { floor: 90, grade: "A" },
-  { floor: 70, grade: "B" },
-  { floor: 50, grade: "C" },
-  { floor: -Infinity, grade: "D" },
+/**
+ * The bands, highest first, each with the score it starts at and the score at which it earns a plus.
+ *
+ * The owner gave two anchors - "after 85 => B+, 95 => A+" - and one rule reproduces both: **the top five points of a band
+ * carry the plus**. The B band runs 70-89, so its top five are 85-89; the A band runs 90-100, and its top five are 95-100.
+ * "Same for others" then gives C+ from 65 and D+ from 45.
+ *
+ * The D floor is 0-50, not 0-49: the owner corrected this ("50 or less is D till zero"), so 50 is the TOP of D and carries
+ * its plus, and the C band begins at 51. The two readings differ by one point, which is exactly the kind of boundary that
+ * has to be written down rather than remembered.
+ *
+ * The plus marks the top of a band rather than adding a band, which is why the floors are untouched: 90 is still the first
+ * A, it is just an A and not an A+. Put another way, a plus never moves where a grade begins, only what it is called.
+ */
+const BANDS: { floor: number; plus: number; grade: Grade }[] = [
+  { floor: 90, plus: 95, grade: "A" },
+  { floor: 70, plus: 85, grade: "B" },
+  { floor: 51, plus: 65, grade: "C" },
+  { floor: -Infinity, plus: 46, grade: "D" },
 ];
 
 /**
@@ -34,14 +47,20 @@ const BANDS: { floor: number; grade: Grade }[] = [
  */
 export function gradeOf(score: number): Grade {
   if (!Number.isFinite(score)) return "D";
-  // Clamped at the top so a value above the scale lands in A instead of running off the end of the bands.
+  // Clamped at the top so a value above the scale lands in A+ instead of running off the end of the bands.
   const pct = Math.min(100, score);
-  for (const band of BANDS) if (pct >= band.floor) return band.grade;
+  for (const band of BANDS) {
+    if (pct >= band.floor) return (pct >= band.plus ? `${band.grade}+` : band.grade) as Grade;
+  }
   return "D";
 }
 
 /** The grade for a 0-10 dimension score. The dimension is converted to the total's scale before it is graded. */
 export function gradeOfDimension(score: number): Grade {
   if (!Number.isFinite(score)) return "D";
+  // Worth knowing when reading the panel: a plus spans five points of the 0-100 scale, which is HALF a point of a 0-10
+  // dimension. Dimension scores are whole numbers, so only a perfect 10 reaches A+ and every other plus is unreachable
+  // here. That is a property of the owner's rule, not a defect - it means the four dimension rows show pluses rarely and
+  // the total shows them often.
   return gradeOf(score * 10);
 }

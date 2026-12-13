@@ -67,19 +67,23 @@ test("the score panel shows a letter per dimension and one for the total", async
     title: li.getAttribute("title"),
   })));
 
+  // The tooltip now carries the NUMBER as well as the sentence, because the letter replaced the "/10" fraction on screen and
+  // 8/10 and 9/10 are the same letter. Asserted in full so a later edit cannot quietly drop the score back out.
   expect(shown).toEqual([
-    { label: "Hook", grade: "A", note: null, title: "Cube poop is bizarre and grabs attention immediately." },
-    { label: "Flow", grade: "A", note: null, title: "Explains what, why, and ends with a punchline." },
+    { label: "Hook", grade: "A", note: null, title: "Hook: A (9/10) - Cube poop is bizarre and grabs attention immediately." },
+    { label: "Flow", grade: "A", note: null, title: "Flow: A (9/10) - Explains what, why, and ends with a punchline." },
     // 6/10 is 60/100, which is a C. This is the row that catches a missing /10 -> /100 conversion.
-    { label: "Value", grade: "C", note: null, title: "Not gaming content, but strong standalone short-form." },
-    { label: "Trend", grade: "B", note: null, title: "Gross animal facts trend well on TikTok and Reels." },
+    { label: "Value", grade: "C", note: null, title: "Value: C (6/10) - Not gaming content, but strong standalone short-form." },
+    { label: "Trend", grade: "B", note: null, title: "Trend: B (8/10) - Gross animal facts trend well on TikTok and Reels." },
   ]);
 
   // The explanations are not deleted, they moved to the tooltip: the row must still carry its sentence.
   for (const row of shown) expect(row.title, `${row.label} lost its explanation`).toBeTruthy();
 
   // The total carries its own letter, which is what gives a grade to the 74 clips that predate the four dimensions.
-  await expect(dialog.locator(".studio-inspector-total-grade")).toHaveText("B");
+  // 86 sits in the B band's top five (85-89), so it is a B+. That is the owner's "after 85 => B+" doing its job, and it is
+  // also why every judged clip in the corpus grades B or B+ rather than reaching A.
+  await expect(dialog.locator(".studio-inspector-total-grade")).toHaveText("B+");
 
   // Colour is the only thing that distinguishes the bands at a glance, so each band must actually differ.
   const colours = await rows.evaluateAll((items) => items.map((li) => {
