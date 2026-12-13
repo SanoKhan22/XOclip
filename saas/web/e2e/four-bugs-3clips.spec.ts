@@ -116,6 +116,32 @@ async function stub(page: Page) {
   return { writes: () => writes, head: (id: string) => heads.get(id)! };
 }
 
+/**
+ * The heading's painted box, as fractions of the canvas.
+ *
+ * The heading is near-white pixels in the top 40% of the frame; its extent is what "the same size in both views" means. A
+ * fraction rather than a pixel count because the two surfaces draw at different canvas backing sizes.
+ */
+const hookBox = (canvas: ReturnType<Page["locator"]>) => canvas.evaluate((c: HTMLCanvasElement) => {
+  const g = c.getContext("2d")!;
+  const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+  let top = -1, bottom = -1, left = -1, right = -1;
+  for (let y = 0; y < Math.floor(height * 0.4); y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200 && data[i + 3] > 200) {
+        if (top < 0) top = y;
+        bottom = y;
+        if (left < 0 || x < left) left = x;
+        if (x > right) right = x;
+      }
+    }
+  }
+  return top < 0 ? null : {
+    top: +(top / height).toFixed(3), h: +((bottom - top) / height).toFixed(3), w: +((right - left) / width).toFixed(3),
+  };
+});
+
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the hosted dashboard build.");
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -210,7 +236,12 @@ test("dragging a caption moves it in the DOCUMENT, on every clip", async ({ page
     expect(written.caption!.y, `${clip.title}: stored y ${written.caption!.y} vs start ${clip.caption.y}`)
       .toBeGreaterThan(clip.caption.y + 0.01);
 
+    // Let the post-save refetch finish BEFORE navigating. Clicking away while the PUT is still in flight cancels it, which the
+    // network audit correctly records as ERR_ABORTED - the cancellation is real, but this test creates it by leaving too
+    // early. Waiting keeps the audit strict; teaching it to ignore aborts is how a genuine one slips through later.
+    await page.waitForLoadState("networkidle");
     await editor.getByRole("button", { name: "Back to the clips" }).click({ force: true });
+    await page.waitForLoadState("networkidle");
   }
 
   expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
@@ -245,6 +276,49 @@ test("a save in the editor refreshes Quick Edit without a reload", async ({ page
   expect(geometry.caption, "the saved document must carry the caption placement").toBeTruthy();
   // And the shared state advanced: the stored head is now the new revision.
   expect(api.head(clip.id)!.revision).toBeGreaterThan(clip.revision);
+
+  expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
+  expect(net.failed(), `failed requests: ${JSON.stringify(net.failed())}`).toEqual([]);
+});
+
+
+test("the hook is the same size in Quick Edit and the Editor", async ({ page }) => {
+  // Bug 1's second half: "including exact Hook font size and auto-fit scaling". Bug 1's fix made both surfaces draw the
+  // DOCUMENT through the same `ClipPlayer` -> `paintHook` -> `hookSizeFor` path, so parity follows structurally - but
+  // "follows structurally" is an inference, and the whole reason these bugs survived is that inferences were trusted. This
+  // MEASURES the painted heading in both surfaces on every clip and compares it.
+  const console_ = watchConsole(page);
+  const net = watchNetwork(page);
+  await stub(page);
+
+  for (const clip of CLIPS) {
+    await page.goto("/videos/?job=fourbugs-job");
+    const card = page.getByRole("button", { name: `Open clip: ${clip.title}` });
+    await card.click();
+    const dialog = page.locator("dialog[open]").first();
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+
+    const quickCanvas = dialog.locator(".clip-player-captions").first();
+    await expect(quickCanvas).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => hookBox(quickCanvas), { timeout: 15000 }).not.toBeNull();
+    const quick = (await hookBox(quickCanvas))!;
+
+    await dialog.getByRole("button", { name: "Edit view" }).click({ force: true });
+    const editor = page.locator("dialog[open]", { has: page.getByRole("textbox", { name: "Clip title" }) });
+    await expect(editor).toBeVisible({ timeout: 15000 });
+    const stage = editor.locator(".clip-player-captions");
+    await expect(stage).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => hookBox(stage), { timeout: 15000 }).not.toBeNull();
+    const edit = (await hookBox(stage))!;
+
+    // Within 2% of the canvas: the two canvases have different backing sizes and a sub-pixel difference in the box edge is
+    // not what a creator sees. Anything larger is a real divergence in size or placement.
+    expect(Math.abs(quick.h - edit.h), `${clip.title}: hook height ${quick.h} vs ${edit.h}`).toBeLessThan(0.02);
+    expect(Math.abs(quick.w - edit.w), `${clip.title}: hook width ${quick.w} vs ${edit.w}`).toBeLessThan(0.02);
+    expect(Math.abs(quick.top - edit.top), `${clip.title}: hook top ${quick.top} vs ${edit.top}`).toBeLessThan(0.02);
+
+    await editor.getByRole("button", { name: "Back to the clips" }).click({ force: true });
+  }
 
   expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
   expect(net.failed(), `failed requests: ${JSON.stringify(net.failed())}`).toEqual([]);
