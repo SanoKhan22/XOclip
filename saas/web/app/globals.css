@@ -1342,12 +1342,16 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .studio-full-editor-stage { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0;
   background: var(--espresso); padding: 12px; overflow: hidden; }
 /* Bound BOTH axes, and by HEIGHT first: a 9:16 clip sized to fill a 736px-tall stage was 401x712 and took most of the
-   window. 62% of the viewport height keeps it comfortably visible and gives the timeline and panels room to breathe. */
-.studio-full-editor-stage :is(video, .clip-player) { max-height: 62vh; max-width: 100%; }
-.studio-full-editor-stage .clip-player { aspect-ratio: 9 / 16; height: 62vh; width: auto; max-width: 100%; }
+   window. The picture is therefore sized by this fraction and its width FOLLOWS from the 9:16 ratio - it is not the panel
+   that constrains it. Measured with the DG6.1 spec: at 62% the stage was 314px wide at 1280x900 and 268px at 1024x768,
+   while 626px of column was available at the narrower size. Raised to 68% (344px and 294px) because the timeline, the tool
+   rail and every primary action still fitted the viewport at both sizes - that is the constraint that decides the value, and
+   `e2e/editor-layout.spec.ts` fails if a future change pushes any of them out again. */
+.studio-full-editor-stage :is(video, .clip-player) { max-height: 68vh; max-width: 100%; }
+.studio-full-editor-stage .clip-player { aspect-ratio: 9 / 16; height: 68vh; width: auto; max-width: 100%; }
 .studio-full-editor-stage .clip-player video { height: 100%; width: auto; max-width: 100%; }
 /* A plain <video> with no player around it (the proxy is still being prepared) is bounded the same way. */
-.studio-full-editor-stage > video { max-height: 62vh; width: auto; }
+.studio-full-editor-stage > video { max-height: 68vh; width: auto; }
 /* The panel is the flexible part of the sidebar: the rail above it is fixed height, and this takes the rest and scrolls. */
 .studio-full-editor-panel { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto;
   background: var(--studio-panel); padding: 10px 14px 24px; }
