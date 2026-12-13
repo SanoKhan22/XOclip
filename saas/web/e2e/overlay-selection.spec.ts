@@ -135,6 +135,9 @@ async function stub(page: Page) {
 
 test.skip(process.env.XOCLIP_TEST_CLOUD_LIBRARY !== "1", "Requires the hosted dashboard build.");
 
+// The owner's stated viewport. The shared desktop project is 1440x900, so it is set here rather than assumed.
+test.use({ viewport: { width: 1280, height: 900 } });
+
 const openEditor = async (page: Page) => {
   await page.goto("/videos/?job=layers-job&clip=layers-clip");
   await page.getByRole("button", { name: "Edit view" }).click();
