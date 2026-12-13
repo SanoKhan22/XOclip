@@ -14,6 +14,7 @@ import { LocalClipControls } from "./local-clip-controls";
 import { FULL_EDITOR, QUICK_DIALOG } from "./inspector-ownership";
 import { RecordedTranscript } from "./recorded-transcript";
 import { clipTranscript } from "./transcript-flow";
+import { gradeOf, gradeOfDimension } from "./breakdown-grade.ts";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
 import { ClipTimeline } from "./clip-timeline";
 import type { AudioInput, OverlayInput } from "./edit-operations";
@@ -674,7 +675,14 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             </div>
             <div className="clip-actions-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip actions" : undefined}>
               {hostedMedia && selected.score !== undefined && <div className="studio-inspector-score">
-                <div><span>{selected.score}<small>/100</small></span></div>
+                {/* The total keeps its number and gains its letter, so every scored clip has a grade even when it predates the
+                    four dimensions. Those older clips are the majority of the corpus - 74 of 89 in the database had no
+                    dimension scores - and a panel that showed a letter for the 15 and nothing for the rest would look
+                    broken rather than short. `aria-hidden` because the number says the same thing more precisely. */}
+                <div><span>{selected.score}<small>/100</small></span>
+                  <span className="studio-inspector-total-grade" data-grade={gradeOf(selected.score)} aria-hidden="true">
+                    {gradeOf(selected.score)}
+                  </span></div>
                 <meter aria-label="AI score" min={0} max={100} value={selected.score} />
                 {/* The reference breaks the score into Hook / Flow / Value / Trend; we do the same from the stored
                     breakdown (G4.1). The three states are kept apart on purpose: `complete` draws every row, `sparse`
@@ -1159,13 +1167,20 @@ function BreakdownRows({ breakdown, dimensions }: {
   const missing = DIMENSION_LABELS.length - present.length;
   return (
     <ul className="studio-inspector-breakdown" aria-label="How the score was reached">
-      {present.map(({ key, label }) => (
-        <li key={key}>
-          <span className="studio-inspector-dim-label">{label}</span>
-          <span className="studio-inspector-dim-score">{scored[key].score}<small>/10</small></span>
-          {scored[key].comment ? <span className="studio-inspector-dim-note">{scored[key].comment}</span> : null}
-        </li>
-      ))}
+      {/* One line per dimension: label, then its letter. The sentence that used to sit under each one is kept as the
+          tooltip rather than deleted - it is the only place that says WHY a dimension scored what it did, and losing it to
+          save space would trade a panel nobody reads for one that cannot be interrogated. `title` also means the text is
+          still there for a screen reader as the element's description. */}
+      {present.map(({ key, label }) => {
+        const { score, comment } = scored[key];
+        const grade = gradeOfDimension(score);
+        return (
+          <li key={key} title={comment || undefined}>
+            <span className="studio-inspector-dim-label">{label}</span>
+            <span className="studio-inspector-dim-grade" data-grade={grade}>{grade}</span>
+          </li>
+        );
+      })}
       {/* Named rather than hidden: a creator looking at three rows should know the fourth was never judged. */}
       {breakdown === "sparse" && missing > 0 && (
         <li className="studio-inspector-dim-missing">Not scored: {missing} of 4</li>

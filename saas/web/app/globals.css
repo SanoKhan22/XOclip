@@ -1484,11 +1484,32 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .studio-inspector-dim-score { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--primary); }
 .studio-inspector-dim-score small { font-weight: 400; color: var(--secondary); }
 .studio-inspector-dim-note { grid-column: 1 / -1; color: var(--secondary); font-size: 11.5px; line-height: 1.45; }
+/* The dimension grade. Deliberately the same size and weight as the total beside it, because it IS the same kind of
+   statement - a judgement, not a measurement - and a larger letter would read as a second score rather than a breakdown of
+   the first. Colour carries the band so the four letters can be scanned without reading them. */
+.studio-inspector-dim-grade { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.studio-inspector-dim-grade[data-grade="A"] { color: var(--good); }
+/* `var(--primary)` is not defined anywhere in this stylesheet, so it resolves to nothing and the grade silently inherits
+   the ink colour. It happens to look right, but only by accident - a later theme change would move B without warning. The
+   B band is the plain, unremarkable grade, so it should say "default text" out loud. */
+.studio-inspector-dim-grade[data-grade="B"] { color: var(--ink); }
+.studio-inspector-dim-grade[data-grade="C"] { color: var(--orange); }
+.studio-inspector-dim-grade[data-grade="D"] { color: var(--bad); }
+/* The row is a tooltip now, so it should look like something that can be pointed at. */
+.studio-inspector-breakdown li[title] { cursor: help; }
 /* The unjudged state (C1.2). It is a sentence rather than a gap, so "we never scored this" cannot be mistaken for a panel
    that failed to draw. */
 .studio-inspector-breakdown.is-absent { color: var(--secondary); font-size: 11.5px; font-style: italic; margin: 8px 0 0; }
 .studio-inspector-dim-missing { grid-column: 1 / -1; color: var(--secondary); font-size: 11px; font-style: italic; }
 .studio-inspector-score span { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* The overall grade, sitting to the right of the total on the same line. Smaller than the number because the number is the
+   measurement and the letter is the summary of it - the reverse would make the letter look like the finding. */
+.studio-inspector-total-grade { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--surface);
+  font-size: 13px !important; font-weight: 700; vertical-align: 3px; }
+.studio-inspector-total-grade[data-grade="A"] { color: var(--good); }
+.studio-inspector-total-grade[data-grade="B"] { color: var(--ink); }
+.studio-inspector-total-grade[data-grade="C"] { color: var(--orange); }
+.studio-inspector-total-grade[data-grade="D"] { color: var(--bad); }
 .studio-inspector-score small, .studio-inspector-reason p { color: var(--secondary); }
 /* The clip's own words, under the reason for picking it. Visually subordinate to the reason: the reason is the judgement,
    this is the evidence, and the evidence is longer - a heading the same weight as "Why this clip" would make the panel read
