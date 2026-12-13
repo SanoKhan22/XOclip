@@ -140,3 +140,22 @@ test("no scale can push the drawn heading past the frame's width", () => {
     }
   }
 });
+
+test("the hook's tappable box sits where the hook is DRAWN", () => {
+  // The same class of defect the caption had: a hit test that accepts `measure` while the painter computes its own size will
+  // disagree, and a press lands beside the heading. `hookSizeFor` is the shared size, and both must use it.
+  const moved = doc({ hook: { x: 0.2, y: 0.12, scale: 1.5 } });
+  // The heading at this scale, measured the same way the painter measures it.
+  const size = hookSizeFor("A HEADING", 1.5, measure);
+  const placements = layerPlacements({
+    document: moved, geometry: GEOM, hook: { kind: "text", text: "A HEADING" },
+    hookSize: size, caption: null, measure,
+  });
+  const hook = placements.find((p) => p.kind === "hook");
+  // The stored centre, in frame pixels.
+  assert.ok(hook, "the heading must be a target");
+  assert.equal(Math.round(hook.cx), Math.round(0.2 * FRAME.w));
+  assert.equal(Math.round(hook.cy), Math.round(0.12 * FRAME.h));
+  // And the box is wide enough to contain the drawn text.
+  assert.ok(hook.halfW * 2 >= measure("A HEADING", size), `box ${hook.halfW * 2}px narrower than the heading`);
+});
