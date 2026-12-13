@@ -1392,6 +1392,15 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 }
 /* No heading bar across the top: the clip's name lives in its own panel, beside its number. */
 .studio-inspector-header-bare { justify-content: flex-end; padding: 4px 10px; min-height: 0; border-bottom: 0; }
+/* The step group sits at the START of the header (the reference puts up/down/close in its top-left corner), which is why the
+   bare header's own `flex-end` is overridden here rather than on the header: the full editor still uses the same header class
+   with its actions on the right. */
+.studio-inspector-header-bare:has(.clip-step-actions) { justify-content: flex-start; }
+.clip-step-actions { align-items: center; }
+/* The position readout. Muted and small - it is orientation, not a control - and tabular so "3 / 12" does not jitter as the
+   digits change while a creator arrows through the list. */
+.clip-step-count { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--faint);
+  font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 /* The editor's own header, from the reference: back arrow, name, actions. */
 .studio-editor-header { justify-content: flex-start; }
 .studio-editor-header h2 { flex: 1 1 auto; }

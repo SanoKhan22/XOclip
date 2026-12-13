@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, Copy, Download, Film, Grid2x2, LayoutGrid, List, Loader2, Play, Redo2, Scissors, Undo2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, CircleAlert, Copy, Download, Film, Grid2x2, LayoutGrid, List, Loader2, Play, Redo2, Scissors, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -385,6 +385,40 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
     else window.history.pushState({ clipReview: true }, "", url);
   }
 
+  /**
+   * Move to the clip `delta` places away in the list the creator is looking at, without closing the dialog.
+   *
+   * The dialog stays mounted and only the `clip` parameter changes, so the picture and the text swap in place instead of the
+   * window flashing shut. It steps through `displayedClips` - the SAME filtered, sorted list the grid renders - so "next"
+   * means next TO THEM, not next in database order; stepping into a clip they have filtered out would feel like the arrows
+   * were broken. `replaceState` rather than `pushState`: arrowing through twelve clips should not leave twelve entries in the
+   * browser's history for one review.
+   */
+  function stepClip(delta: number) {
+    // The SAME lookup the arrow's disabled state uses, so an enabled arrow always has somewhere to go.
+    const target = stepTarget(delta);
+    if (!target) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("clip", target.id);
+    // A NEW state object, not `window.history.state` handed back unchanged. `openClip` builds a fresh one and the dialog
+    // re-renders; passing the same reference left the URL changed and the window showing the previous clip's title, number
+    // and body, which is why the counter sat on "2 / 5" while the address bar had already moved on.
+    window.history.replaceState({ clipReview: window.history.state?.clipReview === true }, "", url);
+    setMessage("");
+  }
+
+  /**
+   * Whether stepping `delta` places from the open clip lands on another one.
+   *
+   * Returned as a CLIP, not a boolean, so the arrow's own disabled state and the handler that moves there cannot disagree:
+   * both ask this. Computing them separately is how a button ends up enabled while its handler silently does nothing.
+   */
+  function stepTarget(delta: number) {
+    if (!selectedId) return undefined;
+    const at = displayedClips.findIndex((clip) => clip.id === selectedId);
+    return at < 0 ? undefined : displayedClips[at + delta];
+  }
+
   function closeClip() {
     if (window.history.state?.clipReview) {
       window.history.back();
@@ -547,10 +581,25 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           {/* No heading across the top. The reference names the clip inside its text panel, beside the clip number, so a
               big title here only repeated it and ate a row the three panels needed. */}
           {hostedMedia && <header className="studio-inspector-header studio-inspector-header-bare">
-            <div className="studio-inspector-header-actions">
-              <Button variant="quiet" type="button" autoFocus aria-label="Close" className="shrink-0 px-3" disabled={saving} onClick={closeClip}>
+            {/* Three controls, top-left, as the reference has them: up, down, close. They sit together because they are one
+                group - "move around, or leave" - and splitting them to opposite corners made the creator hunt for the way
+                back. The arrows are disabled rather than hidden at the ends of the list, so the row does not reflow under
+                the pointer on the first and last clip. */}
+            <div className="studio-inspector-header-actions clip-step-actions">
+              <Button variant="quiet" type="button" autoFocus aria-label="Previous clip"
+                className="shrink-0 px-2" disabled={saving || !stepTarget(-1)} onClick={() => stepClip(-1)}>
+                <ChevronUp size={20} aria-hidden="true" />
+              </Button>
+              <Button variant="quiet" type="button" aria-label="Next clip"
+                className="shrink-0 px-2" disabled={saving || !stepTarget(1)} onClick={() => stepClip(1)}>
+                <ChevronDown size={20} aria-hidden="true" />
+              </Button>
+              <Button variant="quiet" type="button" aria-label="Close" className="shrink-0 px-2" disabled={saving} onClick={closeClip}>
                 <X size={20} aria-hidden="true" />
               </Button>
+              {selectedPosition && <span className="clip-step-count" role="status" aria-label={`Clip ${selectedPosition} of ${displayedClips.length}`}>
+                {selectedPosition} / {displayedClips.length}
+              </span>}
             </div>
           </header>}
           <div className="clip-editor">
