@@ -16,6 +16,9 @@ import {
 import { activeGroup, groupWords, layoutLine, type Measure } from "./caption-layout";
 import { dragOverlayTo, drawOrder, hitOverlay, nudgeOverlay, overlayBounds, overlayBox, overlayOf, overlayVisibleAt } from "./overlay";
 import { handleAt, handleBoxes, sizeFromHandleDrag } from "./overlay-handles";
+import {
+  FRAME, captionCentre, hookCentre, hookSizeFor, layerAt, layerPlacements, type LayerKind,
+} from "./text-layers";
 import { SkipBack, SkipForward } from "lucide-react";
 
 /** Clock text for the transport. */
@@ -62,8 +65,8 @@ type Props = {
   onMediaError?: () => void;
   /** Whether the text layer is the selected thing on the canvas (4.3.02). Drives the ring and what a drag moves. */
   selected?: boolean;
-  /** Called with the new stored position while the layer is dragged. */
-  onDragLayer?: (x: number, y: number) => void;
+  /** Called with the new stored position while a layer is dragged. `kind` says WHICH of the three moved. */
+  onDragLayer?: (x: number, y: number, kind?: LayerKind) => void;
   /**
    * The span of one drag, so the editor records it as ONE undo step (DG4.2).
    *
@@ -72,8 +75,13 @@ type Props = {
    */
   onDragStart?: () => void;
   onDragEnd?: () => void;
-  /** Called with the new size while a corner handle is dragged (DG4.1). `size` is a fraction of the frame height. */
-  onResizeLayer?: (size: number) => void;
+  /**
+   * Called with a new size while a corner handle is dragged (DG4.1).
+   *
+   * `value` means `size` for the caption (a fraction of the frame height) and `scale` for the hook (a multiplier on its
+   * auto-fitted size), because those are the two different things the schema stores.
+   */
+  onResizeLayer?: (value: number, kind?: LayerKind) => void;
   /** Draw the platform safe-zone guides over the stage. Off for the small thumbnails. */
   guides?: boolean;
   revision: number;
@@ -108,6 +116,8 @@ function makeMeasure(context: CanvasRenderingContext2D): Measure {
 export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackReason, onMediaError, revision, sourceSize, onPosition, seekRequest,
   selected = false, onDragLayer, onDragStart, onDragEnd, onResizeLayer, guides = false }: Props) {
   const video = useRef<HTMLVideoElement | null>(null);
+  /** One offscreen 2D context, reused: creating one per call would be a canvas allocation per pointer move. */
+  let measureContext: CanvasRenderingContext2D | null = null;
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const scheduler = useRef(new FrameScheduler());
   const window_ = useRef(playWindow(document, coverage));
@@ -148,6 +158,25 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
   // guard is a distance test, so as soon as playback moved past 0.05 s the picture was dragged BACK to the clicked second:
   // the frame stuck, the audio repeated that moment, and it never progressed. That is the reported "buffering", and it was
   // never buffering. The play loop listed `draw` as well, so every render also tore down its frame callback mid-playback.
+  /**
+   * Measure text the way the renderer will, for the pointer handler as well as the painter.
+   *
+   * The painter builds its own from the live 2D context (`makeMeasure(context)`); the pointer handler has no context, so this
+   * uses an offscreen canvas with the same font shorthand. Both end in `measureText`, so a hit test and a paint agree on how
+   * wide a line is - which is what stops a press landing beside the text it visibly covers.
+   */
+  const measureText = useCallback((text: string, font: string, size: number): number => {
+    if (typeof document === "undefined") return text.length * size * 0.55;
+    if (!measureContext) {
+      const canvas = globalThis.document.createElement("canvas");
+      measureContext = canvas.getContext("2d");
+    }
+    if (!measureContext) return text.length * size * 0.55;
+    const shorthand = `800 ${size}px "${font}"`;
+    if (measureContext.font !== shorthand) measureContext.font = shorthand;
+    return measureContext.measureText(text).width;
+  }, []);
+
   const resolved: Geometry | null = useMemo(
     () => (intrinsic ? geometryOf(intrinsic.w, intrinsic.h, layout) : null),
     [intrinsic, layout],
@@ -239,17 +268,18 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     // it baked in while this canvas - which draws the document - did not, and the heading vanished the moment any edit
     // switched the preview off the rendered file.
     const heading = hookOf(document);
+    const headMeasure = (text: string, sizePx: number) => {
+      context.save();
+      context.font = `${sizePx}px "${HOOK.font}", system-ui, sans-serif`;
+      const width = context.measureText(text).width;
+      context.restore();
+      return width;
+    };
+    // The heading's own placement, if the creator moved or scaled it (DG4.1). `x` and `scale` default to the frame centre and
+    // 1, which is exactly what `paintHook` did before, so an untouched clip is unchanged.
+    const hookAt = hookCentre(document, resolved);
     if (heading) {
-      // `geometryOf` resolved this layout already, and it is the same function the rest of the player uses.
-      const y = resolved?.hookY ?? 300;
-      const headMeasure = (text: string, sizePx: number) => {
-        context.save();
-        context.font = `${sizePx}px "${HOOK.font}", system-ui, sans-serif`;
-        const width = context.measureText(text).width;
-        context.restore();
-        return width;
-      };
-      paintHook(context, heading, { w: FRAME_W, h: FRAME_H, y }, headMeasure);
+      paintHook(context, heading, { w: FRAME_W, h: FRAME_H, y: hookAt.y, x: hookAt.x, scale: hookAt.scale }, headMeasure);
     }
 
     const layer = overlayOf(document);
@@ -274,7 +304,9 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
     if (shown.length === 0) { if (order[0] === "captions") paintOverlay(); return; }
 
     const measure = makeMeasure(context);
-    const capY = resolved?.capY ?? 1380;
+    // The caption's own centre, if the creator moved it. `captionCentre` falls back to the layout's capY and the frame centre.
+    const capAt = captionCentre(document, resolved);
+    const capY = capAt.y;
     const groups = groupWords(shown, style.per);
     // The group being spoken, not the last one in the clip: the renderer draws a line only during its own window, so
     // choosing the tail would show a line before it is said and leave the current one off screen.
@@ -608,59 +640,89 @@ export function ClipPlayer({ src, document, words, coverage, onEnded, fallbackRe
           onDragLayer(next.x, next.y);
         }}
         onPointerDown={(event) => {
-          // Drag the text layer (4.3.02). The pointer is converted to FRAME pixels first, because the stored position is a
-          // fraction of the 1080x1920 frame and the canvas on screen is some other size.
-          if (!selected || !onDragLayer) return;
-          const layer = overlayOf(document);
+          // Every visible text layer is grabbable (DG4.1): the captions, the heading, and the custom text layer.
+          //
+          // This used to test a CUSTOM OVERLAY only, so an ordinary clip - a heading and captions, no overlay - had an inert
+          // canvas and every press on the visible text played the video instead. Two layers were on screen and neither could
+          // be touched. The target is now resolved against all three, and only a press on EMPTY video means play/pause.
+          if (!onDragLayer) return;
           const rect = event.currentTarget.getBoundingClientRect();
-          // No layer yet, or the press misses it: this canvas now covers the video (it must, or the layer could never be
-          // grabbed), so the press would otherwise do nothing at all. Hand it to the same toggle the <video> uses, which is
-          // what a click on the picture has always meant.
-          if (!layer) { toggle(); return; }
           if (rect.width <= 0 || rect.height <= 0) return;
           const toFrame = (clientX: number, clientY: number) => ({
-            x: ((clientX - rect.left) / rect.width) * FRAME_W,
-            y: ((clientY - rect.top) / rect.height) * FRAME_H,
+            x: ((clientX - rect.left) / rect.width) * FRAME.w,
+            y: ((clientY - rect.top) / rect.height) * FRAME.h,
           });
           const start = toFrame(event.clientX, event.clientY);
 
-          // A corner press RESIZES, and is tested before the move hit test: a corner is inside the text box too, so the order
-          // alone decides which gesture the creator gets. Without this the handles would be drawn but unreachable.
-          const handle = onResizeLayer ? handleAt(layer, FRAME_W, FRAME_H, start.x, start.y) : null;
-          if (handle) {
-            onDragStart?.();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            const resizeMove = (moveEvent: PointerEvent) => {
-              const at = toFrame(moveEvent.clientX, moveEvent.clientY);
-              const anchorY = layer.y * FRAME_H;
-              const anchorX = layer.x * FRAME_W;
-              onResizeLayer?.(sizeFromHandleDrag(FRAME_W, FRAME_H, anchorX, anchorY, at.x, at.y, layer.size));
-            };
-            const resizeUp = () => {
-              window.removeEventListener("pointermove", resizeMove);
-              window.removeEventListener("pointerup", resizeUp);
-              // A cancelled drag (touch turning into a scroll, the OS reclaiming the pointer) never fires `pointerup`, so
-              // without this the gesture stays open and folds every later edit into its single undo step.
-              window.removeEventListener("pointercancel", resizeUp);
-              onDragEnd?.();
-            };
-            window.addEventListener("pointermove", resizeMove);
-            window.addEventListener("pointerup", resizeUp);
-            window.addEventListener("pointercancel", resizeUp);
-            return;
+          // `text-layers` asks for (text, px) because it does not know a style; bind the active font here.
+          const layerMeasure = (text: string, px: number) => measureText(text, style.font, px);
+          const heading = hookOf(document);
+          const headingSize = heading ? hookSizeFor(heading.text, hookCentre(document, resolved).scale, layerMeasure) : 0;
+          const captionBox = (() => {
+            const visible = captionLines(document, words, sourceSeconds(video.current?.currentTime ?? 0, coverage));
+            if (visible.length === 0) return null;
+            const shown = words
+              .filter((w) => !new Set(document.captions.hidden).has(w.id))
+              .filter((w) => Math.round(w.e * 1_000_000) > Math.round((sourceSeconds(video.current?.currentTime ?? 0, coverage) - 2.5) * 1_000_000)
+                && Math.round(w.s * 1_000_000) <= Math.round(sourceSeconds(video.current?.currentTime ?? 0, coverage) * 1_000_000))
+              .map((w) => ({ ...w, w: document.captions.text[w.id]?.trim() ? document.captions.text[w.id] : w.w }))
+              .sort((a, b) => a.s - b.s);
+            if (shown.length === 0) return null;
+            const groups = groupWords(shown, style.per);
+            const group = activeGroup(groups, sourceSeconds(video.current?.currentTime ?? 0, coverage));
+            if (!group) return null;
+            const line = layoutLine(group, { style, measure: measureText, capY: captionCentre(document, resolved).y, strong: new Set(), at: sourceSeconds(video.current?.currentTime ?? 0, coverage) });
+            const left = Math.min(...line.words.map((w) => w.x - w.em * 0.5));
+            const right = Math.max(...line.words.map((w) => w.x + w.em * 0.5));
+            return { width: Math.max(120, right - left), height: Math.max(40, line.size * 1.2) };
+          })();
+          const placements = layerPlacements({
+            document, geometry: resolved, hook: heading, hookSize: headingSize, caption: captionBox, measure: layerMeasure,
+          });
+          // A corner handle sits OUTSIDE the layer's own text box - it is drawn on the selection ring - so it must be tested
+          // BEFORE `layerAt`. Testing the layer first made every corner press on the selected overlay answer "no layer
+          // here", fall through to play/pause, and leave the handles visible but unreachable.
+          const overlayLayer = overlayOf(document);
+          if (onResizeLayer && overlayLayer && selected) {
+            const handle = handleAt(overlayLayer, FRAME.w, FRAME.h, start.x, start.y);
+            if (handle) {
+              onDragStart?.();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              const resizeMove = (moveEvent: PointerEvent) => {
+                const at = toFrame(moveEvent.clientX, moveEvent.clientY);
+                onResizeLayer(sizeFromHandleDrag(FRAME.w, FRAME.h, overlayLayer.x * FRAME.w, overlayLayer.y * FRAME.h,
+                                                 at.x, at.y, overlayLayer.size), "overlay");
+              };
+              const resizeUp = () => {
+                window.removeEventListener("pointermove", resizeMove);
+                window.removeEventListener("pointerup", resizeUp);
+                window.removeEventListener("pointercancel", resizeUp);
+                onDragEnd?.();
+              };
+              window.addEventListener("pointermove", resizeMove);
+              window.addEventListener("pointerup", resizeUp);
+              window.addEventListener("pointercancel", resizeUp);
+              return;
+            }
           }
 
-          // Only grab it when the press lands on the text: dragging from anywhere else must not move the layer, and means
-          // "play/pause" instead.
-          if (!hitOverlay(layer, FRAME_W, FRAME_H, start.x, start.y)) { toggle(); return; }
-          // AFTER the hit test: a press that misses the text must not open a gesture, or it records an undo step for a click
-          // on empty canvas. BEFORE the first move: the entry is taken from the document as it stood when the drag began.
+          const target = layerAt(placements, start.x, start.y);
+
+          // Empty video: the press means play/pause, which is what a click on the picture has always done.
+          if (!target) { toggle(); return; }
+
+          // AFTER the hit test, so a press on empty video records no undo step. BEFORE the first move, so the entry is taken
+          // from the document as it stood when the drag began.
           onDragStart?.();
           event.currentTarget.setPointerCapture(event.pointerId);
+          const grabX = start.x - target.cx;
+          const grabY = start.y - target.cy;
           const move = (moveEvent: PointerEvent) => {
             const at = toFrame(moveEvent.clientX, moveEvent.clientY);
-            const next = dragOverlayTo(layer, FRAME_W, FRAME_H, at.x, at.y);
-            onDragLayer(next.x, next.y);
+            // Keep the pointer's grip: dragging from a corner must not snap the layer's centre under the hand.
+            const x = Math.min(1, Math.max(0, (at.x - grabX) / FRAME.w));
+            const y = Math.min(1, Math.max(0, (at.y - grabY) / FRAME.h));
+            onDragLayer(x, y, target.kind);
           };
           const up = () => {
             window.removeEventListener("pointermove", move);

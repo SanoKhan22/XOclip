@@ -121,15 +121,32 @@ test("dragging a corner handle grows the text, and one undo restores it", async 
   await expect(canvas).toBeVisible();
   const box = (await canvas.boundingBox())!;
 
-  // Computed from the SHIPPED geometry, not guessed: a re-typed coordinate would drift the moment the footprint or the
-  // handle size changes, and the test would start missing the handle it is meant to grab.
-  const handle = handleBoxes(LAYER, FRAME_W, FRAME_H)
-    .sort((a, b) => (b.cx + b.cy) - (a.cx + a.cy))[0];   // the bottom-right corner
+  // Derived from what the CANVAS drew, not from a computed box. `handleBoxes` measures the text with whatever measure it is
+  // given, and the player measures with the real font; a box computed here from an estimate is a few pixels off, which is
+  // enough to miss a 22 px handle and land on the layer instead - a test that silently stopped testing the handle.
+  const corner = await canvas.evaluate((c: HTMLCanvasElement) => {
+    const ctx = c.getContext("2d")!;
+    const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+    // The handles are solid squares of the selection colour, drawn last and outside the ring. The bottom-right-most painted
+    // pixel belongs to that corner handle.
+    let best = null as null | { x: number; y: number };
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3] === 0) continue;
+        if (!best || x + y > best.x + best.y) best = { x, y };
+      }
+    }
+    // Normalised by the CANVAS backing-store size, which is not 1080x1920 - it is the device-pixel size of the element.
+    return best ? { x: best.x / width, y: best.y / height } : null;
+  });
+  expect(corner, "the selected overlay must paint something").not.toBeNull();
+  const handle = { cx: corner!.x, cy: corner!.y };
   const toCss = (fx: number, fy: number) => ({
     x: box.x + (fx / FRAME_W) * box.width,
     y: box.y + (fy / FRAME_H) * box.height,
   });
-  const grab = toCss(handle.cx, handle.cy);
+  // `corner` is already a fraction of the canvas, so it maps straight onto the box.
+  const grab = { x: box.x + handle.cx * box.width, y: box.y + handle.cy * box.height };
 
   // Drag the bottom-right corner outwards: down and to the right, which grows the box symmetrically about its anchor.
   await page.mouse.move(grab.x, grab.y);

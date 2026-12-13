@@ -31,11 +31,11 @@ test("the player accepts a drag start and a drag end", () => {
 });
 
 test("pointerdown opens the gesture before the first move is applied", () => {
+  // The layer is now resolved through the three-layer model, so the ORDER to protect is: resolve the target, open the
+  // gesture, then move. Opening after the first move would lose the position the drag started from.
   const at = live.indexOf("onPointerDown");
   assert.ok(at > -1, "the canvas drag must exist");
-  // The window must span the whole handler: the resize branch (DG4.1) now sits between pointerdown and the move drag,
-  // so a fixed 1400-character window no longer reaches the move call it is asking about.
-  const region = live.slice(at, live.indexOf("onPointerUp", at) > -1 ? live.indexOf("onPointerUp", at) : at + 3000);
+  const region = live.slice(at, at + 5000);
   const opens = region.indexOf("onDragStart?.()");
   const moves = region.indexOf("onDragLayer(");
   assert.ok(opens > -1, "pointerdown must open the gesture");
@@ -51,26 +51,21 @@ test("pointerup closes the gesture", () => {
   assert.match(body, /onDragEnd\?\.\(\)/, "pointerup must close the gesture");
 });
 
-test("a press that hits neither a handle nor the text opens no gesture", () => {
-  // There are now TWO ways to start manipulating the layer (DG4.1): grab a corner to resize, or grab the text to move. Both
-  // must be gated, and the resize test must come first because a corner is inside the text box - asked the other way round,
-  // every corner press would move the layer and the handles would be unreachable.
-  //
-  // What this pins is the gate ORDER, which is the whole difference:
-  //   handle  -> gesture opens (resize)
-  //   text    -> gesture opens (move)
-  //   neither -> nothing opens, so a click on empty canvas records no undo step
+test("a press on empty video opens no gesture", () => {
+  // Three layers can be grabbed now (DG4.1), so the gate is `layerAt` rather than a single overlay hit test. What must stay
+  // true is the consequence: a press that lands on nothing plays/pauses and records no undo step, so undo never includes a
+  // click that moved nothing.
   const at = live.indexOf("onPointerDown");
-  const region = live.slice(at, at + 3000);
-  const handle = region.indexOf("handleAt(");
-  const hit = region.indexOf("hitOverlay(");
-  assert.ok(handle > -1, "the press must be tested against a corner handle");
-  assert.ok(hit > -1, "and against the text");
-  assert.ok(handle < hit, "the handle test comes first, or a corner press moves instead of resizing");
-
-  // Every gesture open sits after one of the two gates: no `onDragStart` before the first gate.
-  const firstOpen = region.indexOf("onDragStart?.()");
-  assert.ok(firstOpen > handle, "no gesture may open before the press is known to be on a handle or the text");
+  const region = live.slice(at, at + 5000);
+  assert.match(region, /const target = layerAt\(/, "the press must be resolved against the three layers");
+  assert.match(region, /if \(!target\) \{ toggle\(\); return; \}/,
+    "a press that hits no layer must toggle playback and stop there");
+  // The handle branch opens its own gesture BEFORE the layer is resolved, and must: a corner sits outside the text box, so
+  // a handle press has no layer under it. The rule to protect is that the MOVE gesture opens only after a layer is found.
+  const gate = region.indexOf("if (!target)");
+  const moveOpen = region.indexOf("onDragStart?.()", gate);
+  assert.ok(gate > -1, "the press must be gated on finding a layer");
+  assert.ok(moveOpen > gate, "the move gesture must not open before the press is known to be on a layer");
 });
 
 test("the editor exposes the pair and the dialog connects both ends", () => {
@@ -100,7 +95,8 @@ test("an interrupted drag closes the gesture too", () => {
   assert.match(region, /onDragEnd\?\.\(\)/, "and must end the gesture");
 
   // Both branches (move and resize) need it: a resize interrupted by a scroll is exactly as likely as a move.
-  const cancels = (region.match(/"pointercancel"/g) ?? []).length;
+  const cancels = (live.slice(live.indexOf("onPointerDown"), live.indexOf("onPointerDown") + 5000)
+    .match(/"pointercancel"/g) ?? []).length;
   assert.ok(cancels >= 2, `both the move and the resize drag must listen for pointercancel, found ${cancels}`);
 });
 

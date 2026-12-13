@@ -84,12 +84,18 @@ test("the player draws the handles and tests them before the move", () => {
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   assert.match(player, /handleBoxes\(/, "the handles must be drawn");
   const at = player.indexOf("onPointerDown");
-  const region = player.slice(at, at + 2200);
+  const region = player.slice(at, at + 5200);
+  // The target is resolved through the three-layer model first, then a corner on the SELECTED overlay resizes. The order
+  // that matters is still handle-before-move for that layer.
   const handle = region.indexOf("handleAt(");
-  const hit = region.indexOf("hitOverlay(");
+  const hit = region.indexOf("layerAt(");
+  const opens = region.indexOf("onDragStart?.()", handle);
   assert.ok(handle > -1, "the press must be tested against a handle");
-  assert.ok(hit > -1, "and against the text");
-  assert.ok(handle < hit, "the handle test must come FIRST, or a corner press moves the layer instead of resizing it");
+  assert.ok(hit > -1, "and against the three text layers");
+  // A handle sits OUTSIDE the text box, so testing the layer first made every corner press answer "no layer here" and fall
+  // through to play/pause - visible handles that could not be grabbed.
+  assert.ok(handle < hit, "the handle test must come BEFORE the layer test, or a corner press misses the layer and toggles");
+  assert.ok(opens > handle, "and the resize branch opens its own gesture");
 });
 
 test("the size slider reads the schema's bounds, not a narrower second copy", () => {

@@ -83,16 +83,23 @@ test("a drag is wired from the canvas to the document", async () => {
   // position only, and the canvas takes pointer events only while a layer is selected.
   const { readFileSync } = await import("node:fs");
   const player = readFileSync(new URL("./clip-player.tsx", import.meta.url), "utf8");
-  assert.match(player, /onDragLayer\(next\.x, next\.y\)/);
-  assert.match(player, /hitOverlay\(layer, FRAME_W, FRAME_H, start\.x, start\.y\)/, "only a press on the text drags it");
+  // The drag now reports WHICH layer moved, because the captions and the heading are draggable too (DG4.1).
+  assert.match(player, /onDragLayer\(x, y, target\.kind\)/);
+  // And the gate is the three-layer model rather than a single overlay hit test.
+  assert.match(player, /layerAt\(placements, start\.x, start\.y\)/, "only a press on one of the text layers drags it");
 
   const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8");
-  assert.match(editor, /moveOverlay: \(x, y\) => \{/);
+  assert.match(editor, /moveOverlay: \(x, y, kind = "overlay"\) => \{/);
   assert.match(editor, /setOverlay\(document, \{ \.\.\.\(current as OverlayInput\), x, y \}\)/);
 
+  // The canvas is ALWAYS interactive now (DG4.1). It used to need `is-selected`, and selection needed a custom overlay, so
+  // an ordinary clip with a heading and captions had an inert canvas and every press on the visible text played the video.
+  // A press that misses every layer is forwarded to the video's own toggle, so the controls are still reachable.
   const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /\.clip-player-captions\.is-selected \{ pointer-events: auto/,
-    "an unselected canvas must not block the video's controls");
+  assert.match(css, /\.clip-player-captions \{[^}]*pointer-events: auto/,
+    "the canvas must accept pointer events with no overlay on the clip");
+  assert.match(player, /if \(!target\) \{ toggle\(\); return; \}/,
+    "and a press that hits no layer must play/pause rather than being swallowed");
 });
 
 test("the selection ring is drawn only for the selected layer", async () => {

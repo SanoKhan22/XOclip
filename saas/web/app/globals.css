@@ -368,9 +368,14 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-player-guide--top { top: 14%; }
 .clip-player-guide--bottom { bottom: 14%; }
 
-.clip-player-captions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* The caption canvas is ALWAYS interactive now (DG4.1). It used to be `pointer-events: none` unless a layer was selected,
+   and selection was gated on a CUSTOM overlay existing - so an ordinary clip with a heading and captions had an inert
+   canvas and every press on the visible text played the video instead. A press that misses every layer is forwarded to the
+   video's own toggle, so clicking the picture still plays and pauses it. */
+.clip-player-captions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: auto; }
 /* Selected layers take pointer events so they can be dragged; unselected ones must not block the video's own controls. */
-.clip-player-captions.is-selected { pointer-events: auto; cursor: grab; }
+.clip-player-captions { cursor: pointer; }
+.clip-player-captions.is-selected { cursor: grab; }
 .clip-player-captions.is-selected:active { cursor: grabbing; }
 .clip-player-layout { position: absolute; top: 8px; left: 8px; padding: 3px 8px; border-radius: 999px;
   background: rgba(0,0,0,.55); color: #fff; font-size: 10.5px; letter-spacing: .01em; pointer-events: none; }

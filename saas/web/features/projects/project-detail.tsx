@@ -721,12 +721,15 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   // every press on the text fell through to the <video> and played it. The owner's report - "I cannot grab
                   // it and I cannot select it" - is that state exactly. The manipulation tests all clicked the Text tab
                   // first, which the product never does on open, so none of them saw it.
-                  selected={Boolean(editorActions?.overlay)}
-                  onDragLayer={(x, y) => editorActions?.moveOverlay(x, y)}
+                  // Interactive whenever any text layer is on the frame. This used to ask only about the CUSTOM overlay, so an
+                  // ordinary clip - a heading and captions, no overlay - left the canvas inert and every press on the visible
+                  // text played the video. The preview itself is `pointer-events: auto` below for the same reason.
+                  selected
+                  onDragLayer={(x, y, kind) => editorActions?.moveOverlay(x, y, kind)}
                   // One drag, one undo step (DG4.2). Without these the history takes an entry per pointer move.
                   onDragStart={() => editorActions?.beginOverlayGesture()}
                   onDragEnd={() => editorActions?.endOverlayGesture()}
-                  onResizeLayer={(size) => editorActions?.resizeOverlay(size)}
+                  onResizeLayer={(value, kind) => editorActions?.resizeOverlay(value, kind)}
                   revision={localPreview.revision} />
               ) : playable(selected) ? (
                 <video aria-label={`Preview ${selected.title}`} controls playsInline preload="metadata"

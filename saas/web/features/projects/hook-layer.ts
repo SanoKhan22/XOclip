@@ -42,7 +42,7 @@ export function hookOf(document: { hook?: unknown } | null | undefined): Hook | 
  */
 export function hookGeometry(
   hook: Hook | null,
-  frame: { w: number; h: number; y: number },
+  frame: { w: number; h: number; y: number; x?: number; scale?: number },
   measure: (text: string, sizePx: number) => number,
 ): { lines: string[]; sizePx: number; box: { x: number; y: number; w: number; h: number }; lineHeight: number } | null {
   if (!hook || !hook.text.trim()) return null;
@@ -69,6 +69,17 @@ export function hookGeometry(
     size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
     widest = Math.max(...lines.map((line) => measure(line, size)));
   }
+  // The creator's own scale, applied AFTER the auto-fit and re-clamped by the same width rule - which is what keeps the
+  // non-overflow guarantee whatever was dragged. Mirrors `render.py::_hook_events`.
+  const scale = frame.scale ?? 1;
+  if (scale !== 1) {
+    size = Math.max(40, Math.round(size * scale));
+    widest = Math.max(...lines.map((line) => measure(line, size)));
+    if (widest > HOOK.maxW) {
+      size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
+      widest = Math.max(...lines.map((line) => measure(line, size)));
+    }
+  }
 
   const lineHeight = em(size) * 1.16;
   const w = widest + 2 * HOOK.padX;
@@ -77,7 +88,8 @@ export function hookGeometry(
     lines,
     sizePx: size,
     lineHeight,
-    box: { x: (frame.w - w) / 2, y: frame.y - h / 2, w, h },
+    // The creator's own centre, defaulting to the frame's middle - which is where every document before DG4.1 put it.
+    box: { x: (frame.x ?? frame.w / 2) - w / 2, y: frame.y - h / 2, w, h },
   };
 }
 
@@ -99,7 +111,7 @@ export function paintHook(
     quadraticCurveTo(cx: number, cy: number, x: number, y: number): void; closePath(): void; fill(): void;
   },
   hook: Hook | null,
-  frame: { w: number; h: number; y: number },
+  frame: { w: number; h: number; y: number; x?: number; scale?: number },
   measure: (text: string, sizePx: number) => number,
 ): void {
   const geometry = hookGeometry(hook, frame, measure);
@@ -125,7 +137,7 @@ export function paintHook(
   context.font = `${sizePx}px "${HOOK.font}", system-ui, sans-serif`;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  const centreX = frame.w / 2;
+  const centreX = frame.x ?? frame.w / 2;
   lines.forEach((line, index) => {
     // The renderer centres the whole block vertically: first line starts half a block above the anchor.
     const cy = frame.y - (lineHeight * (lines.length - 1)) / 2 + index * lineHeight;

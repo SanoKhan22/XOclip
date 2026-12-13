@@ -10,6 +10,26 @@ import { trim, setHidden, correctWord, setCaptionStyle, setHook, setCrop, setLay
   zoomOf, cropForZoom, panCrop, resetCrop,
          type AudioInput, type OverlayInput } from "./edit-operations";
 import { resizeOverlay as resizeText } from "./overlay.ts";
+import { clampCaptionSize, clampHookScale } from "./text-layers.ts";
+
+/**
+ * Write one text layer's placement into `geometry`, keeping the document valid.
+ *
+ * The API's `_normalise_geometry` refuses unknown keys and out-of-range fractions, so a drag that produced `x: 1.02` would
+ * be a 422 on save - the whole edit lost, not just the position. Clamping here keeps the document storable at every pointer
+ * position rather than only at the ones a creator happens to stop on.
+ */
+function setGeometryLayer(document: EditDocument, kind: "caption" | "hook", patch: Record<string, number>): EditDocument {
+  const geometry = { ...(document.geometry as Record<string, unknown>) };
+  const current = (geometry[kind] as Record<string, unknown> | undefined) ?? {};
+  const next: Record<string, number> = { ...(current as Record<string, number>) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (!Number.isFinite(value)) continue;
+    next[key] = key === "x" || key === "y" ? Math.min(1, Math.max(0, value)) : value;
+  }
+  geometry[kind] = next;
+  return { ...document, geometry } as EditDocument;
+}
 import { cuttablePauses, isSpoken, pauseLabel, transcriptFlow } from "./transcript-flow";
 import { searchTranscript } from "./transcript-search";
 import { piecesOf } from "./player-time";
@@ -60,8 +80,14 @@ export const STATE_LABEL: Record<EditState, string> = {
  * without the store becoming React state (it is a ref on purpose; see below).
  */
 export type EditorActions = {
-  /** Move the text layer to a stored position, for a drag on the canvas (4.3.02). */
-  moveOverlay: (x: number, y: number) => void;
+  /**
+   * Move a text layer to a stored position, for a drag on the canvas (4.3.02, DG4.1).
+   *
+   * `kind` selects WHICH layer: the custom overlay (stored on the layer itself) or the captions / heading (stored under
+   * `geometry`). Without it only the overlay was reachable, which is why a clip with a caption and a heading and no overlay
+   * had nothing draggable at all.
+   */
+  moveOverlay: (x: number, y: number, kind?: "caption" | "hook" | "overlay") => void;
   /**
    * The start and end of one canvas drag (DG4.2).
    *
@@ -70,8 +96,13 @@ export type EditorActions = {
    */
   beginOverlayGesture: () => void;
   endOverlayGesture: () => void;
-  /** Resize the text layer (DG4.1). `size` is a fraction of the frame height; `resizeOverlay` clamps it to the schema. */
-  resizeOverlay: (size: number) => void;
+  /**
+   * Resize a text layer (DG4.1).
+   *
+   * `value` is a fraction of the frame height for the caption and a multiplier on the auto-fitted size for the heading,
+   * because those are the two different things the schema stores.
+   */
+  resizeOverlay: (value: number, kind?: "caption" | "hook" | "overlay") => void;
   /** Move the text layer's span on the timeline, in document microseconds (DG4.2). */
   moveOverlaySpan: (fromUs: number, toUs: number) => void;
   /** Cut a silence out of the clip, in SOURCE microseconds (DG3.4). Same operation as the transcript's pause chip. */
@@ -377,11 +408,17 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         try { update((document) => setOverlay(document, next)); setError(""); }
         catch (failure) { setError(failure instanceof Error ? failure.message : "That text layer isn’t valid."); }
       },
-      moveOverlay: (x, y) => {
-        const current = store.document.overlay;
-        if (!current) return;
-        // Position only: a drag must not disturb the text, colour or timing.
-        edit((document) => setOverlay(document, { ...(current as OverlayInput), x, y }));
+      moveOverlay: (x, y, kind = "overlay") => {
+        if (kind === "overlay") {
+          const current = store.document.overlay;
+          if (!current) return;
+          // Position only: a drag must not disturb the text, colour or timing.
+          edit((document) => setOverlay(document, { ...(current as OverlayInput), x, y }));
+          return;
+        }
+        // The caption and the heading are `geometry` fields, not layers: moving one writes its stored placement and nothing
+        // else, so the size, the text and the timing survive the drag.
+        edit((document) => setGeometryLayer(document, kind, { x, y }));
       },
       resizeOverlay: (size) => {
         const current = store.document.overlay;
