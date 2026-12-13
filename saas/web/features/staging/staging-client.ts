@@ -1,4 +1,4 @@
-import { retryDelay, shouldRetry } from "@/features/projects/upload-retry.mjs";
+import { retryDelay, shouldRetry } from "../projects/upload-retry.mjs";
 
 export type Upload = { id: string; part_size: number; status: string; uploaded_parts: number[]; source_seconds?: number | null };
 export type ProcessingUsage = {
@@ -49,10 +49,37 @@ export type Links = { preview_url: string; download_url: string };
 // An error from the hosted API that remembers the HTTP status, so callers can tell "this build has no
 // hosted API" (404) apart from a real failure.
 export class StagingError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  // Written as a plain field rather than a constructor parameter property (`constructor(message, readonly status)`),
+  // because Node's type-stripping loader rejects that syntax, and it made this module impossible to import from a test.
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
+/**
+ * A gateway failure is retried, using the SAME policy the upload path already uses rather than a second copy of it.
+ *
+ * The dashboard reaches the API through nginx, which resolves the upstream to several addresses. When that hop hiccups the
+ * client sees "Request failed (502)" for a request the API would have served a second later - measured here as a burst
+ * where 8 of 8 parallel requests failed while the same URL answered 401 moments afterwards. Retrying turns that from a
+ * page-level error into a pause.
+ *
+ * `shouldRetry` already answers "worth sending again?", covering 0 (never arrived), 429 and 5xx, and refusing 4xx and
+ * cancelled requests. Reusing it means the two paths cannot drift into retrying different things.
+ */
 export async function request<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await requestOnce<T>(path, token, init);
+    } catch (failure) {
+      const status = failure instanceof StagingError ? failure.status : 0;
+      if (!shouldRetry({ status, aborted: Boolean(init?.signal?.aborted) }, attempt)) throw failure;
+      await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)));
+    }
+  }
+}
+
+/** One attempt. Split from `request` so the retry loop stays readable and the headers are built per attempt. */
+async function requestOnce<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init?.body) headers.set("Content-Type", "application/json");

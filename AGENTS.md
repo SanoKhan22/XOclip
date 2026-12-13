@@ -4,6 +4,13 @@ Use **XOclip** for the product name in UI, docs, and prompts. Use `xoclip` for m
 
 A short map for contributors and AI coding assistants.
 
+## Response language
+
+Write every reply, plan, summary, and commit message in **English**. Use English even when
+earlier turns in the same session, a compaction summary, or a tool or image-reading result
+is in another language. If a reply starts in another language, stop and rewrite it in
+English before sending.
+
 ## Product and repository decisions
 
 Use [docs/PRD.md](docs/PRD.md) for product requirements and component boundaries. Track the current phase and

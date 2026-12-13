@@ -684,7 +684,9 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                     title={`${gradeOf(selected.score)} (${selected.score}/100)`}>
                     {gradeOf(selected.score)}
                   </span></div>
-                <meter aria-label="AI score" min={0} max={100} value={selected.score} />
+                {/* No `<meter>`. It drew the same 0-100 fact a third time, under a number that already said it, and it was the
+                    tallest element in the panel - the owner's "not really needed to show a progress bar" in the most expensive
+                    space on the screen. The score is still in the number, the grade, and the rows' tooltips. */}
                 {/* The reference breaks the score into Hook / Flow / Value / Trend; we do the same from the stored
                     breakdown (G4.1). The three states are kept apart on purpose: `complete` draws every row, `sparse`
                     draws the ones the model actually judged and says how many are missing, and `absent` draws nothing

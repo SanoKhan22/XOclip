@@ -283,7 +283,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
     await page.screenshot({ path: testInfo.outputPath("clip-inspector.png") });
   }
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  await expect(dialog.getByRole("button", { name: "Save and re-make clip" })).toBeEnabled({ timeout: 5000 });
+  await expect(dialog.getByRole("button", { name: "Export clip" })).toBeEnabled({ timeout: 5000 });
   await expect(dialog.getByRole("button", { name: "Post now" })).toBeDisabled();
   const clipHeart = (name: string) => dialog.getByRole("button", { name, exact: true });
   await clipHeart("Add to favourites").click();
@@ -330,7 +330,7 @@ test("signs in from All videos, keeps an empty account separate, and plays and d
   await dialog.getByLabel("End (seconds)").fill("7");
   await expect(dialog.getByText("Estimated remake: 7 sec")).toBeVisible();
   await expect(dialog.getByText("20 min remaining today", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Save and re-make clip" }).click();
+  await dialog.getByRole("button", { name: "Export clip" }).click();
   await expect(dialog.getByText("Remaking clip…")).toBeVisible();
   expect(remakeKeys).toEqual([remakeKeys[0], remakeKeys[0]]);
   await expect(video).toHaveAttribute("src", clipPath);

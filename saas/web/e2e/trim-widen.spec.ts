@@ -51,10 +51,10 @@ test("a trim set from the fields is what the editor keeps", async ({ page }) => 
 
   // Narrow it, then widen it back. The second write is the one that used to be impossible.
   await dialog.getByLabel("Start (seconds)").fill("8");
-  await dialog.getByRole("button", { name: /Save and re-make clip/ }).click();
+  await dialog.getByRole("button", { name: /Export clip/ }).click();
   await expect.poll(() => saved.at(-1)).toEqual({ start: 8, end: 15 });
 
   await dialog.getByLabel("Start (seconds)").fill("5");
-  await dialog.getByRole("button", { name: /Save and re-make clip/ }).click();
+  await dialog.getByRole("button", { name: /Export clip/ }).click();
   await expect.poll(() => saved.at(-1)).toEqual({ start: 5, end: 15 });
 });

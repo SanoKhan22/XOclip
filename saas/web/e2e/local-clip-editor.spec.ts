@@ -44,7 +44,7 @@ test("clip editor saves an extended range and waits for the new render", async (
   await dialog.getByRole("combobox", { name: "Layout" }).selectOption("gameplay");
   await dialog.getByRole("combobox", { name: "Facecam arrangement" }).selectOption("split");
   await dialog.getByRole("combobox", { name: "Facecam / gameplay" }).selectOption("50");
-  await dialog.getByRole("button", { name: "Save and re-make clip" }).click();
+  await dialog.getByRole("button", { name: "Export clip" }).click();
   await expect(dialog.getByText("Re-making the clip…", { exact: true })).toBeVisible();
   await expect(dialog.locator("video")).toHaveAttribute("src", /\?v=2$/);
   await expect(dialog.getByRole("link", { name: "Download" })).toBeVisible();

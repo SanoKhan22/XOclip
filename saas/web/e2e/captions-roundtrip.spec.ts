@@ -54,13 +54,13 @@ test("captions can be turned off and the style follows", async ({ page }) => {
   await captions.uncheck();
   await expect(style).toBeDisabled();
 
-  await dialog.getByRole("button", { name: /Save and re-make clip/ }).click();
+  await dialog.getByRole("button", { name: /Export clip/ }).click();
   await expect.poll(() => saved.at(-1)?.captions).toBe(false);
 
   // And back on again, with a style - the round trip must not lose the choice.
   await captions.check();
   await expect(style).toBeEnabled();
-  await dialog.getByRole("button", { name: /Save and re-make clip/ }).click();
+  await dialog.getByRole("button", { name: /Export clip/ }).click();
   await expect.poll(() => saved.at(-1)?.captions).toBe(true);
   expect(saved.at(-1)?.style, "the caption style was lost across the round trip").toBeTruthy();
 });
