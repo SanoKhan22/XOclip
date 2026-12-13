@@ -320,3 +320,62 @@ test("only the editor dialog is open while editing", async ({ page }) => {
 
   expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
 });
+
+test("the hook is the same apparent size on the clip card and in the editor", async ({ page }) => {
+  // The owner reported the heading showing at one size on the clips list and a different size in the editor. The geometry
+  // was never wrong: Pillow and Canvas both measure "THREE HEARTS STOP" at 966px at 96px, so the renderer and the preview
+  // agree to the pixel. What differed was how much of the 1080x1920 frame each surface SHOWED. A square cover with
+  // `object-fit: cover` crops 44% of the frame away and magnifies the rest by 1.78x, so the same fixed 96px heading read as
+  // 14.4% of the thumbnail's height against 8.1% of the editor's.
+  //
+  // The invariant asserted here is the one that cannot drift: both surfaces must show the WHOLE frame, so the heading
+  // occupies the same share of each. Checking two magic percentages would pass while both were wrong together.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const console_ = watchConsole(page);
+  await stub(page);
+
+  await page.goto("/videos/?job=dg6-job");
+  await expect(page.getByRole("button", { name: "Open clip: DG6 layout" })).toBeVisible({ timeout: 20000 });
+
+  // Measure the card in BOTH layouts, because the list was the square one.
+  const measureCover = async () => page.evaluate(() => {
+    const img = document.querySelector(".clip-cover img") as HTMLImageElement | null;
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    const cs = getComputedStyle(img);
+    const natural = { w: img.naturalWidth || 1080, h: img.naturalHeight || 1920 };
+    const scale = cs.objectFit === "cover"
+      ? Math.max(r.width / natural.w, r.height / natural.h)
+      : Math.min(r.width / natural.w, r.height / natural.h);
+    // The share of the source frame the box actually shows. 1 means the whole frame, which is the invariant.
+    return { box: `${r.width}x${r.height}`, aspect: cs.aspectRatio, fit: cs.objectFit,
+      frameShown: (r.height / scale) / natural.h };
+  });
+
+  const grid = await measureCover();
+  expect(grid, "the clip card had no cover to measure").not.toBeNull();
+  expect(grid!.frameShown, `grid cover shows only ${(grid!.frameShown * 100).toFixed(0)}% of the frame, so the heading is cropped and magnified`)
+    .toBeGreaterThan(0.99);
+
+  await page.getByRole("button", { name: "List view" }).click();
+  const list = await measureCover();
+  expect(list, "the clip card had no cover to measure in list view").not.toBeNull();
+  expect(list!.frameShown, `list cover shows only ${(list!.frameShown * 100).toFixed(0)}% of the frame, so the heading is cropped and magnified`)
+    .toBeGreaterThan(0.99);
+
+  // And the editor shows the whole frame too, so the two agree by construction rather than by matching constants.
+  await openEditor(page);
+  const editorFrameShown = await page.evaluate(() => {
+    const canvas = document.querySelector("dialog[open] .clip-player-captions") as HTMLCanvasElement | null;
+    if (!canvas) return null;
+    const r = canvas.getBoundingClientRect();
+    const ratio = canvas.width / canvas.height;
+    // The canvas backing store is the 1080x1920 frame scaled uniformly; a mismatch would mean it is being stretched.
+    return { aspect: r.width / r.height, backingAspect: ratio };
+  });
+  expect(editorFrameShown, "the editor canvas was not found").not.toBeNull();
+  expect(editorFrameShown!.aspect, "the editor canvas is not 9:16, so it is not showing the whole frame")
+    .toBeCloseTo(9 / 16, 1);
+
+  expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
+});

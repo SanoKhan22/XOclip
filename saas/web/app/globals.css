@@ -218,7 +218,12 @@ a, button { cursor: pointer; }
 .clip-list { display: grid; gap: 8px; }
 .clip-list .clip-card { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; }
 .clip-list .clip-description { padding-block: 4px; }
-.clip-list .clip-cover img { aspect-ratio: 1; }
+/* The list row keeps the cover's OWN 9:16 shape rather than forcing a square. A square cover is `object-fit: cover` on a
+   1080x1920 image, so it crops 44% of the frame away and magnifies what is left by 1.78x. The hook is a fixed 96px block in
+   that frame, so the heading read as 14.4% of the thumbnail's height while the editor drew the same heading at 8.1% - the
+   same text appearing at two different sizes depending on which surface a creator looked at. Showing the whole frame on
+   both makes them equal by construction instead of by a second set of numbers to keep in step. */
+.clip-list .clip-cover img { aspect-ratio: 9/16; }
 .clip-list .clip-cover .clip-duration { padding-inline: 5px; }
 .clip-list .clip-duration { right: 3px; }
 .clip-list .clip-play { width: 28px; height: 28px; left: 5px; bottom: 5px; }
