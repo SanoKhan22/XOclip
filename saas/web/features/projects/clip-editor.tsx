@@ -183,7 +183,7 @@ export type EditorActions = {
   setAudio: (next: AudioInput) => void;
 };
 
-export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onExported, onActions, playhead }: {
+export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPreview, onExport, onExported, onSaved, onActions, playhead }: {
   endpoint: string; token: string; jobId: string; clipId: string; userId: string; words: Word[];
   /** Publishes what the stage needs to render the local preview. The stage owns the big video; the panel owns the edits. */
   onPreview?: (preview: Preview | null) => void;
@@ -195,6 +195,14 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
    * that was approved.
    */
   onExport?: (changes: object, revision: number) => Promise<void>;
+  /**
+   * A revision was saved (bug 3).
+   *
+   * The clip list, the quick dialog and the card covers are built from shared query state, and a save changed the stored
+   * document without telling any of them. The only hook here was `onExported`, which fires after an EXPORT - so a creator who
+   * saved and switched to Quick Edit saw the previous values until a manual reload.
+   */
+  onSaved?: () => void;
   /** Called once the export was ACCEPTED, so the caller can record the outcome event (G4.5). */
   onExported?: () => void;
   /** Publishes undo/redo/save/export so the header can draw them where the reference puts them. */
@@ -594,6 +602,8 @@ export function ClipEditor({ endpoint, token, jobId, clipId, userId, words, onPr
         current.markSaved(outcome.revision, outcome.document);
         clearDraft(window.sessionStorage, draft.current);
         saver.current?.cancel();
+        // Tell the shared state, so the clip list and the quick dialog show this revision without a reload.
+        onSaved?.();
         return true;
       }
       if (outcome.kind === "conflict") {

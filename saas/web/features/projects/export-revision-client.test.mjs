@@ -72,3 +72,25 @@ test("a 200 that is an HTML error page is refused at the boundary", () => {
   assert.match(client, /content-type/, "the response type must be checked before parsing");
   assert.match(client, /includes\("json"\)/, "and non-JSON must be refused rather than parsed");
 });
+
+test("a save tells the shared state to refresh, not only an export", () => {
+  // Bug 3. `save()` in the editor PUT the revision and marked the store saved, but never called back to the parent - so the
+  // clip list and the quick dialog kept whatever they had loaded. The only refresh hook was `onExported`, which fires after an
+  // EXPORT. A creator who saved and switched views saw the old values until a manual reload.
+  const editor = code(readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8"));
+  // `save` is declared AFTER `exportNow`, so the slice runs to the end of the function that follows it.
+  const start = editor.indexOf("async function save(");
+  const end = editor.indexOf("function exportNow(", start) > -1
+    ? editor.indexOf("function exportNow(", start)
+    : editor.indexOf("\n  }", editor.indexOf("return true;", start));
+  const body = editor.slice(start, end > start ? end : start + 3000);
+  assert.ok(body.length > 200, "the save function must be found");
+  assert.match(body, /onSaved\?\./, "a successful save must notify the caller so shared state can refresh");
+});
+
+test("the save callback is wired to the shared refresh", () => {
+  // The hook existing is not enough; the dialog has to pass it, and it has to be `refreshClips`.
+  const detail = code(readFileSync(new URL("./project-detail.tsx", import.meta.url), "utf8"));
+  assert.match(detail, /onSaved=\{\(\) => void refreshClips\(\)\}/,
+    "the editor must be given a save callback that refreshes the shared clips");
+});

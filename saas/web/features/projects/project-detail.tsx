@@ -1289,7 +1289,10 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
                 const accepted = await response.json().catch(() => null) as { id?: string } | null;
                 if (accepted?.id) await pollRemake(accepted.id, endpoint, token, id, clipId);
                 await refreshClips();
-              }} />
+              }}
+              // A save changes the stored document, and the clip list, the card covers and the quick dialog all read it from
+              // shared query state. Without this they kept the previous values until a reload.
+              onSaved={() => void refreshClips()} />
           )}
           hostedMedia={media} hostedMarks={marks} trackChoices={trackChoices} hostedRemake={{ endpoint, token, refresh: refreshClips, saveDetails: saveClipDetails,
           deleteClip: (clipId) => marks.runDelete({ item: clipKey(id, clipId), commit: () => deleteClip(clipId) }) }} />
