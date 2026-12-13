@@ -1,0 +1,112 @@
+{
+  "generatedUtc": "2026-12-13T03:46:05.420Z",
+  "base": "http://127.0.0.1:8769",
+  "build": {
+    "api": "6f7ca53",
+    "region": "eu-west"
+  },
+  "runs": 5,
+  "scenarios": [
+    {
+      "key": "click-to-project",
+      "start": "clip card press",
+      "end": "clip dialog visible"
+    },
+    {
+      "key": "click-to-first-frame",
+      "start": "editor open",
+      "end": "canvas painted"
+    },
+    {
+      "key": "edit-to-visible-frame",
+      "start": "caption drag release",
+      "end": "canvas repainted"
+    },
+    {
+      "key": "seek-to-frame",
+      "start": "seek request",
+      "end": "canvas repainted"
+    },
+    {
+      "key": "export-acceptance",
+      "start": "Export press",
+      "end": "202 Accepted"
+    },
+    {
+      "key": "render",
+      "start": "202 Accepted",
+      "end": "remake status done"
+    },
+    {
+      "key": "download",
+      "start": "download press",
+      "end": "last byte"
+    }
+  ],
+  "samples": {
+    "click-to-project": {
+      "n": 5,
+      "min": 49,
+      "p50": 75,
+      "p75": 76,
+      "p95": 96,
+      "max": 96
+    },
+    "click-to-first-frame": {
+      "n": 5,
+      "min": 616,
+      "p50": 715,
+      "p75": 755,
+      "p95": 786,
+      "max": 786
+    },
+    "edit-to-visible-frame": {
+      "n": 5,
+      "min": 184,
+      "p50": 213,
+      "p75": 225,
+      "p95": 229,
+      "max": 229
+    },
+    "seek-to-frame": {
+      "n": 5,
+      "min": 32,
+      "p50": 53,
+      "p75": 58,
+      "p95": 68,
+      "max": 68
+    },
+    "export-acceptance": {
+      "n": 5,
+      "min": 722,
+      "p50": 733,
+      "p75": 740,
+      "p95": 837,
+      "max": 837
+    },
+    "render": {
+      "n": 5,
+      "min": 2666,
+      "p50": 2733,
+      "p75": 2737,
+      "p95": 2754,
+      "max": 2754
+    },
+    "download": {
+      "n": 5,
+      "min": 715,
+      "p50": 753,
+      "p75": 809,
+      "p95": 832,
+      "max": 832
+    }
+  },
+  "requests": {
+    "total": 534,
+    "failed": 0,
+    "aborted": 17
+  },
+  "skipped": [],
+  "failures": [],
+  "error": null
+}

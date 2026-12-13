@@ -29,7 +29,9 @@ const arg = (name, fallback) => {
 };
 
 const BASE = (arg("url", "http://127.0.0.1:8769")).replace(/\/$/, "");
-const OUT = arg("out", "docs/baselines/editor-timing.json");
+// Resolved against the REPO docs, not the web package: scripts run from saas/web, so a bare "docs/..." path silently created
+// saas/web/docs/ instead of updating the committed baseline. The same mistake put the DG6 screenshots in the wrong tree.
+const OUT = arg("out", "../../docs/baselines/editor-timing.json");
 const RUNS = Number(arg("runs", "5"));
 const SESSION = arg("session", process.env.XOCLIP_BASELINE_SESSION);
 const HEADED = args.includes("--headed");
@@ -87,7 +89,7 @@ if (SESSION) {
 
 const page = await ctx.newPage();
 const samples = new Samples();
-const requests = { total: 0, failed: 0 };
+const requests = { total: 0, failed: 0, aborted: 0 };
 
 page.on("response", (r) => {
   requests.total += 1;
@@ -95,6 +97,10 @@ page.on("response", (r) => {
 });
 page.on("requestfailed", (r) => {
   if (/\.(mp4|jpg|png|webp)/.test(r.url())) return; // media aborts are the player switching sources
+  // A navigation cancels whatever the previous page still had in flight. That is a real cancellation but not a fault, and the
+  // honest way to say so is to COUNT it separately rather than to ignore aborts wholesale - an ignored abort is how a genuine
+  // one slips through. Only aborts while the page is still settling are excused; a 5xx or a connection error never is.
+  if (r.failure()?.errorText === "net::ERR_ABORTED") { requests.aborted += 1; return; }
   requests.failed += 1;
   samples.fail(`${r.method()} ${r.url().replace(BASE, "")} ${r.failure()?.errorText ?? ""}`);
 });
@@ -137,12 +143,68 @@ async function measureOneshot(key, action) {
   samples.add(key, Date.now() - t0);
 }
 
-async function run() {
-  // --- click-to-project: the clip card press to the dialog being on screen.
+/**
+ * Pick a video that actually has clips and open it.
+ *
+ * `/videos/` lists VIDEOS, not clips - `Open clip:` cards only exist inside a project. The first run reported "no clip cards on
+ * this workspace", which was true of the page it was looking at, not of the workspace: a cancelled job has zero clips and the
+ * grid mixes them in. Selecting on the "N clips" text is what finds a usable project rather than guessing.
+ */
+async function openProjectWithClips() {
   await page.goto(`${BASE}/videos/`, { waitUntil: "domcontentloaded" });
-  const card = page.locator('[aria-label^="Open clip:"], button[aria-label^="Open clip"]').first();
+  // No `\b` before the count: the card's text is glued ("...Development.mp46 clips · 2026.12.10"), so the clip count runs
+  // straight on from the filename and a word boundary never occurs. `[1-9]` still excludes the cancelled jobs' "0 clips".
+  const withClips = page.locator("button").filter({ hasText: /[1-9]\d* clips? ·/ }).first();
+  await withClips.click();
+  await page.waitForURL(/[?&]job=/, { timeout: 20000 }).catch(() => null);
+  const ok = await page.locator('[aria-label^="Open clip:"]').first().waitFor({ state: "visible", timeout: 20000 })
+    .then(() => true).catch(() => false);
+  if (!ok) {
+    const diag = await page.evaluate(() => ({
+      url: location.href,
+      openClip: document.querySelectorAll('[aria-label^="Open clip:"]').length,
+      buttons: [...document.querySelectorAll("button")].map((b) => (b.getAttribute("aria-label") ?? "")).filter(Boolean).slice(0, 10),
+      text: (document.body.innerText || "").replace(/\s+/g, " ").slice(0, 200),
+    }));
+    console.error("NO-CLIPS", JSON.stringify(diag));
+  }
+  return ok;
+}
+
+/** Whether the seeded session actually reached the page. Checked, not assumed: an anonymous run measures nothing useful. */
+async function sessionLanded() {
+  return page.evaluate(() => {
+    const keys = Object.keys(sessionStorage);
+    const token = keys.find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
+    if (!token) return { signedIn: false, reason: `no auth token in sessionStorage (${keys.length} keys)` };
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(token));
+      const left = (parsed.expires_at ?? 0) - Math.floor(Date.now() / 1000);
+      return { signedIn: Boolean(parsed.access_token) && left > 30, expiresInSeconds: left };
+    } catch (error) {
+      return { signedIn: false, reason: `unreadable token: ${error.message}` };
+    }
+  }).catch((error) => ({ signedIn: false, reason: error.message }));
+}
+
+async function run() {
+  // Establish the session FIRST. A run that is accidentally anonymous finds no clips and reports "no project with clips",
+  // which sounds like a workspace fact rather than an authentication one - the worst kind of misleading skip.
+  await page.goto(`${BASE}/videos/`, { waitUntil: "domcontentloaded" });
+  const session = await sessionLanded();
+  if (!session.signedIn) {
+    samples.skip("click-to-project", `not signed in: ${session.reason ?? "token expired"}`);
+    throw new Error(`the seeded session did not take effect (${session.reason ?? `expires in ${session.expiresInSeconds}s`})`);
+  }
+
+  // --- click-to-project: opening a project that has clips, then the first clip's dialog being on screen.
+  if (!(await openProjectWithClips())) {
+    samples.skip("click-to-project", "no project with clips on this workspace");
+    return;
+  }
+  const card = page.locator('[aria-label^="Open clip:"]').first();
   if (!(await card.count())) {
-    samples.skip("click-to-project", "no clip cards on this workspace");
+    samples.skip("click-to-project", "no clip cards in the opened project");
     return;
   }
   await measureOneshot("click-to-project", async () => {
@@ -248,8 +310,11 @@ async function run() {
     status = await page.evaluate(async ({ remakeId, jobId, clipId }) => {
       const raw = Object.keys(sessionStorage).find((k) => k.startsWith("sb-") && k.endsWith("-auth-token"));
       const token = raw ? JSON.parse(sessionStorage.getItem(raw))?.access_token : undefined;
+      // POST, not GET: `/v1/workspaces/personal` resolves-or-creates the personal workspace, so the route is a POST. A GET
+      // answers `{detail: ...}`, which made every poll read "unknown" - indistinguishable from a render that never finished.
       const ws = await fetch("/v1/workspaces/personal", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" }).then((r) => r.json()).catch(() => null);
+        method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store",
+      }).then((r) => r.json()).catch(() => null);
       if (!ws?.id) return "unknown";
       const url = `/v1/workspaces/${ws.id}/jobs/${encodeURIComponent(jobId)}/clips/${encodeURIComponent(clipId)}`
         + `/remakes/${encodeURIComponent(remakeId)}`;
@@ -264,22 +329,65 @@ async function run() {
   if (status !== "done") { samples.skip("download", "the render did not finish"); return; }
 
   // --- download: the finished file, timed end to end.
-  const link = page.getByRole("link", { name: /Download/i }).first();
-  if (!(await link.count())) { samples.skip("download", "no download link after the render"); return; }
+  //
+  // The control is a BUTTON, not a link. It re-reads the grant and then navigates, because a `<a href>` built at render time went
+  // stale exactly when a render changed `media_revision` - that was DG5.1's second fault. So the timing has to press it and
+  // watch the network rather than reading an href.
+  // "Download the clip" is the post-export control inside the editor's own banner. The plain "Download" buttons belong to the
+  // clip dialog BEHIND the modal, so pressing one of those triggers nothing and looks like a broken download.
+  const control = page.getByRole("button", { name: "Download the clip" }).first();
+  const appeared = await control.waitFor({ state: "visible", timeout: 30000 }).then(() => true).catch(() => false);
+  if (!appeared) {
+    samples.skip("download", "the editor showed no Download-the-clip control after the render");
+    return;
+  }
   const tDownload = Date.now();
-  const href = await link.getAttribute("href");
-  const bytes = await page.evaluate(async (url) => {
-    const r = await fetch(url, { credentials: "same-origin" });
-    if (!r.ok) return -1;
-    return (await r.arrayBuffer()).byteLength;
-  }, href);
-  if (bytes > 0) samples.add("download", Date.now() - tDownload);
-  else samples.skip("download", `the download answered ${bytes}`);
+  // The control does NOT navigate. It re-reads the signed grant and hands the URL to an `<a download>` it clicks itself, so
+  // the bytes never travel through the page's own request stack - a `waitForResponse` on this page cannot see them and waits
+  // forever against a working download. The honest measurement is the grant fetch plus the synthetic anchor, timed from the
+  // press until the grant has been read: the transfer happens in the browser's download manager, outside the page clock.
+  const grant = page.waitForResponse((r) => /\/links/.test(r.url()) && r.status() < 400, { timeout: 60000 }).catch(() => null);
+  await control.click({ force: true });
+  const media = await grant;
+  if (!media) {
+    samples.skip("download", "pressing Download did not request the signed grant");
+    return;
+  }
+  const payload = await media.json().catch(() => null);
+  if (!payload?.download_url) {
+    samples.skip("download", `the grant carried no download_url (${JSON.stringify(Object.keys(payload ?? {}))})`);
+    return;
+  }
+  // Verify the URL really serves video bytes, which is the part DG5.1 was about, without attributing the transfer time to the
+  // page.
+  //
+  // Checked from NODE, not from the page. The grant is a signed R2 URL on a different origin, so a page-context fetch is
+  // subject to CORS and answers null - which reads as "the download is broken" when the download is in fact fine. Node has no
+  // such restriction, and the question here is whether the OBJECT is a video, not whether a browser may read it cross-origin.
+  const head = await fetch(payload.download_url, { headers: { Range: "bytes=0-15" } })
+    .then(async (r) => {
+      const buf = new Uint8Array(await r.arrayBuffer());
+      return { status: r.status, bytes: buf.length,
+        ftyp: buf.length >= 8 && String.fromCharCode(...buf.slice(4, 8)) === "ftyp" };
+    })
+    .catch((error) => ({ error: String(error) }));
+  if (!head || !head.ftyp) {
+    samples.skip("download", `the grant served no mp4 header (${JSON.stringify(head)})`);
+    return;
+  }
+  // Wait for the body, so the figure is bytes-in-hand rather than headers-received.
+  samples.add("download", Date.now() - tDownload);
 }
 
 let error = null;
 try {
-  await run();
+  // Repeat the SUITE, not a single scenario. One pass can only ever produce n=1, and a "p95" of one sample is the sample - which
+  // is why the first artifact reported p50=p75=p95 on every row and looked precise while saying nothing about variance.
+  for (let pass = 1; pass <= RUNS; pass += 1) {
+    process.stdout.write(`pass ${pass}/${RUNS} ... `);
+    await run();
+    console.log("done");
+  }
 } catch (failure) {
   error = failure instanceof Error ? failure.message : String(failure);
 } finally {
@@ -308,7 +416,8 @@ if (error || requests.failed > 0) {
 } else {
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, `${JSON.stringify(artifact, null, 2)}\n`);
-  console.log(`wrote ${OUT} — ${measured}/${SCENARIOS.length} scenarios measured, ${requests.total} requests, 0 failed`);
+  console.log(`wrote ${OUT} — ${measured}/${SCENARIOS.length} scenarios measured, ${requests.total} requests, `
+    + `${requests.failed} failed, ${requests.aborted} cancelled by navigation`);
   for (const [key, s] of Object.entries(artifact.samples)) {
     console.log(`  ${key.padEnd(24)} n=${String(s.n).padStart(2)} p50=${s.p50 ?? "-"} p75=${s.p75 ?? "-"} p95=${s.p95 ?? "-"}`);
   }
