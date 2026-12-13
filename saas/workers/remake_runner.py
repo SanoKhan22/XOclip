@@ -11,6 +11,8 @@ from saas.data import remakes, workspaces
 from saas.data.attempts import LeaseLost
 from saas.events import configure, emit
 
+from saas.storage.media import has_mp4_header, probe_mp4
+
 from .delivery import put_with_retry
 from .remake import ClipEdit, render_edit
 from .runner import HEARTBEAT_SECONDS, LEASE_SECONDS
@@ -105,6 +107,22 @@ def run_remake(database_url, store, remake_id, *, renderer=render_edit):
                             check_active=check_active,
                             document=claim.get("edit_document"),
                             stored_words=stored_words)
+            # VERIFY BEFORE PUBLISHING (DG5.1). Until this existed the worker uploaded whatever the renderer left behind and
+            # marked the remake `done`, so a truncated file, a zero-byte file from a killed ffmpeg, or an error document
+            # written to the key all became a working download link with nothing playable behind it. The API cannot catch
+            # that afterwards: an object that exists is one it will sign. So the check has to be here, before the upload.
+            rendered = work / "clips" / clip["file"]
+            if not rendered.exists():
+                raise RuntimeError("The export produced no file. Nothing was published.")
+            with open(rendered, "rb") as handle:
+                header = handle.read(16)
+            if not has_mp4_header(header):
+                # The box type is the difference between a video and an error page saved under an `.mp4` name.
+                raise RuntimeError("The export did not produce a playable video. Nothing was published.")
+            seconds = probe_mp4(rendered)
+            if not seconds or seconds <= 0:
+                raise RuntimeError("The exported video has no duration. Nothing was published.")
+            event("remake.verified", seconds=seconds, size_bytes=rendered.stat().st_size)
             phase = "delivery"
             prefix = (f"workspaces/{claim['workspace_id']}/jobs/{claim['job_id']}"
                       f"/remakes/{claim['id']}/{claim['lease_token']}")

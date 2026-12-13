@@ -62,6 +62,15 @@ export async function request<T>(path: string, token: string, init?: RequestInit
     throw new StagingError(typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}).`, response.status);
   }
   if (response.status === 204) return undefined as T;
+  // A 200 that is not JSON is an ERROR PAGE, not an answer (DG5.1). A proxy or gateway in front of the API returns its own
+  // HTML with a 200 often enough that this has to be checked: without it, `response.json()` throws a bare SyntaxError, the
+  // caller's `catch` turns it into "couldn't download", and the real cause - an HTML error page - is lost. Worse, the
+  // download path would hand the browser a URL that serves that HTML under an `.mp4` name.
+  const type = response.headers.get("content-type") ?? "";
+  if (!type.includes("json")) {
+    throw new StagingError("The server sent a page instead of an answer. Try again, and reload if it keeps happening.",
+                           response.status);
+  }
   return response.json();
 }
 

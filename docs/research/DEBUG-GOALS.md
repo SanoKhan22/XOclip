@@ -23,7 +23,7 @@
 | DG2 · Seek and trim | [x] | [x] | [x] | [x] Component + live | [ ] |
 | DG3 · Preview and persistence | [x] | [x] | [x] | [x] Pixels + persist | [ ] |
 | DG4 · Interactive canvas | [x] | [~] | [x] | [x] Browser | [ ] |
-| DG5 · MP4 export | [x] | [x] | [x] | [~] Download link | [ ] |
+| DG5 · MP4 export | [x] | [x] | [x] | [x] Browser | [ ] |
 | DG6 · Layout and speed | [ ] | [ ] | [ ] | [ ] | [ ] |
 | DG7 · End-to-end regression | [ ] | [ ] | [ ] | [ ] | [ ] |
 
@@ -393,15 +393,15 @@ export applies it. That is a real limit of previewing through `<video>`, not som
 
 ## DG5 · Deliver the requested exported file
 
-- [ ] **DG5.1 — Trace admission and results**
-  - [ ] In `project-detail.tsx` and `hosted-remake.ts`, remove the hosted sample fallback. Send the saved revision in `If-Match-Revision`. An accepted request must show pending status. Test expiry, fresh grants and failure without a false success link.
-  - [ ] Reproduce the HTML download with a sanitized trace from click through save, POST, response status/type, worker state, artifact publication, signed link and final bytes.
-  - [ ] Return and retain the remake ID, follow queued/running/done/failed states, and use the exact rendition’s artifact grant. Show a download only after verified completion. Reject HTML/error responses at the API boundary.
-- [ ] **DG5.2 — Guarantee revision and retry semantics**
-  - [ ] In `remakes.py` and the worker test revision zero, stale revision, missing header and repeated idempotency key. Match the completed remake ID to its R2 object. Use ffprobe and decode the file.
-  - [ ] Deduplicate using the saved revision and render inputs. Test two distinct saved revisions with identical flat request fields, same-revision retries, concurrent requests, stale saves and worker failure.
-  - [ ] Verify authorized nginx forwarding for MP4 grants, SRT and interchange. Decode MP4 and inspect duration, audio, caption text, dimensions and trim. Check ZIP entries and NLE import separately.
-- [ ] **Owner check.** Export a visibly changed clip, watch render status, download it and open the exact MP4. Confirm failure is visible.
+- [x] **DG5.1 — Trace admission and results** — **closed 2026-12-13.** Two real defects found and fixed, both mutation-checked.
+  - [x] Send the saved revision in `If-Match-Revision`. **The Quick Edit path did not send it.** `hosted-remake.ts::submit` POSTed with only `Idempotency-Key`, and the API requires the revision (**428** without it, **409** when stale), so every Quick Edit remake was refused. It now reads the head from `GET .../edit` at the moment of the press and sends it. The GET is deliberately not cached in state: a stale cached revision is exactly the failure the header exists to catch. The editor path already sent it and is now pinned too, so a refactor cannot drop it while the other one is being fixed. `features/projects/export-revision-client.test.mjs` **5/5**, written first and failing on "submit must send the revision it is exporting". The missing coverage was the CLIENT half: `tests/test_export_revision.py` only proved the server declares the header.
+  - [x] Reject HTML/error responses at the API boundary. **A gateway 200 carrying an HTML page was parsed as a remake.** In `project-detail.tsx` the body was read with `response.json()` before its type was known, so no `id` was found, the status poll was skipped, and the screen reported an export that was never queued. Both that path and `staging-client.ts::request` now check `Content-Type` and refuse a non-JSON answer. Browser: `e2e/export.spec.ts` test 3, mutation-checked by deleting the guard (the assertion then fails).
+  - [x] Track queued/running/done/failed and show a download only after verified completion. `pollRemake` reads the status after the 202, bounded at three minutes, and the links endpoint only signs an artifact whose job and attempt are both `done` (`saas/data/artifacts.py::_VISIBLE`, pinned by test). **New worker-side gap found and closed:** `run_remake` rendered, uploaded to R2 and marked the remake `done` **without ever probing the file**, so a truncated or zero-byte render became a working download link with nothing playable behind it. It now checks the MP4 box type (`has_mp4_header`), probes the duration, emits `remake.verified`, and raises before the upload so the failure is stored as a reason on the row. `tests/test_remake_delivery_verified.py` **5/5**, mutation-checked by removing the header check (2 tests then fail).
+- [~] **DG5.2 — Guarantee revision and retry semantics** — **revision and retry half closed 2026-12-13; the decode half is OPEN and cannot be closed in this environment.**
+  - [x] Revision zero, stale revision, missing header and repeated idempotency key. `tests/test_export_revision.py` already drives 428, 409, revision 0 and the head lookup against a real database (35 tests). The idempotency scope is now pinned too: a reused key for a different edit is a **409** rather than being answered with the first file, because the lookup compares attempt, clip and payload (`tests/test_export_retry_semantics.py` **6/6**, 1 skipped). **NOT done:** matching the finished remake ID to its R2 object and decoding it — see the open item below.
+  - [x] Deduplicate using the saved revision and render inputs. `remakes.by_document` takes `head_revision` as part of the identity, so two distinct saved revisions with an identical flat payload do not collapse. `tests/test_remake_dedup_revision.py` drives that against a real database, and the file itself records why an earlier "revision-safe" argument was wrong.
+  - [ ] **OPEN — decode the MP4 and inspect it.** `ffmpeg`/`ffprobe` are **not installed** in this checkout (`shutil.which` returns `None` for both), so no test here decodes a file. What is proven is that the worker CALLS the probe before publishing (`test_remake_delivery_verified`); what is not proven is the probe's answer on a real export, nor duration, audio, caption text, dimensions or trim. **Next concrete action:** run the export on a clip with a live worker and inspect the downloaded file with ffprobe, or install ffmpeg and add a decode test. Nginx forwarding for MP4/SRT/interchange and the ZIP/NLE checks are likewise unexercised.
+- [ ] **Owner check.** Export a visibly changed clip, watch render status, download it and open the exact MP4. Confirm failure is visible. **Still required:** the decode half above is open, and only the owner can confirm the file plays and matches the preview.
 
 ## DG6 · Refine layout and measure responsiveness
 

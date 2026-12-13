@@ -83,8 +83,18 @@ export function useHostedRemake(hosted: HostedRemake | undefined, job: string, c
     const key = requestKey.current?.body === body ? requestKey.current.key : crypto.randomUUID();
     requestKey.current = { body, key };
     try {
+      // Which revision this export renders. The API refuses a remake without `If-Match-Revision` (428) and refuses a stale
+      // one (409), so it has to be read rather than assumed - and Quick Edit does not load the document, so it has no
+      // revision of its own to remember. Reading it here pins the export to the head as it stands at the moment of the
+      // press, which is the narrowest window available to a surface that never opened the editor.
+      //
+      // This is a separate GET from the remake poll on purpose: caching it in state would go stale as the creator edits, and
+      // a stale revision is exactly the failure the header exists to catch.
+      const editPath = `${endpoint}/jobs/${encodeURIComponent(job)}/clips/${encodeURIComponent(clip)}/edit`;
+      const head = await request<{ revision: number }>(editPath, token, {});
       // A gateway timeout can hide a successful admission. Reuse its key.
-      const queued = await requestRemake<Revision>(path, token, { method: "POST", body, headers: { "Idempotency-Key": key } });
+      const queued = await requestRemake<Revision>(path, token, { method: "POST", body,
+        headers: { "Idempotency-Key": key, "If-Match-Revision": String(head.revision) } });
       requestKey.current = undefined;
       setPublished(false);
       if (queued.status === "done" && refresh) {

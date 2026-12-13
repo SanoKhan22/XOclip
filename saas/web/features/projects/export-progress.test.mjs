@@ -18,8 +18,12 @@ const editor = readFileSync(new URL("./clip-editor.tsx", import.meta.url), "utf8
 test("the accepted export's id is kept so its status can be read", () => {
   const at = detail.indexOf("/remakes`");
   assert.ok(at > -1, "the export dispatch must still be here");
-  const block = detail.slice(at, at + 900);
-  assert.match(block, /await response\.json\(\)/, "the 202 body carries the remake id the poll needs");
+  const block = detail.slice(at, at + 2200);
+  // The body is now read only after its CONTENT-TYPE is checked (DG5.1): a 200 that is an HTML error page must not be parsed
+  // as a remake, or the poll is skipped and the screen reports an export that was never queued.
+  assert.match(block, /content-type/, "the response type must be checked before the body is trusted");
+  assert.match(block, /JSON\.parse|response\.json\(\)/, "the accepted body must still be read for its id");
+  assert.match(block, /accepted\?\.id/, "the 202 body carries the remake id the poll needs");
 });
 
 test("the client polls the remake until it leaves queued/running", () => {

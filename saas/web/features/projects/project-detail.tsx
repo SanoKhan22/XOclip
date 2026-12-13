@@ -1271,9 +1271,16 @@ export function CloudProject({ id, endpoint, token, filename, marks, onBack, onL
                                // document nobody is looking at.
                                "If-Match-Revision": String(baseRevision) },
                     body: JSON.stringify(changes) });
+                // A 200 that is not JSON is an ERROR PAGE, not an accepted export (DG5.1). A gateway returns its own HTML
+                // with a 200 often enough that this has to be checked: otherwise the body is parsed as a remake, no `id` is
+                // found, the status poll is skipped, and the screen reports an export that was never queued.
+                const type = response.headers.get("content-type") ?? "";
                 if (!response.ok) {
-                  const body = await response.json().catch(() => null);
+                  const body = type.includes("json") ? await response.json().catch(() => null) : null;
                   throw new Error(body?.detail ?? "Couldn’t export this clip.");
+                }
+                if (!type.includes("json")) {
+                  throw new Error("The server sent a page instead of an answer. Try again, and reload if it keeps happening.");
                 }
                 // 202 means ACCEPTED, not finished (DG5.1). The worker still has to render, and until it does there is no
                 // file: the old code refreshed and reported success here, so "Exported. Download the clip" appeared over a
