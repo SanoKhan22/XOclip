@@ -1425,18 +1425,22 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
    column does not look like a form. `field-sizing: content` is not used because it is not in every browser this ships to, so
    `EditableDescription` measures `scrollHeight` instead and the box grows with what is in it. */
 .clip-description-field { margin: 0; }
-.clip-description-field textarea { width: 100%; min-height: 40px; padding: 4px 6px; border: 1px solid transparent;
-  border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.55;
+/* NO BOX, in any state. The owner asked for this by name: "i donot want to put box around them when i click to edit". An
+   earlier revision drew a border on hover and a stronger one plus a filled background on focus, which made the middle column
+   flash into a form the moment it was touched. The field is the text; the caret is the only affordance it needs. */
+.clip-description-field textarea { width: 100%; min-height: 40px; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.55;
   resize: none; overflow: hidden; }
-.clip-description-field textarea:hover { border-color: var(--line); }
-.clip-description-field textarea:focus { outline: none; border-color: var(--line-strong); background: var(--surface); }
+.clip-description-field textarea:hover, .clip-description-field textarea:focus { border: 0; background: transparent;
+  outline: none; box-shadow: none; }
 /* The editable title in the middle column. It sits inside the h2, so it must inherit the heading's size rather than the
    component's own 15px - otherwise renaming a clip would change how big its name looks. */
 .clip-details-title .studio-title-field { flex: 1 1 auto; min-width: 0; }
-.clip-details-title .studio-title-field input { padding: 0 2px; border: 1px solid transparent; border-radius: 4px;
-  background: transparent; color: inherit; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; }
-.clip-details-title .studio-title-field input:hover { border-color: var(--line); }
-.clip-details-title .studio-title-field input:focus { outline: none; border-color: var(--line-strong); background: var(--surface); }
+/* Same rule for the title: it reads as the heading it is, in every state, with no box appearing on hover or focus. */
+.clip-details-title .studio-title-field input { padding: 0; border: 0; border-radius: 0; background: transparent;
+  color: inherit; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.clip-details-title .studio-title-field input:hover,
+.clip-details-title .studio-title-field input:focus { border: 0; background: transparent; outline: none; box-shadow: none; }
 .clip-actions-column { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px; border-left: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 6px; }
 /* The action buttons in the reference are full-width rows, one under another. */
@@ -1486,10 +1490,14 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 /* The editable title in the editor header (4.5.01). It reads as text until it is touched, so the header does not look like a
    form; the underline appears on hover and focus, which is the only affordance it needs. */
 .studio-title-field { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+/* The full editor's title field. It also carries no box: the owner asked for the fields in the clip panel to stop drawing
+   one on click, and the same field appearing two different ways in two views would be its own bug.
+   `color: var(--primary)` was here and `--primary` is not defined anywhere in this stylesheet, so the colour was falling
+   back to inherited text - correct by accident, and it would have moved with any theme change. */
 .studio-title-field input { width: 100%; min-height: 28px; padding: 2px 6px; font: inherit; font-size: 15px; font-weight: 600;
-  color: var(--primary); background: transparent; border: 1px solid transparent; border-radius: 6px; text-overflow: ellipsis; }
-.studio-title-field input:hover { border-color: var(--line); }
-.studio-title-field input:focus { border-color: var(--line-strong); background: var(--studio-raised); outline: none; }
+  color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; text-overflow: ellipsis; }
+.studio-title-field input:hover, .studio-title-field input:focus { border-color: transparent; background: transparent;
+  outline: none; box-shadow: none; }
 .studio-title-field input:disabled { opacity: 0.6; }
 .studio-title-error { color: var(--studio-stopped); font-size: 11px; }
 

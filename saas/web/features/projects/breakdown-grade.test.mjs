@@ -131,3 +131,26 @@ test("every grade has a colour, and every colour it names is actually defined", 
     assert.match(css, new RegExp(`${token}:`), `${token} is used by a grade rule but never defined`);
   }
 });
+
+test("the editable clip fields draw no box in any state", () => {
+  // The owner asked for this by name: "i donot want to put box around them when i click to edit". An earlier revision gave
+  // the description a border on hover and a stronger one plus a filled background on focus, which made the middle column
+  // flash into a form the moment it was touched. This asserts the absence, because a border is easy to reintroduce by
+  // copying a rule from a neighbouring field.
+  const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
+  const block = (selector) => {
+    const i = css.indexOf(selector);
+    assert.ok(i >= 0, `${selector} not found`);
+    return css.slice(i, css.indexOf("}", i));
+  };
+  for (const selector of [
+    ".clip-description-field textarea:hover, .clip-description-field textarea:focus",
+    ".clip-details-title .studio-title-field input:hover,",
+    ".studio-title-field input:hover, .studio-title-field input:focus",
+  ]) {
+    const rule = block(selector);
+    assert.match(rule, /border:\s*0|border-color:\s*transparent/, `${selector} must not draw a border`);
+    assert.match(rule, /background:\s*transparent/, `${selector} must not fill a background`);
+    assert.doesNotMatch(rule, /border(-color)?:\s*1px|var\(--line/, `${selector} must not use a line colour`);
+  }
+});
