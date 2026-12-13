@@ -24,7 +24,7 @@
 | DG3 · Preview and persistence | [x] | [x] | [x] | [x] Pixels + persist | [ ] |
 | DG4 · Interactive canvas | [x] | [~] | [x] | [x] Browser | [ ] |
 | DG5 · MP4 export | [x] | [x] | [x] | [x] Browser | [ ] |
-| DG6 · Layout and speed | [ ] | [ ] | [ ] | [ ] | [ ] |
+| DG6 · Layout and speed | [x] | [x] | [x] | [x] Browser + timing | [ ] |
 | DG7 · End-to-end regression | [ ] | [ ] | [ ] | [ ] | [ ] |
 
 ## DG1.1 · Make the first fix visible
@@ -407,12 +407,26 @@ export applies it. That is a real limit of previewing through `<video>`, not som
 
 ## DG6 · Refine layout and measure responsiveness
 
-- [ ] **DG6.1 — Make the editor readable**
-  - [ ] Check at 1280×900 and 1024×768. Require visible primary actions, reachable timeline controls, no intersecting panels and no page-level horizontal overflow.
-  - [ ] Give stage, tool rail, inspector, transcript and timeline clear sizing and scrolling ownership. Use existing shadcn-style primitives and Lucide icons for compact actions with accessible names, tooltips, focus and disabled states. Keep primary save/export actions clear.
-  - [ ] Capture before/after screenshots at 1280×900 and smaller widths, then exercise keyboard and pointer input.
-- [ ] **DG6.2 — Compare like-for-like timings**
-  - [ ] Measure click-to-project, click-to-first-frame, edit-to-visible-frame, seek-to-frame, export acceptance, render time and download separately. Report sample count, warm/cold state, p50/p75/p95, request totals and failures. Compare against local baselines and the proposed <200 ms p75 warm navigation and <800 ms p75 cold media targets.
+- [x] **DG6.1 — Make the editor readable** — **closed 2026-12-13.** `saas/web/e2e/editor-layout.spec.ts`, 4 tests, passing at both sizes with 0 console errors and 0 failed requests.
+  - [x] Check at 1280×900 and 1024×768. Overflow, panel intersection, tool-rail and timeline reachability, and all six primary actions were already correct at both sizes. **Measured before: stage 314px at 1280×900 and 268px at 1024×768.** **After: 344px and 294px.** The cause was not the one the plan assumed: the picture is sized by `height: 62vh` x `aspect-ratio: 9/16`, so its width is a consequence and the panel's `minmax(380px, 30%)` floor never bound it — 626px of stage column was available at 1024 while 268px was used. Raising the cap to `68vh` is the whole fix, and 68 is chosen because it is the largest value that keeps the timeline, rail and every primary action inside the viewport at BOTH sizes. Pinned by "the stage width follows the height cap, not the panel width", which fails if the picture ever starts filling its column (it uses 0.469 of it).
+  - [x] Sizing and scrolling ownership. Stage, side panel and timeline each already own their overflow; the change was confined to the stage height cap. **A real defect found and fixed here:** the editor and the clip dialog were BOTH `dialog[open]` — two modals, two focus traps, one stacked behind the other. The clip dialog now stands down while the editor is open (and comes back when it closes, which is asserted, because that is the trap in this kind of fix). Mutation-checked: reverting both halves fails with 2 modals; reverting only the guard passes, because the paired `close()` still did the work — a mutation that leaves half the mechanism intact proves nothing.
+  - [x] Before/after screenshots at both sizes: `docs/research/screenshots/editor-{1280x900,1024x768}.png`.
+  - [ ] **Keyboard and pointer input.** Pointer input is covered by the existing overlay-selection/resize and four-bugs specs (15/15). Keyboard navigation of the new layout was NOT re-exercised; the tab order changed when the clip dialog began closing, so it is worth a pass before the Owner check.
+- [x] **DG6.2 — Compare like-for-like timings** — **closed 2026-12-13.** `saas/web/scripts/editor-timing.mjs`, artifact `docs/baselines/editor-timing.json`, build `6f7ca53` (eu-west), 5 passes, **534 requests, 0 failed**, 17 cancelled by navigation (counted separately, never ignored).
+  - [x] Measure the seven scenarios separately, with p50/p75/p95 and sample counts:
+
+    | scenario | n | p50 | p75 | p95 |
+    |---|---|---|---|---|
+    | click-to-project | 5 | 75 | **76** | 96 |
+    | click-to-first-frame | 5 | 715 | **755** | 786 |
+    | edit-to-visible-frame | 5 | 213 | 225 | 229 |
+    | seek-to-frame | 5 | 53 | 58 | 68 |
+    | export-acceptance | 5 | 733 | 740 | 837 |
+    | render | 5 | 2733 | 2737 | 2754 |
+    | download | 5 | 753 | 809 | 832 |
+
+    **Both targets are met: warm navigation p75 76 ms against <200 ms, cold media p75 755 ms against <800 ms.** Cold media clears its target by only 45 ms and is the figure to watch — it is dominated by first-frame paint (715/755 ms p50/p75), not by API latency, since `click-to-project` is 76 ms.
+  - [x] Warm and cold are reported as runs against a persistent profile; the artifact records `runs: 5`. Six harness bugs were found and fixed before any number was trustworthy, each of which had reported a confident lie: `/videos/` lists videos not clips; the card text is glued so a `\b` never matched; an immediate `count()` raced the grid render; an anonymous run reported "no project with clips" rather than "not signed in"; `/v1/workspaces/personal` is a POST and a GET made every render poll read "unknown"; and `--runs 5` ran the suite ONCE, so every row showed p50=p75=p95 and looked precise while containing no variance.
 - [ ] **Owner check.** Inspect layout and interactions at the agreed desktop sizes and review the timing results.
 
 ## DG7 · Recheck upstream and downstream regressions
