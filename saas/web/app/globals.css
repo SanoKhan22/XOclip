@@ -1421,6 +1421,22 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
   color: var(--secondary); cursor: pointer; }
 .clip-details-copy:hover { background: var(--surface); color: var(--ink); }
 .clip-details-tags { font-size: 12px; color: var(--secondary); }
+/* The description reads as text until it is touched, then shows it can be typed in - the same rule the title follows, so the
+   column does not look like a form. `field-sizing: content` is not used because it is not in every browser this ships to, so
+   `EditableDescription` measures `scrollHeight` instead and the box grows with what is in it. */
+.clip-description-field { margin: 0; }
+.clip-description-field textarea { width: 100%; min-height: 40px; padding: 4px 6px; border: 1px solid transparent;
+  border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.55;
+  resize: none; overflow: hidden; }
+.clip-description-field textarea:hover { border-color: var(--line); }
+.clip-description-field textarea:focus { outline: none; border-color: var(--line-strong); background: var(--surface); }
+/* The editable title in the middle column. It sits inside the h2, so it must inherit the heading's size rather than the
+   component's own 15px - otherwise renaming a clip would change how big its name looks. */
+.clip-details-title .studio-title-field { flex: 1 1 auto; min-width: 0; }
+.clip-details-title .studio-title-field input { padding: 0 2px; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.clip-details-title .studio-title-field input:hover { border-color: var(--line); }
+.clip-details-title .studio-title-field input:focus { outline: none; border-color: var(--line-strong); background: var(--surface); }
 .clip-actions-column { min-width: 0; min-height: 0; overflow-y: auto; padding: 12px; border-left: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 6px; }
 /* The action buttons in the reference are full-width rows, one under another. */

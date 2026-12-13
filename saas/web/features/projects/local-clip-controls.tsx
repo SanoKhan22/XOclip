@@ -79,22 +79,6 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     setData((current) => current && { ...current, library });
   }
 
-  /** What was last written, so a blur with no edit writes nothing. */
-  const detailsSaved = useRef({ title: clip.title, description: clip.description });
-
-  /** Write the title and description. The decision to call this at all lives in `ClipFields`, next to the inputs. */
-  function saveDetails(form: HTMLFormElement) {
-    if (!hostedRemake) return;
-    const fields = new FormData(form);
-    const title = String(fields.get("title") ?? "").trim();
-    const description = String(fields.get("description") ?? "");
-    if (!title) return;
-    void act(async () => {
-      await hostedRemake.saveDetails(clip.id, { title, description });
-      return "Clip details saved.";
-    });
-  }
-
   function submitEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -195,7 +179,7 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       {!hideReason && clip.reason && <p className="clip-reason">{clip.reason}</p>}
       <form className="clip-edit-fields" onSubmit={submitEdit} method="post">
         <ClipFields key={`${clip.start}:${clip.end}:${remake.published}`} clip={clip} options={remake.options ?? data.options} owned={owned}
-          onSaveDetails={hostedRemake ? saveDetails : undefined} saved={detailsSaved} remaining={balance.usage?.remaining_seconds}
+          remaining={balance.usage?.remaining_seconds}
           balanceError={Boolean(balance.error)} disabled={busy || rendering || remake.active || (cloudPending && !remake.available)} />
         <Button type="submit" variant="secondary" disabled={busy || rendering || remake.active || (cloudPending && !remake.available)}>
           <Scissors size={15} aria-hidden="true" /> Export clip
@@ -276,38 +260,10 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   );
 }
 
-function ClipFields({ clip, options, disabled, onSaveDetails, saved, remaining, balanceError, owned }: {
+function ClipFields({ clip, options, disabled, remaining, balanceError, owned }: {
   clip: LocalClip; options: Data["options"]; disabled: boolean;
-  onSaveDetails?: (form: HTMLFormElement) => void;
-  /** The title/description last written, so an unchanged blur sends nothing. Owned by the parent so it survives a re-render. */
-  saved?: { current: { title: string | undefined; description: string | undefined } };
   remaining?: number | null; balanceError: boolean; owned: SurfaceOwnership;
 }) {
-  /**
-   * Save the title and description when the field is left, if anything actually changed.
-   *
-   * Two guards, both because this fires on every blur rather than on a deliberate press:
-   *   - an unchanged value sends nothing, so tabbing through the dialog is not a burst of identical writes;
-   *   - an empty title is NOT saved and NOT an error. The old button refused with "Enter a title before saving details",
-   *     which is right for a press the creator chose; for an automatic save that message would appear because someone
-   *     cleared the field to retype it, and a clip needs a title, so the stored one simply stands.
-   */
-  function autoSaveDetails(form: HTMLFormElement | null) {
-    if (!form || !onSaveDetails || !saved) return;
-    const fields = new FormData(form);
-    const title = String(fields.get("title") ?? "").trim();
-    const description = String(fields.get("description") ?? "");
-    if (!title) return;
-    if (title === saved.current.title && description === saved.current.description) return;
-    saved.current = { title, description };
-    onSaveDetails(form);
-  }
-  // The catalogues come from `GET …/clip-options`, and a failed request leaves them undefined. Dereferencing that
-  // threw "Cannot convert undefined or null to object" and took the WHOLE review page to its error boundary - so one
-  // failed options call made the clip uneditable and unexportable. The defaults are the renderer's own lists, so a
-  // degraded page still offers choices that can actually be drawn.
-  // Caption styles are no longer used here - the control moved to `QuickLayout`, which owns the document. Only the
-  // layout/facecam fields remain, and they still need their fallback.
   const layouts = options?.layouts ?? FALLBACK_LAYOUTS;
   const [captions, setCaptions] = useState(clip.captions !== false);
   const [layout, setLayout] = useState(clip.layout || "blur");
@@ -322,18 +278,13 @@ function ClipFields({ clip, options, disabled, onSaveDetails, saved, remaining, 
       {/* NOT here. The hook is a DOCUMENT field now, owned by `QuickLayout` and the editor rail, and this form posts the
           FLAT remake payload - which the renderer uses only as a fallback. Two writers is how the caption-style duplicate
           drifted, and it gave the dialog two `input[name="hook"]` elements. */}
-      {/* The clip's own words, in one place: the hook above (owned by QuickLayout) and these two, directly under it, rather
-          than buried past the facecam and trim fields where they used to sit. The owner asked for "all the fill-in text like
-          hook, description, and title in the same place".
-          These save THEMSELVES. "Save details" is gone, and the button was doing work the rest of this dialog already does
-          without one. Blur rather than every keystroke: a save is a request, and a title typed at 40 words a minute would be
-          200 of them. Enter commits immediately so a keyboard user does not have to click away. */}
-      <h3>Post text</h3>
-      <label>Title<input name="title" defaultValue={clip.title} maxLength={100}
-        onBlur={(event) => autoSaveDetails(event.currentTarget.form)}
-        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /></label>
-      <label>Description<textarea name="description" rows={2} defaultValue={clip.description} maxLength={2000}
-        onBlur={(event) => autoSaveDetails(event.currentTarget.form)} /></label>
+      {/* Title and description are NOT here any more. The owner's review found the same two strings in this panel AND in the
+          middle column, and only one of them was editable - so the panel was a second, competing editor for the same fields.
+          They now live in the middle column beside the clip, which is where he wanted them.
+          Two hidden inputs keep the form's payload unchanged for the fields it still needs to post. Without them the
+          `Export clip` submit would send `title`/`description` as absent and the remake would fall back to stale values. */}
+      <input type="hidden" name="title" value={clip.title} />
+      <input type="hidden" name="description" value={clip.description} />
       <label className="clip-option-check"><input type="checkbox" name="captions" checked={captions}
         onChange={(event) => setCaptions(event.target.checked)} /> Generate captions</label>
       <div className="clip-edit-pair">
@@ -371,11 +322,14 @@ function ClipFields({ clip, options, disabled, onSaveDetails, saved, remaining, 
         <label>End (seconds)<input name="end" type="number" step="any" min="0" defaultValue={clip.end} onChange={(event) => setEnd(event.currentTarget.valueAsNumber)} required /></label>
       </div>
 
-      {onSaveDetails && <div className="sub">
+      {/* The estimated render cost and the remaining balance. It used to be gated on `onSaveDetails`, which only existed to
+          show "Save details" - so once that button went it would have vanished with it, and the creator would lose the one
+          line that says what this export costs. */}
+      <div className="sub">
         {estimate !== null && <p>Estimated remake: {estimate} sec</p>}
         <p>{balanceError ? "Couldn’t load your remaining time." : remaining === null ? "Unlimited processing"
           : remaining === undefined ? "Checking today’s balance…" : `${processingTime(remaining)} remaining today`}</p>
-      </div>}
+      </div>
     </fieldset>
   );
 }

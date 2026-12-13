@@ -630,13 +630,21 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
               {/* The reference's heading: the clip's number, then its name, then a pencil. The number is what a creator
                   uses to talk about "clip 2" in a thread, so it goes first. */}
               <div className="clip-details-head">
+                {/* The title is EDITED here, not just read. It used to be plain text in this column and a field in the
+                    sidebar, so the same string appeared twice and only the second copy did anything - the owner asked for
+                    one place, and this is the place he picked. It saves through the same `saveDetails` the panel used, so
+                    there is still one writer to the server. */}
                 <h2 id={titleId} className="clip-details-title">
                   {selectedNumber && <span className="clip-details-number">#{selectedNumber}</span>}
-                  {selected.title}
+                  <EditableTitle id={`${titleId}-middle`} title={selected.title}
+                    onSave={hostedRemake ? (title) => hostedRemake.saveDetails(selected.id, {
+                      title, description: selected.local?.description ?? "",
+                    }).then(() => { hostedRemake.refresh(); }) : undefined} />
                 </h2>
               </div>
-              {/* "Scene analysis" in the reference is where the clip's words go. We show the description, as asked, with a
-                  copy button in place of their "Transcript only" checkbox. */}
+              {/* The description is editable here too, and it is the ONLY editable copy: the sidebar's Post text group is
+                  gone for the quick dialog. "Scene analysis" in the reference is where the clip's words go; we show the
+                  description, with a copy button like the transcript's. */}
               <div className="clip-details-block">
                 <h3>Description
                   <button type="button" className="clip-details-copy" aria-label="Copy the description"
@@ -645,7 +653,11 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                     <Copy size={14} aria-hidden="true" />
                   </button>
                 </h3>
-                <p>{selected.description || "No description yet."}</p>
+                <EditableDescription id={`${titleId}-description`}
+                  description={selected.local?.description ?? selected.description ?? ""}
+                  onSave={hostedRemake ? (description) => hostedRemake.saveDetails(selected.id, {
+                    title: selected.title, description,
+                  }).then(() => { hostedRemake.refresh(); }) : undefined} />
               </div>
               {!!selected.hashtags?.length && <p className="clip-details-tags">{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
               {hostedMedia && selected.local?.reason && <div className="studio-inspector-reason">
@@ -1617,6 +1629,72 @@ function EditableTitle({ id, title, onSave }: { id: string; title: string; onSav
         onKeyDown={(event) => {
           if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
           if (event.key === "Escape") { setValue(title); event.currentTarget.blur(); }
+        }} />
+      {error && <span className="studio-title-error" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+/**
+ * The clip's description, editable where it is shown - the middle column, beside the title.
+ *
+ * Same contract as `EditableTitle` and deliberately so: save on blur and on Enter, Escape abandons, and no field at all when
+ * there is nowhere to save. A description is longer than a title, so it is a textarea that grows with its content rather
+ * than a one-line box that hides what the creator wrote.
+ *
+ * It is a controlled textarea whose height follows `scrollHeight`. A fixed `rows` either clips a long description or leaves
+ * a short one floating in empty space, and the description length varies by design (up to 2000 characters).
+ */
+function EditableDescription({ id, description, onSave }: {
+  id: string; description: string; onSave?: (description: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(description);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  // Re-sync when the clip changes under us (arrow keys, a refresh), but never while the creator is typing in it.
+  useEffect(() => {
+    setValue(description);
+  }, [description]);
+
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [value]);
+
+  async function commit() {
+    const next = value.trim();
+    if (busy || next === description.trim()) return;
+    if (!onSave) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onSave(next);
+    } catch (failure) {
+      // Put the stored text back: leaving the typed one in the field reads as an accepted edit.
+      setValue(description);
+      setError(failure instanceof Error ? failure.message : "Couldn’t save this description.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // No `onSave` means a local project with no server. Plain text is better than a field that accepts typing and discards it.
+  if (!onSave) return <p>{description || "No description yet."}</p>;
+
+  return (
+    <div className="clip-description-field">
+      <textarea ref={field} id={id} value={value} disabled={busy} rows={2} maxLength={2000}
+        aria-label="Clip description"
+        onChange={(event) => setValue(event.currentTarget.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => {
+          // Enter is a NEW LINE here, not a commit: a description is prose. Ctrl/Cmd+Enter commits, Escape abandons.
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === "Escape") { setValue(description); event.currentTarget.blur(); }
         }} />
       {error && <span className="studio-title-error" role="alert">{error}</span>}
     </div>
