@@ -109,6 +109,31 @@ class DerivedRevisionCarriesTheHookTests(unittest.TestCase):
     def test_from_clip_blank_hook_means_none(self):
         self.assertIsNone(from_clip(10.0, 20.0, hook="   ")["hook"])
 
+    def test_the_clip_row_hands_the_hook_to_from_clip(self):
+        """`_clip` must return the artifact's hook, or revision 0 is built with `hook=None`.
+
+        This is the defect that made the heading invisible in both editors while the card still showed it: `get_edit`
+        called `from_clip(..., hook=clip.get("hook"))`, and `_clip` returned only `attempt_id`, `start` and `end` - so
+        `.get("hook")` was always None. `from_clip` was correct and already tested; the value never reached it.
+
+        `saas.api.edits` imports psycopg at module level, so this needs the hosted-database test environment, like
+        `test_edit_revisions.py`. The rule itself is asserted below without a database.
+        """
+        try:
+            from saas.api import edits
+        except ModuleNotFoundError:
+            self.skipTest("needs psycopg (the hosted-database test environment)")
+
+        from unittest.mock import patch
+        row = {"attempt_id": "a-1", "start_seconds": 10.0, "end_seconds": 20.0, "hook": "SEINFELD'S RED X"}
+        with patch.object(edits.workspaces, "get_for_user", return_value={"id": "w"}), \
+             patch.object(edits.artifacts, "get_for_member", return_value=row):
+            clip = edits._clip(None, "w", "j", "u", "clip01")
+
+        self.assertEqual(clip["hook"], "SEINFELD'S RED X", "the hook must survive _clip, or revision 0 loses the heading")
+        self.assertEqual(from_clip(clip["start"], clip["end"], hook=clip.get("hook"))["hook"]["text"],
+                         "SEINFELD'S RED X")
+
 
 class ExportUsesTheDocumentHookTests(unittest.TestCase):
     """The export must render the document's hook, or the heading is still lost at export time.

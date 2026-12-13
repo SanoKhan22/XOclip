@@ -68,10 +68,15 @@ def _clip(conn, workspace_id, job_id, user_id, clip_id):
     row = artifacts.get_for_member(conn, workspace_id, job_id, user_id, clip_id)
     if row is None:
         raise HTTPException(404, "Clip not found.")
+    # `hook` is carried too. It is the artifact's heading and the ONLY thing `from_clip` can seed revision 0 from, so
+    # leaving it out here silently produced `document.hook: null` for every unedited clip: the heading showed on the card
+    # (which reads the artifact) and nowhere in the editor (which reads the document), and the first save wrote the
+    # absence back. The row already has it - `get_for_member` selects `clips.*` - so this is plumbing, not a query change.
     return {
         "attempt_id": row["attempt_id"],
         "start": row.get("start", row.get("start_seconds")),
         "end": row.get("end", row.get("end_seconds")),
+        "hook": row.get("hook"),
     }
 
 
