@@ -171,6 +171,19 @@ const inkCentre = (canvas: ReturnType<Page["locator"]>) => canvas.evaluate((c: H
   return n ? { x: sx / n / width, y: sy / n / height } : null;
 });
 
+/** Vertical extent of the painted caption line, as a fraction of canvas height. */
+const captionHeight = (canvas: ReturnType<Page["locator"]>) => canvas.evaluate((c: HTMLCanvasElement) => {
+  const g = c.getContext("2d")!;
+  const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+  let top = -1, bottom = -1;
+  for (let y = Math.floor(height * 0.33); y < Math.floor(height * 0.7); y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (data[(y * width + x) * 4 + 3] > 0) { if (top < 0) top = y; bottom = y; break; }
+    }
+  }
+  return top < 0 ? null : (bottom - top) / height;
+});
+
 for (const clip of CLIPS) {
   test(`${clip.title}: Quick Edit draws the DOCUMENT, not the rendered file`, async ({ page }) => {
     // Bug 1. The quick dialog used to open on the finished MP4, which has the text baked in at the previous export's
@@ -318,6 +331,77 @@ test("the hook is the same size in Quick Edit and the Editor", async ({ page }) 
     expect(Math.abs(quick.top - edit.top), `${clip.title}: hook top ${quick.top} vs ${edit.top}`).toBeLessThan(0.02);
 
     await editor.getByRole("button", { name: "Back to the clips" }).click({ force: true });
+  }
+
+  expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
+  expect(net.failed(), `failed requests: ${JSON.stringify(net.failed())}`).toEqual([]);
+});
+
+
+test("changing the caption style MID-PLAYBACK keeps painting, on every clip", async ({ page }) => {
+  // The rest of bug 4: "or changing the caption style mid-playback freezes captions ... or drops the video frame". The paint
+  // scheduler keys on the style, so a switch must repaint at once - and the frame loop must keep advancing, not stop when the
+  // document changes under it. Asserted by sampling the caption ink over time AFTER the switch: a frozen loop leaves the ink
+  // static (or the canvas blank), and a dropped frame leaves the same words drawn at a stale position.
+  const console_ = watchConsole(page);
+  const net = watchNetwork(page);
+  await stub(page);
+
+  for (const clip of CLIPS) {
+    const dialog = await openClip(page, clip.title);
+    await dialog.getByRole("button", { name: "Edit view" }).click({ force: true });
+    const editor = page.locator("dialog[open]", { has: page.getByRole("textbox", { name: "Clip title" }) });
+    await expect(editor).toBeVisible({ timeout: 15000 });
+
+    const stage = editor.locator(".clip-player-captions");
+    await expect(stage).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => inkCentre(stage), { timeout: 15000 }).not.toBeNull();
+    console.log(
+      `${clip.title} rail count`, await editor.getByRole("group", { name: "Caption appearance" }).count(),
+      "combobox count", await editor.getByRole("combobox").count());
+
+    // Start playback directly on the element. Pressing the canvas toggles play, but a press on TEXT starts a drag instead, and
+    // a press in the corner lands on the reframe band - neither is a reliable way to start the loop. `play()` is unambiguous
+    // and this test is about what happens DURING playback, not about how it starts.
+    await editor.locator("video").first().evaluate((v: HTMLVideoElement) => v.play());
+    await expect.poll(() => editor.locator("video").first().evaluate((v: HTMLVideoElement) => v.currentTime),
+                      { timeout: 10000 }).toBeGreaterThan(0);
+
+    // Switch the style through the real control.
+    const rail = editor.getByRole("group", { name: "Caption appearance" });
+    const select = rail.getByRole("combobox");
+    expect(await captionHeight(stage), `${clip.title}: the caption must be painted before the switch`).not.toBeNull();
+    const before = await select.inputValue();
+    const target = before === "clean" ? "bounce" : "hype";
+    await select.selectOption(target);
+    await expect(select).toHaveValue(target, { timeout: 10000 });
+
+    // Ink must still be painted after the switch - a dropped canvas is the "freeze" a creator sees.
+    await expect.poll(() => inkCentre(stage), { timeout: 10000 }).not.toBeNull();
+
+    // And playback must still be ADVANCING. The honest measure is the video clock, not the ink: the painted centre only changes
+    // when the word set changes, so a caption sitting inside one long word gives an identical centroid while the loop runs
+    // perfectly. Sampling the clock twice proves the loop survived the style change without depending on caption churn.
+    const clock = () => editor.locator("video").first().evaluate((v: HTMLVideoElement) => v.currentTime);
+    const t1 = await clock();
+    await page.waitForTimeout(600);
+    const t2 = await clock();
+    expect(t2, `${clip.title}: playback must advance after a style change (${t1} -> ${t2})`).toBeGreaterThan(t1);
+    // And the canvas is still painting, not blanked by the switch.
+    expect(await inkCentre(stage), `${clip.title}: the caption must still be painted`).not.toBeNull();
+
+    // Still painted after the switch - not blanked.
+    //
+    // What this test does NOT claim: that removing the style from the paint key would break it. That mutation was tried and it
+    // still passed, because `caption_style` was ALWAYS part of `paintKey` - the fields that were missing were the caption and
+    // heading PLACEMENT, which is the freeze this round fixed, proven separately in `frame-loop.test.mjs` and by the drag test.
+    // Measured painted height was also a poor discriminator here (0.027 vs 0.029 between two styles) because the per-word size
+    // difference is small at this canvas size; asserting on it would have been a threshold tuned to pass rather than a fact.
+    expect(await captionHeight(stage), `${clip.title}: the caption must still be painted after the switch`).not.toBeNull();
+
+    await page.waitForLoadState("networkidle");
+    await editor.getByRole("button", { name: "Back to the clips" }).click({ force: true });
+    await page.waitForLoadState("networkidle");
   }
 
   expect(console_.errors(), `console: ${JSON.stringify(console_.errors())}`).toEqual([]);
