@@ -204,11 +204,11 @@ a, button { cursor: pointer; }
 .clip-mark[aria-pressed=true] { color: #ff5d5d; }
 .clip-mark:disabled { opacity: .5; cursor: default; }
 .clip-mark:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-/* The same two marks, in the clip panel rather than on the cover. They are square and icon-only so the pair reads as a pair of
-   toggles; `aria-pressed` fills the heart, which is the only state the icon itself can show. */
-.clip-mark-row { display: flex; align-items: center; gap: 6px; }
-.clip-mark-button { width: 34px; min-height: 34px; padding: 0; }
-.clip-mark-button[aria-pressed="true"] { color: var(--bad); border-color: var(--bad); }
+/* The collection editor, folded away. Its one irreplaceable job is CREATING a collection - the overlay menu on the picture
+   lists existing ones and says "Create one in All videos" - so it stays, one line tall until opened. */
+.clip-collection-fold > summary { cursor: pointer; padding: 4px 0; color: var(--secondary); font-size: 12.5px; font-weight: 600; }
+.clip-collection-fold > summary:hover { color: var(--ink); }
+.clip-collection-fold[open] > summary { margin-bottom: 8px; }
 
 /* The row the reference puts under the picture: score, then the actions as icons. */
 .clip-bar { display: flex; align-items: center; gap: 4px; padding: 9px 10px 0; }
@@ -253,7 +253,9 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .clip-stage-switch button:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
 .clip-stage-switch + .clip-stage { margin-top: 0; }
 
-.clip-stage { display: grid; place-items: center; background: var(--espresso); }
+/* `position: relative` is what the overlay marks anchor to. They are absolutely positioned at the top-left corner, so
+   without a positioned ancestor they would escape to the dialog and sit in the wrong corner entirely. */
+.clip-stage { display: grid; place-items: center; background: var(--espresso); position: relative; }
 .clip-stage > video, .clip-stage-poster { width: 100%; max-height: calc(100dvh - 38px); aspect-ratio: 9/16; object-fit: contain; }
 .clip-stage-poster, .clip-stage-loading { grid-area: 1 / 1; }
 .clip-editor-panel { display: flex; flex-direction: column; gap: 12px; padding: 22px; font-size: 14px; overflow-wrap: anywhere; }

@@ -38,7 +38,6 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
   const latestFavourite = useRef(0);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [confirmPost, setConfirmPost] = useState(false);
-  const [showCollections, setShowCollections] = useState(false);
   const [collections, setCollections] = useState<string[]>([]);
   const [name, setName] = useState("");
 
@@ -129,7 +128,6 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       else storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`,
         shouldBeIn ? { add: [clipKey] } : { remove: [clipKey] }));
     }
-    setShowCollections(false);
     return "Clip collections saved.";
   }
 
@@ -142,7 +140,6 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     if (hostedMarks) await saveHostedItem(hostedMarks, clipKey, true, collection.id);
     else storeLibrary(await postLocal<LocalLibrary>(`/api/collections/${encodeURIComponent(collection.id)}/clips`, { add: [clipKey] }));
     setName("");
-    setShowCollections(false);
     return "Collection created and clip added.";
   }
 
@@ -152,28 +149,6 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
     </div>
   ) : <p role="status">Loading clip controls…</p>;
 
-  const isFavourite = library?.favourites.includes(clipKey) ?? false;
-
-  async function toggleFavourite() {
-    const feedback = isFavourite ? "Removed from favourites." : "Added to favourites.";
-    if (!hostedMarks) {
-      await act(async () => {
-        storeLibrary(await postLocal<LocalLibrary>("/api/library/favourite", isFavourite ? { remove: [clipKey] } : { add: [clipKey] }));
-        return feedback;
-      });
-      return;
-    }
-    const intent = ++latestFavourite.current;
-    setMessage(undefined);
-    try {
-      await saveHostedItem(hostedMarks, clipKey, !isFavourite);
-      if (intent === latestFavourite.current) setMessage({ text: feedback, error: false });
-    } catch (error) {
-      if (intent === latestFavourite.current) {
-        setMessage({ text: error instanceof Error ? error.message : "XOclip couldn’t complete the request.", error: true });
-      }
-    }
-  }
   return (
     <div className="local-clip-controls">
       {!hideReason && clip.reason && <p className="clip-reason">{clip.reason}</p>}
@@ -225,22 +200,16 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
       </section>
       </fieldset>
       <section className="clip-control-section">
-        {/* Icon-only, matching the marks already on every clip card ("we already have this in clip section"). Two labelled
-            buttons took a whole row of the panel for actions whose icons are already learned, and the panel's width is the
-            scarcest space on the screen. `aria-label` and `title` carry the words instead of visible text, so the meaning is
-            not lost to a screen reader or a hover. */}
-        <div className="clip-mark-row">
-          <Button type="button" variant="secondary" className="clip-mark-button" disabled={marksDisabled} aria-pressed={isFavourite}
-            aria-label={isFavourite ? "Remove from favourites" : "Add to favourites"}
-            title={isFavourite ? "Remove from favourites" : "Add to favourites"}
-            onClick={() => void toggleFavourite()}><Heart size={16} fill={isFavourite ? "currentColor" : "none"} aria-hidden="true" /></Button>
-          <Button type="button" variant="secondary" className="clip-mark-button" disabled={marksDisabled} aria-expanded={showCollections}
-            aria-label="Add to a collection" title="Add to a collection" onClick={() => {
-              setCollections((library?.collections ?? []).filter(({ clips }) => clips.includes(clipKey)).map(({ id }) => id));
-              setShowCollections(!showCollections);
-            }}><Folder size={16} aria-hidden="true" /></Button>
-        </div>
-        {showCollections && <div className="storage-note clip-edit-fields">
+        {/* Favourite and "add to a collection" are NOT buttons here any more. They float on the clip's picture in the same
+            spot the clips grid draws them, using the same `ClipOverlayMarks` component - which is what the owner asked for:
+            "when i go to the quick edit it should [be] there the same way". A copy of the marks in this panel would drift
+            from the ones on the cards, so the panel shows none.
+            What remains is the one thing the overlay menu cannot do: CREATE a collection. Its menu lists collections and says
+            "Create one in All videos", so removing this outright would have taken the only in-dialog way to make one. It is
+            a `<details>` so it costs one line until opened. */}
+        <details className="clip-collection-fold">
+          <summary>Add this clip to a collection</summary>
+          <div className="storage-note clip-edit-fields">
           <h3>Add this clip to a collection</h3>
           {(library?.collections.length ?? 0) ? (
             <fieldset className="clip-account-picker" disabled={busy}>
@@ -254,13 +223,20 @@ export function LocalClipControls({ jobId, clip, updateJob, cloudPending = false
           ) : <p>No collections yet. Make one to start grouping clips.</p>}
           <div className="flex flex-wrap gap-2">
             {(library?.collections.length ?? 0) > 0 && <Button type="button" disabled={busy} onClick={() => void act(saveCollections)}>Done</Button>}
-            <Button type="button" variant="quiet" disabled={busy} onClick={() => setShowCollections(false)}>Cancel</Button>
+            {/* Cancel closes the disclosure it lives in. The picker is a `<details>` now, so the element's own `open`
+                attribute is the state - there is no `showCollections` to set. */}
+            <Button type="button" variant="quiet" disabled={busy}
+              onClick={(event) => {
+                const fold = event.currentTarget.closest("details");
+                if (fold) fold.open = false;
+              }}>Cancel</Button>
           </div>
           <form className="clip-edit-fields" method="post" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void act(createCollection); }}>
             <label>New collection name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required disabled={busy} /></label>
             <Button type="submit" variant="secondary" disabled={busy}>New collection</Button>
           </form>
-        </div>}
+          </div>
+        </details>
       </section>
       {message?.text && <p className="storage-note" role={message.error ? "alert" : "status"}>{message.text}</p>}
     </div>

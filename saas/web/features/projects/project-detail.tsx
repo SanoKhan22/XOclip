@@ -606,6 +606,19 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
           </header>}
           <div className="clip-editor">
             <div className="clip-stage" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip preview" : undefined}>
+              {/* The SAME marks the clips grid draws, in the same corner, over the picture. The owner asked for exactly this:
+                  "that is what i actually asked ... when i go to the quick edit it should [be] there the same way". Reusing
+                  `ClipOverlayMarks` rather than restyling a copy in the panel is what keeps the two surfaces identical - the
+                  positions, the hover, the state and the collection menu are one implementation. */}
+              {selected.local && (
+                <ClipOverlayMarks cloudPending={Boolean(hostedMedia)}
+                  marksDisabled={Boolean(hostedMedia && (!hostedMarks?.library || hostedMarks.saving))}
+                  clipKey={clipKey(hostedId ?? localId ?? "", selected.id)}
+                  favourites={(hostedMarks?.library ?? library).favourites}
+                  collections={(hostedMarks?.library ?? library).collections}
+                  onFavourite={(add) => void saveHostedMark(selected.id, add)}
+                  onCollect={(collectionId, add) => void saveHostedMark(selected.id, add, collectionId)} />
+              )}
               {editorClipId === selected.id ? null : preview ?? (hostedMedia && (!videoUrl || (!inlinePreview && mediaError)) ? (
                 mediaError ? <div className="clip-stage-state"><p role="alert">{mediaError}</p>
                   <Button onClick={() => setMediaRetry((value) => value + 1)}>Retry preview</Button></div>
