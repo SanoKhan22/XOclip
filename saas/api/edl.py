@@ -34,6 +34,24 @@ ALLOWED_TOP_KEYS = {"schema_version", "segments", "captions", "geometry", "audio
 # hook used to live in (`clip_artifacts.hook`, varchar(60)).
 MAX_HOOK = 60
 
+# Where the captions and the heading sit on the frame, when a creator has moved them (DG4.1).
+#
+# Until this existed NEITHER layer had a stored position: `render.py::geometry` returned a per-layout constant and
+# `_text_positions` adjusted it for the gameplay webcam, so "where the captions are" was computed rather than data, and
+# dragging them in the editor had nowhere to write. Both are OPTIONAL and absent means "use the layout's own placement", so
+# every document written before today exports exactly as it did.
+CAPTION_KEYS = {"x", "y", "size"}
+HOOK_KEYS = {"x", "y", "scale"}
+# Caption size is a fraction of the frame HEIGHT and OVERRIDES the active style's size when present. The range is the
+# style table's own span (its smallest and largest `size`), so the override cannot produce something a style could not.
+CAPTION_MIN_SIZE = 0.02
+CAPTION_MAX_SIZE = 0.30
+# The hook is a MULTIPLIER on the auto-fitted size, not an absolute one. The heading auto-fits to `max_w` with a 40 px floor
+# precisely so it can never overflow the frame; an absolute size would let a creator reintroduce the overflow that rule
+# exists to prevent, so a scale preserves the guarantee whatever is stored.
+HOOK_MIN_SCALE = 0.5
+HOOK_MAX_SCALE = 2.5
+
 
 class EdlError(ValueError):
     """The document cannot be stored as given. Always a client error, never a server fault."""
@@ -266,6 +284,65 @@ def _normalise_marks(raw, total_us: int) -> list[int]:
     return ordered
 
 
+def _layer_fraction(raw, key, what):
+    value = raw.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise EdlError(f"The {what} {key} must be a number.")
+    if not 0 <= value <= 1:
+        raise EdlError(f"The {what} {key} is a fraction of the frame, between 0 and 1.")
+    return float(value)
+
+
+def _normalise_caption_placement(raw):
+    """Where the captions sit, or None to keep the layout's placement.
+
+    `size` is absent unless a creator resized them: absent means "the active style's size", which is what keeps an existing
+    clip looking identical. Present means it overrides the style in both the preview and the export.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EdlError("The caption placement must be an object.")
+    unknown = set(raw) - CAPTION_KEYS
+    if unknown:
+        raise EdlError(f"Unknown caption placement field: {sorted(unknown)[0]}.")
+    out = {"x": _layer_fraction(raw, "x", "caption"), "y": _layer_fraction(raw, "y", "caption")}
+    if raw.get("size") is not None:
+        size = raw["size"]
+        if isinstance(size, bool) or not isinstance(size, (int, float)):
+            raise EdlError("The caption size must be a number.")
+        if not CAPTION_MIN_SIZE <= size <= CAPTION_MAX_SIZE:
+            raise EdlError(f"The caption size is a fraction of the frame height, "
+                           f"between {CAPTION_MIN_SIZE} and {CAPTION_MAX_SIZE}.")
+        out["size"] = float(size)
+    return out
+
+
+def _normalise_hook_placement(raw):
+    """Where the heading sits and how big it is, or None to keep auto-placement.
+
+    `scale` multiplies the auto-fitted size, so the heading still shrinks to fit the frame. A value of exactly 1 is stored
+    rather than dropped: it is a deliberate answer, and dropping it would make the field flap in and out of the hash.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EdlError("The hook placement must be an object.")
+    unknown = set(raw) - HOOK_KEYS
+    if unknown:
+        raise EdlError(f"Unknown hook placement field: {sorted(unknown)[0]}.")
+    out = {"x": _layer_fraction(raw, "x", "hook"), "y": _layer_fraction(raw, "y", "hook")}
+    if raw.get("scale") is not None:
+        scale = raw["scale"]
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+            raise EdlError("The hook scale must be a number.")
+        if not HOOK_MIN_SCALE <= scale <= HOOK_MAX_SCALE:
+            raise EdlError("The hook scale multiplies the auto-fitted size, "
+                           f"between {HOOK_MIN_SCALE} and {HOOK_MAX_SCALE}.")
+        out["scale"] = float(scale)
+    return out
+
+
 def _normalise_geometry(raw) -> dict:
     if raw is None:
         return {}
@@ -311,6 +388,13 @@ def _normalise_geometry(raw) -> dict:
         out["resolution"] = str(raw["resolution"])
     if "caption_style" in raw:
         out["caption_style"] = str(raw["caption_style"])
+    # Absent means "the layout's own placement"; present means the creator moved or resized the layer.
+    caption = _normalise_caption_placement(raw.get("caption"))
+    if caption is not None:
+        out["caption"] = caption
+    hook = _normalise_hook_placement(raw.get("hook"))
+    if hook is not None:
+        out["hook"] = hook
     return out
 
 

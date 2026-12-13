@@ -158,8 +158,13 @@ def geometry(src_w, src_h, layout):
     return layout, fg_h, max(230, top - 190), min(1640, top + fg_h + 180)
 
 
-def _hook_events(hook, dur, y):
-    """The heading: dark text in a white rounded box that fits it, on one line or two balanced ones."""
+def _hook_events(hook, dur, y, x=None, scale=1.0):
+    """The heading: dark text in a white rounded box that fits it, on one line or two balanced ones.
+
+    `x` and `scale` come from the creator moving or resizing it on the canvas (DG4.1). `scale` multiplies the AUTO-FITTED
+    size rather than replacing it, so the fit rule below still runs and the heading can never overflow the frame whatever
+    was dragged. `x` defaults to the frame centre, which is where every document written before the field existed put it.
+    """
     f, size = _Font.get(HOOK["font"]), HOOK["size"]
     words = hook.split()
     if not words:
@@ -172,9 +177,18 @@ def _hook_events(hook, dur, y):
     if widest > HOOK["max_w"]:
         size = max(40, int(size * HOOK["max_w"] / widest))
         widest = max(f.width(l, size) for l in lines)
+    # AFTER the fit, so the multiplier works on the size that already fits. Re-apply the width rule afterwards: scaling up a
+    # heading that only just fitted would otherwise push it past `max_w` and out of the frame.
+    if scale and scale != 1.0:
+        size = max(40, int(round(size * float(scale))))
+        widest = max(f.width(l, size) for l in lines)
+        if widest > HOOK["max_w"]:
+            size = max(40, int(size * HOOK["max_w"] / widest))
+            widest = max(f.width(l, size) for l in lines)
+    centre_x = W / 2 if x is None else float(x) * W
     line_h = f.em(size) * 1.16
     bw, bh = widest + 2 * HOOK["pad_x"], line_h * len(lines) + 2 * HOOK["pad_y"]
-    x0, y0, r = (W - bw) / 2, y - bh / 2, min(HOOK["radius"], bh / 2)
+    x0, y0, r = centre_x - bw / 2, y - bh / 2, min(HOOK["radius"], bh / 2)
     x1, y1 = x0 + bw, y0 + bh
     n = lambda v: f"{v:.0f}"                                                         # noqa: E731
     box = (f"m {n(x0 + r)} {n(y0)} l {n(x1 - r)} {n(y0)} b {n(x1)} {n(y0)} {n(x1)} {n(y0)} {n(x1)} {n(y0 + r)} "
@@ -185,7 +199,7 @@ def _hook_events(hook, dur, y):
     ev = [f"Dialogue: 3,{span},Hook,,0,0,0,,{{\\an7\\pos(0,0)\\fad(160,0)\\c&H{HOOK['box']}&\\p1}}{box}{{\\p0}}"]
     for i, line in enumerate(lines):
         cy = y - line_h * (len(lines) - 1) / 2 + i * line_h - f.cap_shift(size)
-        ev.append(f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({W // 2},{cy:.0f})\\fad(160,0)\\fs{size}}}{line}")
+        ev.append(f"Dialogue: 4,{span},Hook,,0,0,0,,{{\\an5\\pos({centre_x:.0f},{cy:.0f})\\fad(160,0)\\fs{size}}}{line}")
     return ev
 
 
@@ -232,7 +246,15 @@ def _ass_text(text: str) -> str:
             .replace("\r\n", "\\N").replace("\n", "\\N").replace("\r", "\\N"))
 
 
-def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, overlay=None) -> str:
+def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, overlay=None,
+              hook_x=None, hook_scale=1.0, caption_x=None, caption_size=None) -> str:
+    """The ASS track for one clip.
+
+    `caption_x` and `caption_size` come from a creator dragging the caption line on the canvas (DG4.1). Both are optional:
+    absent means the style's own size and the frame centre, which is every document written before those fields existed.
+    The size OVERRIDES the style's, and `caption_x` moves the line's centre - the captions are laid out around that point
+    exactly as they are laid out around `W / 2` by default, so a moved line still cannot run off the frame.
+    """
     st = STYLES.get(style_name, STYLES["bounce"])
     words = [dict(w, s=w["s"] - CAPTION_LEAD, e=w["e"] - CAPTION_LEAD) for w in words]
     strong = {_key(h) for h in highlight if _key(h)}
@@ -253,7 +275,7 @@ Style: Overlay,{HOOK['font']},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     dur = end - start
-    ev = _hook_events(_clean(hook), dur, hook_y)
+    ev = _hook_events(_clean(hook), dur, hook_y, x=hook_x, scale=hook_scale)
     # Timed against the OUTPUT clock, the same one the segments were mapped onto: a text layer pinned from 2 s to 6 s must
     # appear at 2 s of the delivered file, not at 2 s of the original recording.
     ev.extend(_overlay_events(overlay, max(0.0, dur)))
@@ -279,7 +301,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             fs = max(44, min(int(st["size"] * 0.7), int(1500 / max(1, len(line)) * 1.6)))
             ev.append(f"Dialogue: 1,{_ts(g_start)},{_ts(g_end)},Cap,,60,60,0,,{{\\an5\\pos({W // 2},{cap_y:.0f})\\q0\\fs{fs}}}{line}")
             continue
-        size = st["size"]
+        size = st["size"] if caption_size is None else int(round(float(caption_size) * H))
         gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"]   # a space, plus room for both outlines
         total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
         if total > CAP_MAX_W:                                  # a long phrase: shrink it to fit, never run off the frame
@@ -287,7 +309,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             gap = f.width("n n", size) - 2 * f.width("n", size) + (2 * st["outline"] + 6) * size / st["size"]   # a space, plus room for both outlines
             total = sum(f.width(t, size) for t in texts) + gap * (len(texts) - 1)
         cy = cap_y - f.cap_shift(size)
-        x = (W - total) / 2
+        # Centred on `caption_x` (default the frame centre). The clamp keeps the line inside the frame even if a creator
+        # dragged it to an edge, because text running off the picture is not a placement the export can honour.
+        centre = W / 2 if caption_x is None else float(caption_x) * W
+        x = max(0.0, min(W - total, centre - total / 2))
         p = st["pop"]
         for i, (w, t) in enumerate(zip(g, texts)):
             wd = f.width(t, size)
@@ -497,11 +522,24 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     caption_on_output_clock = bool(clip.get("captions_on_output_clock"))
     cap_from = 0.0 if (caption_on_output_clock or joined) else start
     cap_to = (sum(b - a for a, b in pieces) if pieces else (end - start)) if (caption_on_output_clock or joined) else end
+    # A creator's own placement of the two text layers wins over the layout's (DG4.1). Both are OPTIONAL and absent means the
+    # layout's computed position, which is why every existing clip renders exactly as before.
+    placement = clip.get("geometry") or {}
+    if not isinstance(placement, dict):
+        placement = {}
+    caption_at = placement.get("caption") or {}
+    hook_at = placement.get("hook") or {}
+    caption_y = float(caption_at["y"]) * H if "y" in caption_at else cap_y
+    hook_y_drawn = float(hook_at["y"]) * H if "y" in hook_at else hook_y
     ass = build_ass(words if clip.get("captions", True) else [], cap_from, cap_to, clip.get("hook", ""),
-                    clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y, cap_y,
+                    clip.get("style", "bounce"), clip.get("highlight_words", []), hook_y_drawn, caption_y,
                     # The overlay is drawn even when captions are off: they are separate layers, and a creator who turned
                     # captions off did not ask for their title card to disappear with them.
-                    overlay=clip.get("overlay"))
+                    overlay=clip.get("overlay"),
+                    hook_x=float(hook_at["x"]) if "x" in hook_at else None,
+                    hook_scale=float(hook_at.get("scale", 1.0)),
+                    caption_x=float(caption_at["x"]) if "x" in caption_at else None,
+                    caption_size=float(caption_at["size"]) if caption_at.get("size") is not None else None)
     # The clip is made in a short work folder and moved into place afterwards. The caption step of ffmpeg cannot
     # open files whose full path is longer than 260 characters on Windows, which a data folder deep inside other
     # folders easily reaches. Inside the work folder every name is short and relative (a drive colon would also
