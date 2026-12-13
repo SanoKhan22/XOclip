@@ -112,18 +112,43 @@ test("the hook scale clamp is the schema's range", () => {
   assert.equal(HOOK_MAX_SCALE, 2.5);
 });
 
-test("a scaled hook grows, and a heading that already fills the width does not", () => {
-  // The contract is the GUARANTEE, not an arbitrary number. The multiplier applies after the auto-fit and the width rule then
-  // runs again, so:
-  //   - a short heading scales up freely;
-  //   - a heading already bound by maxW cannot grow at all, which is the non-overflow rule doing its job.
+test("a scaled hook grows, but never past the width cap", () => {
+  // CORRECTED 2026-12-13. This test used to assert that a heading already bound by maxW "cannot grow at all". That was
+  // never true, and it was never what the renderer did: the multiplier applies AFTER the fit and then the width rule runs
+  // again, which CLAMPS the growth rather than forbidding it. Measured on `studio/render.py::_hook_events` itself:
+  //
+  //   _hook_events("A LONG HEADING THAT NEEDS TO WRAP", 10, 300, scale=1.0) -> \fs96
+  //   _hook_events("A LONG HEADING THAT NEEDS TO WRAP", 10, 300, scale=2.5) -> \fs143
+  //
+  // So the real contract is: a wider heading grows LESS than 2.5x, and the drawn line still fits maxW. The test pinned an
+  // assumption about the browser's arithmetic; it never compared the browser against the renderer.
   const short = hookSizeFor("HI", 1, measure);
   assert.ok(hookSizeFor("HI", 1.5, measure) > short, "a short heading scales up");
-  assert.equal(hookSizeFor("HI", 2.5, measure), Math.round(short * 2.5), "and 2.5x is 2.5x when nothing is in the way");
+  // `hookSizeFor` returns REAL PIXELS now - the ASS size converted through `emOf` - so the 2.5x is applied to the ASS size
+  // and then converted. Comparing against `Math.round(short * 2.5)` would bake in the assumption that the return value is
+  // an integer ASS size, which was exactly the bug. The assertion that survives is the relationship:
+  // size(2.5x) / size(1x) == 2.5, to the precision of the 40px floor and the integer ASS rounding.
+  const ratio = hookSizeFor("HI", 2.5, measure) / short;
+  assert.ok(Math.abs(ratio - 2.5) < 0.01, `2.5x should be 2.5x when nothing is in the way, got ${ratio.toFixed(4)}`);
 
+  // A heading already wide at 1x grows LESS than an unconstrained one, because the width rule clamps it - and the clamp is
+  // what keeps the drawn line inside maxW. Asserting the clamp, not the absence of growth, is the invariant that holds.
   const wrapped = "A LONG HEADING THAT NEEDS TO WRAP";
-  assert.equal(hookSizeFor(wrapped, 2.5, measure), hookSizeFor(wrapped, 1, measure),
-    "a heading already bounded by maxW must not grow, or the scale would reintroduce the overflow it prevents");
+  const growWrapped = hookSizeFor(wrapped, 2.5, measure) / hookSizeFor(wrapped, 1, measure);
+  assert.ok(growWrapped > 1, "the multiplier still applies to a wide heading");
+  assert.ok(growWrapped < 2.5, `a wide heading must be clamped below the full multiplier, got ${growWrapped.toFixed(2)}x`);
+  // Measured on the WIDEST WRAPPED LINE, not the whole string: `hookSizeFor` wraps before it fits, so measuring the
+  // unwrapped heading asks a different question than the code answers.
+  const words = wrapped.split(/\s+/);
+  let best = 1, bestWidth = Infinity;
+  for (let cut = 1; cut < words.length; cut += 1) {
+    const width = Math.max(measure(words.slice(0, cut).join(" "), 1), measure(words.slice(cut).join(" "), 1));
+    if (width < bestWidth) { bestWidth = width; best = cut; }
+  }
+  const atSize = hookSizeFor(wrapped, 2.5, measure);
+  const widestLine = Math.max(measure(words.slice(0, best).join(" "), atSize), measure(words.slice(best).join(" "), atSize));
+  assert.ok(widestLine <= HOOK.maxW + 1,
+    `the widest line drawn at 2.5x must still fit maxW (${HOOK.maxW}), got ${widestLine.toFixed(1)}`);
 });
 
 test("no scale can push the drawn heading past the frame's width", () => {

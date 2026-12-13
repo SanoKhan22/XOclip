@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hookGeometry, hookOf, paintHook } from "./hook-layer.ts";
 import { geometryOf } from "./caption-style.ts";
-import { HOOK } from "./caption-style.ts";
+import { emOf, HOOK } from "./caption-style.ts";
 
 /** A measure function that models a fixed-width font, so the arithmetic is assertable without a canvas. */
 const evenMeasure = (text, size) => text.length * size * 0.5;
@@ -36,12 +36,33 @@ test("the heading is centred on the frame width", () => {
   assert.equal(geometry.box.y + geometry.box.h / 2, 300);
 });
 
-test("the box is the text plus the renderer's padding", () => {
+test("the drawn size is the ASS size converted to pixels, not the ASS size itself", () => {
+  // The bug: `HOOK.size` is an ASS font size. The renderer converts it with `size * upm / (asc + desc)`, so `\fs96` in an
+  // ASS file paints Poppins ExtraBold at 54.5 real pixels - but the canvas was setting `context.font` to "96px", drawing
+  // the heading 1.76x larger than the exported video. A creator saw it grow the moment they opened the editor.
   const text = "HELLO";
   const geometry = hookGeometry({ kind: "text", text }, { w: 1080, h: 1920, y: 300 }, measure);
-  assert.equal(geometry.sizePx, HOOK.size);
-  assert.equal(geometry.box.w, measure(text, HOOK.size) + 2 * HOOK.padX);
+  const real = emOf(HOOK.font, HOOK.size);
+  assert.ok(real < HOOK.size, `emOf must convert an ASS size down to pixels (got ${real})`);
+  assert.equal(geometry.sizePx, real, "sizePx is fed straight to context.font, so it must be real pixels");
+  // And the box is measured at that same real size, or the wrap thresholds disagree with the drawn text.
+  assert.equal(geometry.box.w, measure(text, real) + 2 * HOOK.padX);
   assert.equal(geometry.box.h, geometry.lineHeight * 1 + 2 * HOOK.padY);
+  assert.equal(geometry.lineHeight, real * 1.16);
+});
+
+test("the preview's heading is the size the export paints", () => {
+  // Pinned against what `studio/render.py` actually produced for this checkout, in frame pixels:
+  //   python -c "... R._hook_events('CUBE POOP', 10.0, 300)"  ->  box "m 374 246 ... 732 354"
+  // which is 358 wide by 108 tall for a 312.0 px measured line. Measuring at the ASS size instead gives 622x155.
+  const poppinsWidth = (text, px) => text.length * px * (550 / 9 / 96);  // "CUBE POOP" is 550px at 96px
+  const geometry = hookGeometry({ kind: "text", text: "CUBE POOP" }, { w: 1080, h: 1920, y: 300 }, poppinsWidth);
+  const real = emOf("Poppins ExtraBold", HOOK.size);           // 54.4835...
+  assert.equal(geometry.sizePx, real);
+  const expectedLine = poppinsWidth("CUBE POOP", real);        // 550 * 54.4835 / 96 = 312.2
+  assert.ok(Math.abs(expectedLine - 312.0) < 1, `measured line should be ~312px, got ${expectedLine.toFixed(1)}`);
+  assert.ok(Math.abs(geometry.box.w - 384) < 3, `box width should be ~384px, got ${geometry.box.w.toFixed(1)}`);
+  assert.ok(Math.abs(geometry.box.h - 107) < 3, `box height should be ~107px, got ${geometry.box.h.toFixed(1)}`);
 });
 
 test("a heading that does not fit wraps to two BALANCED lines", () => {

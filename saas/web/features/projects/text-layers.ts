@@ -15,7 +15,7 @@
  * worse bug than one that cannot draw it at all. The parity tests pin the two against each other.
  */
 import type { EditDocument } from "./edit-document.ts";
-import { HOOK, type Geometry } from "./caption-style.ts";
+import { emOf, HOOK, type Geometry } from "./caption-style.ts";
 import { overlayOf, type TextOverlay } from "./overlay.ts";
 
 export type LayerKind = "caption" | "hook" | "overlay";
@@ -102,31 +102,35 @@ export function hookCentre(document: EditDocument, geometry: Geometry | null): {
  */
 export function hookSizeFor(text: string, scale: number, measure: (text: string, px: number) => number): number {
   const words = text.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return HOOK.size;
+  // Returns REAL PIXELS, not an ASS size. `layerPlacements` uses the result to size the selection box and
+  // `hookGeometry` uses it to set the canvas font, so both need pixels; returning the ASS number made the press target
+  // and the drawn heading disagree by the same 1.76x as the heading itself. See `hookGeometry` for the conversion.
+  if (!words.length) return emOf(HOOK.font, HOOK.size);
   let lines = [words.join(" ")];
   let size: number = HOOK.size;
-  if (measure(lines[0], size) > HOOK.maxW && words.length > 1) {
+  const widthOf = (line: string) => measure(line, emOf(HOOK.font, size));
+  if (widthOf(lines[0]) > HOOK.maxW && words.length > 1) {
     let best = 1;
     let bestWidth = Infinity;
     for (let cut = 1; cut < words.length; cut += 1) {
-      const width = Math.max(measure(words.slice(0, cut).join(" "), size), measure(words.slice(cut).join(" "), size));
+      const width = Math.max(widthOf(words.slice(0, cut).join(" ")), widthOf(words.slice(cut).join(" ")));
       if (width < bestWidth) { bestWidth = width; best = cut; }
     }
     lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
   }
-  let widest = Math.max(...lines.map((line) => measure(line, size)));
+  let widest = Math.max(...lines.map(widthOf));
   if (widest > HOOK.maxW) {
     size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
-    widest = Math.max(...lines.map((line) => measure(line, size)));
+    widest = Math.max(...lines.map(widthOf));
   }
   if (scale && scale !== 1) {
     size = Math.max(40, Math.round(size * scale));
-    widest = Math.max(...lines.map((line) => measure(line, size)));
+    widest = Math.max(...lines.map(widthOf));
     if (widest > HOOK.maxW) {
       size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
     }
   }
-  return size;
+  return emOf(HOOK.font, size);
 }
 
 /**

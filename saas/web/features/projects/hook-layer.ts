@@ -15,7 +15,7 @@
  * text into boxes. `clip-player` draws from it, and a test compares it against the Python geometry so the preview cannot
  * drift from the export.
  */
-import { HOOK } from "./caption-style.ts";
+import { emOf, HOOK } from "./caption-style.ts";
 
 export type Hook = { kind: "text"; text: string };
 
@@ -49,35 +49,46 @@ export function hookGeometry(
   const words = hook.text.trim().split(/\s+/);
   if (!words.length) return null;
 
-  const em = (size: number) => size * 1.0; // the renderer's `f.em(size)` is size * upm/(asc+desc); the caller's measure
+  // `HOOK.size` is an ASS font size, not a pixel height. The renderer turns it into real pixels with
+  // `size * upm / (asc + desc)` - the same conversion `emOf` performs for captions - which for Poppins ExtraBold is
+  // 96 -> 54.5 px. This used to be `size * 1.0` with a comment admitting the mismatch, so the canvas drew the heading at
+  // 96 CSS px while the renderer drew it at 54.5 ASS px: the preview was 1.76x the exported heading, and a creator saw it
+  // jump larger the moment they opened the editor. Everything below - measuring, wrapping, the box, the paint - uses the
+  // converted value, because they all have to agree with each other and with the renderer.
+  const em = (size: number) => emOf(HOOK.font, size);
   let lines = [words.join(" ")];
   let size: number = HOOK.size;
 
+  // Every width below is measured at `em(size)`, the pixels the renderer will actually paint. Measuring at the raw ASS
+  // size compared a 96px canvas string against a 900px budget that the renderer fills with 54.5px text, so the auto-fit
+  // wrapped and shrank at the wrong thresholds too - the size error was never only about how big the last line looked.
+  const widthOf = (text: string) => measure(text, em(size));
+
   // Two balanced lines when one does not fit. `max()` over the two candidates is what "balanced" means.
-  if (measure(lines[0], size) > HOOK.maxW && words.length > 1) {
+  if (widthOf(lines[0]) > HOOK.maxW && words.length > 1) {
     let best = 1;
     let bestWidth = Infinity;
     for (let cut = 1; cut < words.length; cut += 1) {
-      const width = Math.max(measure(words.slice(0, cut).join(" "), size), measure(words.slice(cut).join(" "), size));
+      const width = Math.max(widthOf(words.slice(0, cut).join(" ")), widthOf(words.slice(cut).join(" ")));
       if (width < bestWidth) { bestWidth = width; best = cut; }
     }
     lines = [words.slice(0, best).join(" "), words.slice(best).join(" ")];
   }
 
-  let widest = Math.max(...lines.map((line) => measure(line, size)));
+  let widest = Math.max(...lines.map(widthOf));
   if (widest > HOOK.maxW) {
     size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
-    widest = Math.max(...lines.map((line) => measure(line, size)));
+    widest = Math.max(...lines.map(widthOf));
   }
   // The creator's own scale, applied AFTER the auto-fit and re-clamped by the same width rule - which is what keeps the
   // non-overflow guarantee whatever was dragged. Mirrors `render.py::_hook_events`.
   const scale = frame.scale ?? 1;
   if (scale !== 1) {
     size = Math.max(40, Math.round(size * scale));
-    widest = Math.max(...lines.map((line) => measure(line, size)));
+    widest = Math.max(...lines.map(widthOf));
     if (widest > HOOK.maxW) {
       size = Math.max(40, Math.floor((size * HOOK.maxW) / widest));
-      widest = Math.max(...lines.map((line) => measure(line, size)));
+      widest = Math.max(...lines.map(widthOf));
     }
   }
 
@@ -86,7 +97,9 @@ export function hookGeometry(
   const h = lineHeight * lines.length + 2 * HOOK.padY;
   return {
     lines,
-    sizePx: size,
+    // The REAL pixel size. `paintHook` feeds this straight to `context.font`, so it has to be the converted value rather
+    // than the ASS size - setting the canvas font to the ASS number is exactly the bug this fixes.
+    sizePx: em(size),
     lineHeight,
     // The creator's own centre, defaulting to the frame's middle - which is where every document before DG4.1 put it.
     box: { x: (frame.x ?? frame.w / 2) - w / 2, y: frame.y - h / 2, w, h },
