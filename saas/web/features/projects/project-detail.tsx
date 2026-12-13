@@ -14,7 +14,7 @@ import { LocalClipControls } from "./local-clip-controls";
 import { FULL_EDITOR, QUICK_DIALOG } from "./inspector-ownership";
 import { RecordedTranscript } from "./recorded-transcript";
 import { clipTranscript } from "./transcript-flow";
-import { gradeOf, gradeOfDimension } from "./breakdown-grade.ts";
+import { gradeOfDimension } from "./breakdown-grade.ts";
 import { ClipEditor, STATE_LABEL, type EditorActions, type Preview } from "./clip-editor";
 import { ClipTimeline } from "./clip-timeline";
 import type { AudioInput, OverlayInput } from "./edit-operations";
@@ -660,10 +660,10 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
                   }).then(() => { hostedRemake.refresh(); }) : undefined} />
               </div>
               {!!selected.hashtags?.length && <p className="clip-details-tags">{selected.hashtags.map((tag) => `#${tag}`).join(" ")}</p>}
-              {hostedMedia && selected.local?.reason && <div className="studio-inspector-reason">
-                <h3>Why this clip</h3>
-                <p>{selected.local.reason}</p>
-                {/* What is actually SAID in this clip, under the reason for it. `clipTranscript` keeps only the words inside
+              {/* The reason is NOT here any more - it is the disclosure beside the AI score, which is where "why did it score
+                  that?" actually gets asked. What stays in this column is the clip's own words. */}
+              {hostedMedia && <div className="studio-inspector-reason">
+                {/* What is actually SAID in this clip. `clipTranscript` keeps only the words inside
                     the clip's own range, so a 20-second clip shows 20 seconds of speech - the owner's rule - rather than the
                     surrounding paragraph. Rendered only when the transcript has loaded and holds something for this clip,
                     so a clip with no words does not leave an empty heading behind. */}
@@ -687,15 +687,29 @@ export function ClipReview({ clips, localId, updateJob, hostedMedia, hostedMarks
             </div>
             <div className="clip-actions-column" role={hostedMedia ? "region" : undefined} aria-label={hostedMedia ? "Clip actions" : undefined}>
               {hostedMedia && selected.score !== undefined && <div className="studio-inspector-score">
-                {/* The total keeps its number and gains its letter, so every scored clip has a grade even when it predates the
-                    four dimensions. Those older clips are the majority of the corpus - 74 of 89 in the database had no
-                    dimension scores - and a panel that showed a letter for the 15 and nothing for the rest would look
-                    broken rather than short. `aria-hidden` because the number says the same thing more precisely. */}
-                <div><span>{selected.score}<small>/100</small></span>
-                  <span className="studio-inspector-total-grade" data-grade={gradeOf(selected.score)} aria-hidden="true"
-                    title={`${gradeOf(selected.score)} (${selected.score}/100)`}>
-                    {gradeOf(selected.score)}
-                  </span></div>
+                {/* NO grade on the total (the owner's call). The four dimensions carry letters because they are judgements
+                    he reads one at a time; the total is a single headline number and a letter beside it only competed with
+                    them - a B+ next to Hook B+ / Flow A+ / Value B+ / Trend D+ made five grades where four were wanted.
+                    "AI score" says what the number is, which a bare 84/100 did not. */}
+                <div className="studio-score-head">
+                  <span className="studio-score-label">AI score</span>
+                  <span className="studio-score-total">{selected.score}<small>/100</small></span>
+                  {/* "Why this clip" lives HERE, with the score, and shows on hover. It used to be a paragraph in the details
+                      column, taking a block of the middle panel for one sentence the creator reads once. As a disclosure
+                      beside the number it costs no space and answers "why did it score that?" at the point of the score. */}
+                  {selected.local?.reason && (
+                    <span className="studio-score-why">
+                      <button type="button" className="studio-score-why-trigger" aria-describedby={`${titleId}-why`}
+                        aria-label="Why this clip scored this">
+                        <CircleAlert size={14} aria-hidden="true" /> Why?
+                      </button>
+                      <span role="tooltip" id={`${titleId}-why`} className="studio-score-why-panel">
+                        <strong>Why this clip</strong>
+                        {selected.local.reason}
+                      </span>
+                    </span>
+                  )}
+                </div>
                 {/* No `<meter>`. It drew the same 0-100 fact a third time, under a number that already said it, and it was the
                     tallest element in the panel - the owner's "not really needed to show a progress bar" in the most expensive
                     space on the screen. The score is still in the number, the grade, and the rows' tooltips. */}

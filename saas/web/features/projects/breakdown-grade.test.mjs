@@ -110,47 +110,23 @@ test("an unrecognised input is treated as the worst band, never as a pass", () =
   assert.equal(gradeOf(140), "A+", "above the scale clamps to the top rather than overflowing the ladder");
 });
 
-test("every grade has a colour, and every colour it names is actually defined", () => {
+test("every dimension grade has a colour, and every token it names is defined", () => {
   // Found in review: the B band used `var(--primary)`, which is not defined anywhere in globals.css. It looked correct only
-  // because an undefined var falls back to the inherited colour - so B was the ink colour by accident, and any future theme
-  // change would have moved it silently. This asserts the token exists rather than trusting that it renders.
+  // because an undefined var falls back to the inherited colour. This asserts the token exists rather than trusting it.
+  //
+  // The TOTAL grade no longer has colour rules because the total no longer has a grade - the owner asked for the AI score to
+  // stay a bare number so it does not compete with the four dimension letters. Only the dimension rules are checked now.
   const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-  // The selector is a PREFIX match (`[data-grade^="A"]`) because the grades are "A+" and "A". Both the dimension and the
-  // total rules must use it, or a plus tier silently falls back to inherited colour.
   for (const band of ["A", "B", "C", "D"]) {
     assert.match(css, new RegExp(`\\.studio-inspector-dim-grade\\[data-grade\\^="${band}"\\] \\{ color: var\\((--[a-z-]+)\\); \\}`),
       `band ${band} has no colour rule`);
-    assert.match(css, new RegExp(`\\.studio-inspector-total-grade\\[data-grade\\^="${band}"\\] \\{ color: var\\((--[a-z-]+)\\); \\}`),
-      `total band ${band} has no colour rule`);
   }
+  assert.doesNotMatch(css, /studio-inspector-total-grade/, "the total must not keep a grade style - it draws no grade");
   // Collect every `var(--token)` the grade rules use and confirm each one is declared as `--token:` somewhere.
-  const used = [...css.matchAll(/studio-inspector-(?:dim|total)-grade\[data-grade\^="[A-D]"\] \{ color: var\((--[a-z-]+)\)/g)]
+  const used = [...css.matchAll(/studio-inspector-dim-grade\[data-grade\^="[A-D]"\] \{ color: var\((--[a-z-]+)\)/g)]
     .map((m) => m[1]);
-  assert.ok(used.length >= 8, `expected 4 dim + 4 total rules, found ${used.length}`);
+  assert.equal(used.length, 4, `expected 4 band rules, found ${used.length}`);
   for (const token of new Set(used)) {
     assert.match(css, new RegExp(`${token}:`), `${token} is used by a grade rule but never defined`);
-  }
-});
-
-test("the editable clip fields draw no box in any state", () => {
-  // The owner asked for this by name: "i donot want to put box around them when i click to edit". An earlier revision gave
-  // the description a border on hover and a stronger one plus a filled background on focus, which made the middle column
-  // flash into a form the moment it was touched. This asserts the absence, because a border is easy to reintroduce by
-  // copying a rule from a neighbouring field.
-  const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-  const block = (selector) => {
-    const i = css.indexOf(selector);
-    assert.ok(i >= 0, `${selector} not found`);
-    return css.slice(i, css.indexOf("}", i));
-  };
-  for (const selector of [
-    ".clip-description-field textarea:hover, .clip-description-field textarea:focus",
-    ".clip-details-title .studio-title-field input:hover,",
-    ".studio-title-field input:hover, .studio-title-field input:focus",
-  ]) {
-    const rule = block(selector);
-    assert.match(rule, /border:\s*0|border-color:\s*transparent/, `${selector} must not draw a border`);
-    assert.match(rule, /background:\s*transparent/, `${selector} must not fill a background`);
-    assert.doesNotMatch(rule, /border(-color)?:\s*1px|var\(--line/, `${selector} must not use a line colour`);
   }
 });

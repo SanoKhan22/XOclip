@@ -1529,12 +1529,28 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .studio-inspector-score span { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* The overall grade, sitting to the right of the total on the same line. Smaller than the number because the number is the
    measurement and the letter is the summary of it - the reverse would make the letter look like the finding. */
-.studio-inspector-total-grade { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: var(--surface);
-  font-size: 13px !important; font-weight: 700; vertical-align: 3px; }
-.studio-inspector-total-grade[data-grade^="A"] { color: var(--good); }
-.studio-inspector-total-grade[data-grade^="B"] { color: var(--ink); }
-.studio-inspector-total-grade[data-grade^="C"] { color: var(--orange); }
-.studio-inspector-total-grade[data-grade^="D"] { color: var(--bad); }
+/* The AI score line: a label, the number, and the explanation disclosure. No grade - the four dimensions carry letters and
+   a fifth would compete with them (the owner's call). `position: relative` is what lets the reason panel anchor to the
+   trigger rather than to the column. */
+.studio-score-head { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.studio-score-label { font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--secondary); }
+.studio-score-total { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.studio-score-total small { margin-left: 2px; font-size: 13px; font-weight: 400; color: var(--secondary); }
+/* "Why this clip", as a hover/focus disclosure rather than a paragraph.
+   The panel is a real element, not a `title` attribute: a native tooltip cannot be styled, appears after a delay, and is
+   unreadable on a touch screen. It opens on hover AND on keyboard focus so it is reachable without a pointer, and it is
+   anchored to the trigger and allowed to wrap, because a reason is a sentence and not a tooltip-sized phrase. */
+.studio-score-why { position: relative; margin-left: auto; }
+.studio-score-why-trigger { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border: 1px solid var(--line);
+  border-radius: 999px; background: transparent; color: var(--secondary); font-size: 11.5px; font-weight: 600; cursor: help; }
+.studio-score-why-trigger:hover, .studio-score-why-trigger:focus-visible { border-color: var(--line-strong); color: var(--ink); }
+.studio-score-why-panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; width: max-content; max-width: 260px;
+  display: none; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--studio-panel);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 38%); color: var(--secondary); font-size: 12px; line-height: 1.55; text-align: left; }
+.studio-score-why-panel strong { display: block; margin-bottom: 4px; color: var(--ink); font-size: 11px; font-weight: 700;
+  letter-spacing: .04em; text-transform: uppercase; }
+.studio-score-why:hover .studio-score-why-panel,
+.studio-score-why:focus-within .studio-score-why-panel { display: block; }
 .studio-inspector-score small, .studio-inspector-reason p { color: var(--secondary); }
 /* The clip's own words, under the reason for picking it. Visually subordinate to the reason: the reason is the judgement,
    this is the evidence, and the evidence is longer - a heading the same weight as "Why this clip" would make the panel read
