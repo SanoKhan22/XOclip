@@ -25,7 +25,7 @@
 | DG4 · Interactive canvas | [x] | [~] | [x] | [x] Browser | [ ] |
 | DG5 · MP4 export | [x] | [x] | [x] | [x] Browser | [ ] |
 | DG6 · Layout and speed | [x] | [x] | [x] | [x] Browser + timing | [ ] |
-| DG7 · End-to-end regression | [~] | [~] | [~] | [x] Browser + live | [ ] |
+| DG7 · End-to-end regression | [x] | [~] | [x] | [x] Browser + live | [ ] |
 
 ## DG1.1 · Make the first fix visible
 
@@ -450,8 +450,16 @@ export applies it. That is a real limit of previewing through `<video>`, not som
     - [ ] **Resume after an interrupted upload is NOT covered.** The available file never failed mid-flight, so no completed part was ever skipped. Part-level resume remains untested.
     - [ ] Partial output and retention are NOT covered by a test; they are asserted only by reading the code.
     - [x] Provider limitations and deferred features are preserved as documented.
-- [ ] **DG7.2 — Exercise ranking and feedback**
-  - [ ] Verify old/new score rows, transcript coverage, actual search routing and outcome delivery. Confirm render acceptance, completed file and publishing are counted according to their respective event definitions.
+- [~] **DG7.2 — Exercise ranking and feedback** — **measured 2026-12-13 against the live database; three gaps found and left open rather than papered over.**
+  - [x] **Old/new score rows.** Two prompt versions are in service and the split is clean: `recorded-v4` 366 events / 50 artifacts, `recorded-v3` 28 / 5. A third group (35 events, 35 artifacts) has **no** `selection_prompt` and no `selection_model` — it is the AI-unavailable fallback, which the UI states plainly ("Picked by loudness because the AI was unavailable"). 18 of those 35 artifacts are unscored, against 0 unscored on both AI versions. A mixed table is the expected state during a rollout, and this is that.
+  - [x] **Transcript coverage.** 54 transcript rows; **50 carry words (92.6%)** and all 50 also carry a coverage window. The other 4 are not coverage failures: each has `size_bytes = 2` and no coverage window, i.e. failed attempts against a 2-byte object.
+  - [x] **Actual search routing.** All scored rows across both prompt versions came from one model, `nvidia/nemotron-3.5-bolt-e4b`; the fallback group used no model. Routing matches the label the UI shows.
+  - [x] **Outcome delivery, per kind.** Four of the five declared kinds are recorded: `opened` 230, `impression` 150, `exported` 43, `download_requested` 6. **`published` has 0 rows.**
+  - [ ] **`published` is never recorded.** It is declared in `OUTCOME_KINDS` (`saas/data/artifacts.py:67`) and counted in `EVALUATED_KINDS` (`saas/workers/feedback.py:29`) as one of the three outcomes a ranking is judged against, but no code path inserts it — a grep for a publish event across `saas/api/` and `saas/data/` finds nothing. Today's counts are therefore complete for three of the three EVALUATED kinds and empty for the fourth. **Not fixed here:** wiring it requires a publishing action to attach to, which does not exist yet, and inventing one would be a product decision.
+  - [ ] **`score_version` is never written.** The column exists on `clip_choice_events` and `score_version_of()` computes the value, but that function has **no callers** and `record_choice_events` (`saas/data/artifacts.py:84`) does not include the column in its INSERT. All 429 rows are NULL. Consequence: the "old/new" split above had to be reconstructed from `prompt_version` on events and `selection_prompt` on artifacts. Not a regression — it has never been written — but the column is currently decorative and a reader would wrongly trust it.
+  - [ ] **`scored_at` is never written.** NULL on all 90 `clip_artifacts` rows. The column is in the INSERT list (`saas/data/artifacts.py:19`) but the worker's column allow-list (`saas/workers/clip_metadata.py:35`) mentions it without any path populating it. **Consequence for later analysis:** the age of a score cannot be established, so "how did v4 do in its first week" is unanswerable from the database.
+
+    All three are recorded as open findings with their line numbers rather than fixed, because each needs a decision about what should write it, not just a patch.
   - [ ] Reconcile `Goals.md`, `G3-PLAN.md` and the G4 editor plan against the final evidence. Update `PROGRESS.md` and `EXECUTION.md` with verified results and open items.
 - [ ] **Owner check.** Complete one recorded project from upload through playback of the downloaded edit.
 
