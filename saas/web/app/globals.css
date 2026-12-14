@@ -437,8 +437,27 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; }
 }
 
-.workspace-local { grid-template-columns: 240px minmax(0, 1fr); background: var(--espresso); }
-.workspace-local .rail { padding: 18px 10px 12px; gap: 20px; }
+/* The rail is a FLOATING PANEL, as HeyGen's is: inset from the top, the bottom and the side, rounded, with a hairline
+   border, and stuck in place while the page beside it scrolls.
+   The narrower column is the visible part of that change - 240px of full-bleed dark next to a white card looked like a
+   wall; 208px with a gap around it reads as a panel. */
+.workspace-local { grid-template-columns: 208px minmax(0, 1fr); background: var(--espresso); }
+.workspace-local .rail {
+  /* `sticky` rather than `fixed`: the rail still occupies its grid column, so the page layout needs no compensating
+     offset, and it stops being sticky on a short page instead of hanging over emptiness. */
+  position: sticky; top: 8px; align-self: start;
+  height: calc(100dvh - 16px);
+  /* Its own scrollbar if the list ever outgrows the viewport. The rail stays put; only its contents would scroll. Without
+     this a long creator list would be silently cut off at the bottom. */
+  overflow-y: auto; overscroll-behavior: contain;
+  margin: 8px 0 8px 8px;
+  padding: 14px 10px 12px;
+  gap: 18px;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 16px;
+  /* One step up from the page's espresso, so the panel is distinguishable from the ground it floats on. */
+  background: var(--studio-panel);
+}
 .workspace-local .workspace-body { margin: 8px 8px 8px 0; overflow: clip; border-radius: 16px; background: white; }
 .workspace-local .topbar { min-height: 60px; padding: 12px 28px; }
 .workspace-local .topbar-label { color: var(--ink); }
@@ -484,9 +503,16 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .home-ai dl div { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
 .home-ai > div { margin-top: auto; }
 @media (max-width: 900px) {
+  /* Below this width the rail becomes a horizontal strip, so the floating-panel treatment has to be undone: a fixed
+     height on a row, or a sticky offset, would clip it. It keeps the inset and the rounded corners, which is what makes
+     it read as a panel rather than a bar. */
   .workspace-local { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .workspace-local .workspace-body { margin: 0 8px 8px; }
-  .workspace-local .rail { gap: 6px; flex-wrap: wrap; }
+  .workspace-local .rail {
+    position: static; height: auto; overflow: visible;
+    margin: 8px 8px 0; border-radius: 14px;
+    gap: 6px; flex-wrap: wrap;
+  }
   .workspace-local .brand { margin-right: auto; }
   .local-navigation { display: flex; }
   .local-settings { margin-top: 0; }
