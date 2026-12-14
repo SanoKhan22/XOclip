@@ -89,7 +89,14 @@ function Shell({ children, local, hosted, cloud }: {
                 <House size={16} aria-hidden="true" /> Home
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
-              {hosted && pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
+              {/* A CHILD of Home, not a sibling. It scrolls to the section on the page it is already on, so it belongs under
+                  Home and only while Home is open - which also makes the menu's shape change explainable rather than random.
+                  The indent and the connector line are what say "this belongs to the item above". */}
+              {hosted && pathname === "/" && (
+                <a className="rail-link rail-child" href="#recent-clip-jobs">
+                  <FolderOpen size={16} aria-hidden="true" /> Recent jobs
+                </a>
+              )}
               {/* Every item carries an icon. That is not decoration: the collapsed rail drops the words and keeps the marks,
                   so an item without one would vanish entirely when collapsed. */}
               {cloud && <Link className="rail-link" href="/settings/profile/" title="Profile"><User size={16} aria-hidden="true" /> Profile</Link>}

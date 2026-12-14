@@ -446,6 +446,21 @@ body:has(.clip-dialog[open]) { overflow: hidden; }
 .workspace-local .rail-link svg { color: currentColor; }
 .workspace-local .rail-link:hover { background: #3a2a21; }
 .workspace-local .rail-link[aria-current="page"] { color: var(--ink); background: var(--orange); }
+/* A sub-item: indented under the item it belongs to, with a vertical connector so the relationship is visible rather than
+   implied by position alone. Smaller type and a muted colour keep it subordinate - it is a jump within the page, not a
+   destination of its own. */
+/* Two classes, because `.workspace-local .rail-link` sets a 13px font at higher specificity than a single class and was
+   silently winning - the sub-item was not actually smaller. */
+.rail .rail-child, .workspace-local .rail .rail-child {
+  position: relative; margin-left: 22px; min-height: 32px; padding-left: 14px; font-size: 12.5px; color: #d8c6ba; }
+.rail-child::before { content: ""; position: absolute; left: 0; top: 0; bottom: 50%; width: 1px; background: #5a4436; }
+.rail-child::after { content: ""; position: absolute; left: 0; top: 50%; width: 9px; height: 1px; background: #5a4436; }
+.rail-child:hover { background: #3a2a21; color: #f4eeea; }
+.rail-child svg { color: #b9a294; }
+/* Collapsed: no room for an indent or a connector, so the sub-item centres like every other mark and the indent is dropped.
+   Without this it would keep a 22px offset in a 44px column and sit visibly off-centre. */
+.rail.mini .rail-child { margin-left: 0; padding-left: 0; }
+.rail.mini .rail-child::before, .rail.mini .rail-child::after { display: none; }
 .local-navigation { display: grid; gap: 2px; }
 .local-settings { margin-top: auto; }
 .workspace-local .content:has(.creator-home) { max-width: none; padding: 0 0 40px; }
