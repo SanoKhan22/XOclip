@@ -210,7 +210,7 @@ function HomeActivity({ activity, status, queueBusy, queueAction }: {
           </dl>
           <div className="flex flex-wrap gap-2">
             {!ai.ready && status.user?.is_admin && <Link className={buttonClass()} href="/settings/ai/">Add AI key</Link>}
-            <Link className={buttonClass("quiet", "px-0")} href="/usage/">View usage <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link className={buttonClass("quiet", "px-0")} href="/settings/usage/">View usage <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
         </section>
       </div>

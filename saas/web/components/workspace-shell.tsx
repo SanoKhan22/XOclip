@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, ChevronsLeft, ChevronsRight, Film, FolderOpen, House, Menu, Settings, Upload, User, Users } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Film, FolderOpen, House, Menu, Settings, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -19,7 +19,11 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   const cloud = process.env.NEXT_PUBLIC_XOCLIP_HOSTED_PILOT === "1";
   const route = pathname.replace(/\/$/, "");
   if (route.startsWith("/staging/") || (route === "/staging" && !cloud)) return children;
-  const hosted = cloud && ["", "/videos", "/creators", "/settings/profile", "/settings/ai", "/usage", "/staging"].includes(route);
+  // A route missing from this list loses the shell entirely - no rail, no nav - which is exactly what happened to
+  // `/settings/usage` when Usage moved into Settings. Sections are listed explicitly because the shell is a static export
+  // and cannot pattern-match a prefix at runtime.
+  const hosted = cloud && ["", "/videos", "/creators", "/settings/profile", "/settings/security", "/settings/usage",
+    "/settings/ai", "/usage", "/staging"].includes(route);
   const shell = <Shell local={local} hosted={hosted} cloud={cloud}>{children}</Shell>;
   if (hosted && route === "/creators") return <LocalCreatorsProvider hosted>{shell}</LocalCreatorsProvider>;
   return local && !hosted ? <LocalCreatorsProvider>{shell}</LocalCreatorsProvider> : shell;
@@ -84,6 +88,9 @@ function Shell({ children, local, hosted, cloud }: {
         </Link>
         {dashboard ? (
           <>
+            {/* Profile and Usage are NOT here. Both are account settings, and both were competing with the four things a creator
+                actually does: Profile linked to the same URL as Settings below, and Usage is a billing page. They live in
+                Settings now, beside each other. See docs/superpowers/specs/2026-12-14-settings-and-rail-design.md. */}
             <nav className="local-navigation" aria-label="Workspace">
               <Link className="rail-link" href="/" aria-current={pathname === "/" ? "page" : undefined}>
                 <House size={16} aria-hidden="true" /> Home
@@ -97,10 +104,6 @@ function Shell({ children, local, hosted, cloud }: {
                   <FolderOpen size={16} aria-hidden="true" /> Recent jobs
                 </a>
               )}
-              {/* Every item carries an icon. That is not decoration: the collapsed rail drops the words and keeps the marks,
-                  so an item without one would vanish entirely when collapsed. */}
-              {cloud && <Link className="rail-link" href="/settings/profile/" title="Profile"><User size={16} aria-hidden="true" /> Profile</Link>}
-              {cloud && <Link className="rail-link" href="/usage/" title="Usage"><ChartColumn size={16} aria-hidden="true" /> Usage</Link>}
             </nav>
             {(legacy || (hosted && pathname.startsWith("/creators"))) && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
             {hosted && !pathname.startsWith("/creators") && <Link className="rail-link" href="/creators/" title="Creators"><Users size={16} aria-hidden="true" /> Creators</Link>}

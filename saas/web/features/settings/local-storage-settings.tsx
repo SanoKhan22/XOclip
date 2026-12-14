@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Lock, Plug, User, Zap } from "lucide-react";
+import { ChartColumn, Folder, Lock, Plug, User, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { HostedAiSettings, LocalAiSettings } from "./local-ai-settings";
 import { useHostedProfile } from "@/features/staging/hosted-profile";
 import { useHostedSession } from "@/features/staging/hosted-session";
 import { request } from "./local-settings-request";
+import { DashboardUsage } from "@/features/usage/local-usage";
 
 type StorageInfo = {
   path: string;
@@ -31,7 +32,7 @@ type Data = { status: Status; storage: StorageInfo | null };
 const gb = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`;
 
 export function LocalSettings({ section = "storage", hosted = false }: {
-  section?: "storage" | "ai" | "apps" | "profile" | "security"; hosted?: boolean;
+  section?: "storage" | "ai" | "apps" | "profile" | "usage" | "security"; hosted?: boolean;
 }) {
   const account = useHostedSession(hosted, "/settings/profile/");
   const profile = useHostedProfile(account.token, account.user);
@@ -58,6 +59,9 @@ export function LocalSettings({ section = "storage", hosted = false }: {
   const tabs = [
     ...(hosted || data?.status.accounts ? [
       { name: "Profile", route: "profile", icon: User, detail: "Your name, email and how you sign in" },
+      // Usage sits beside Profile because it describes the same thing - your account - rather than a piece of work.
+      // It was a top-level rail item of its own, which gave a billing page the same prominence as All videos.
+      { name: "Usage", route: "usage", icon: ChartColumn, detail: "Processing time used and left today" },
       { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
     ] : []),
   ];
@@ -76,7 +80,11 @@ export function LocalSettings({ section = "storage", hosted = false }: {
         <Button type="button" className="mt-3" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Try again</Button>
       </div>}
       {!hosted && !data && !error && <p role="status">Loading Settings…</p>}
-      {(data || (hosted && account.user && profile.profile)) && (
+      {/* The section list must not depend on the PROFILE having loaded. It used to, so opening Settings at any other
+          section - Usage, Security - showed no navigation at all until a profile request finished, and a failed profile
+          request hid every section behind the error panel above. `section === "usage"` and `section === "ai"` render their
+          own data, so the layout is available as soon as there is a session. */}
+      {(data || (hosted && account.user && (profile.profile || section === "usage" || section === "ai"))) && (
         <div className="settings-layout">
           <nav aria-label="Settings sections" className="settings-nav">
             {(hosted || data?.status.user?.is_admin) && (
@@ -85,7 +93,11 @@ export function LocalSettings({ section = "storage", hosted = false }: {
                 <span><strong>AI</strong><small>{hosted ? "Recorded clipping provider" : "Your AI service, model and key"}</small></span>
               </Link>
             )}
-            {tabs.filter(({ route }) => !hosted || route === "profile").map(({ name, route, detail, icon: Icon }) => (
+            {/* Every tab is listed in both modes. Hosted used to filter this down to Profile alone, which is why Settings
+                looked empty there while the screens for the other sections existed all along.
+                `usage` is the one exception, handled inside its own renderer: its data comes from a hosted endpoint, so it
+                renders for both modes rather than being hidden from either. */}
+            {tabs.map(({ name, route, detail, icon: Icon }) => (
               <Link key={route} href={`/settings/${route}/`} aria-current={section === route ? "page" : undefined}>
                 <Icon size={17} aria-hidden="true" />
                 <span><strong>{name}</strong><small>{detail}</small></span>
@@ -102,7 +114,11 @@ export function LocalSettings({ section = "storage", hosted = false }: {
               </Link>
             )}
           </nav>
-          {hosted && section === "ai" && account.user ? (
+          {/* Usage renders itself in both modes: `DashboardUsage` takes `hosted` and uses the session when set. It sits before
+              the hosted-profile branch because that branch would otherwise capture every hosted section. */}
+          {section === "usage" ? (
+            <DashboardUsage hosted={hosted} />
+          ) : hosted && section === "ai" && account.user ? (
             <HostedAiSettings key={account.token} token={account.token} />
           ) : hosted && profile.profile ? (
             <LocalProfile user={profile.profile} onSignOut={() => void account.signOut()} />

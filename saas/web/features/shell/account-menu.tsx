@@ -52,7 +52,7 @@ export function AccountMenu({ user, accounts, follow, onTour }: { user?: Account
           <Link role="menuitem" className="account-item" href="/settings/" onClick={() => setOpen(false)}>
             <Settings2 size={15} aria-hidden="true" /> Settings
           </Link>
-          <Link role="menuitem" className="account-item" href="/usage/" onClick={() => setOpen(false)}>
+          <Link role="menuitem" className="account-item" href="/settings/usage/" onClick={() => setOpen(false)}>
             <ChartColumn size={15} aria-hidden="true" /> AI usage
           </Link>
           <button role="menuitem" type="button" className="account-item" onClick={() => { setOpen(false); onTour?.(); }}>
