@@ -96,14 +96,10 @@ function Shell({ children, local, hosted, cloud }: {
                 <House size={16} aria-hidden="true" /> Home
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
-              {/* A CHILD of Home, not a sibling. It scrolls to the section on the page it is already on, so it belongs under
-                  Home and only while Home is open - which also makes the menu's shape change explainable rather than random.
-                  The indent and the connector line are what say "this belongs to the item above". */}
-              {hosted && pathname === "/" && (
-                <a className="rail-link rail-child" href="#recent-clip-jobs">
-                  <FolderOpen size={16} aria-hidden="true" /> Recent jobs
-                </a>
-              )}
+              {/* No "Recent jobs" item. It was an anchor to `#recent-clip-jobs`, a section that already sits on the Home
+                  page - so it scrolled a page you were already looking at, and there is no `/recent-jobs` route. The
+                  section stays on Home; the rail does not offer a second way to reach it. */}
+
             </nav>
             {(legacy || (hosted && pathname.startsWith("/creators"))) && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
             {hosted && !pathname.startsWith("/creators") && <Link className="rail-link" href="/creators/" title="Creators"><Users size={16} aria-hidden="true" /> Creators</Link>}

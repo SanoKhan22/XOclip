@@ -82,8 +82,9 @@ test("hosted Home reopens a cloud job in the shared dashboard", async ({ page })
   }
   await expect(page.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Collapse the sidebar" })).toBeVisible();
-  await nav.getByRole("link", { name: "Recent jobs" }).click();
-  await expect(page).toHaveURL(/\/#recent-clip-jobs$/);
+  // The rail no longer offers "Recent jobs": it was an anchor to a section already on this page, not a destination.
+  // Asserting its ABSENCE keeps it from creeping back, and the section itself is still reached by scrolling.
+  await expect(nav.getByRole("link", { name: "Recent jobs" })).toHaveCount(0);
   await page.getByRole("link", { name: /pilot\.mp4/ }).click();
   await expect(page.getByRole("heading", { name: "pilot.mp4" })).toBeVisible();
   await page.getByRole("button", { name: /^Open clip:/ }).click();
