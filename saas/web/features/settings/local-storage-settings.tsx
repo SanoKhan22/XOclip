@@ -62,7 +62,11 @@ export function LocalSettings({ section = "storage", hosted = false }: {
       // Usage sits beside Profile because it describes the same thing - your account - rather than a piece of work.
       // It was a top-level rail item of its own, which gave a billing page the same prominence as All videos.
       { name: "Usage", route: "usage", icon: ChartColumn, detail: "Processing time used and left today" },
-      { name: "Security", route: "security", icon: Lock, detail: "Password and signing out" },
+      // Security is LEGACY ONLY, and this is a correctness fix rather than a preference. Its three actions post to
+      // `/api/auth/password`, `/api/account/delete` and `/api/auth/logout` - none of which exist in the hosted API. Listing it
+      // in hosted mode would offer a page whose buttons cannot work, including sign-out, which a creator would reasonably
+      // expect to work. It comes back when those endpoints do; hosted sign-out already exists on the shell's own button.
+      ...(hosted ? [] : [{ name: "Security", route: "security", icon: Lock, detail: "Password and signing out" }]),
     ] : []),
   ];
 
