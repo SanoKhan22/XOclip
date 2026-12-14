@@ -967,13 +967,37 @@ button.vmore:hover { background: var(--surface); color: var(--ink); }
 .account-item:hover { background: var(--surface); }
 .account-item.danger { color: #b3261e; }
 
-/* The collapsed rail keeps its marks and drops the words, as the built-in mini does. */
+/* COLLAPSED: a 64px strip of icons, nothing else.
+   `font-size: 0` alone was not enough. It hides words but leaves every icon-only link at its expanded width, so the strip
+   overflowed and the labels of any child that is not a direct link (the creator list's heading and its names, the account
+   button, the search box) still rendered. Each of those is handled below, and the ones that cannot be represented as an icon
+   are hidden rather than squashed into an unreadable column. */
 .rail.mini { width: 64px; }
+/* The label is a BARE TEXT NODE in most of these links (`<Film /> All videos`), not a `<span>`, so targeting spans hid only
+   the few that happened to be wrapped and left the rest at full size - which overflowed the 64px strip by 46px. Setting
+   `font-size: 0` on the link itself collapses both cases; the icon keeps its own width because it is an SVG with an explicit
+   `sizes` attribute, not sized from the font. */
+.rail.mini .rail-link,
 .rail.mini .rail-link span,
+.rail.mini .local-navigation a,
 .rail.mini .local-navigation a span,
 .rail.mini .brand { font-size: 0; }
-.rail.mini .rail-link { justify-content: center; }
-.rail-toggle { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+.rail.mini .rail-link { justify-content: center; padding-inline: 0; overflow: hidden; }
+.rail.mini .rail-link svg { flex: 0 0 auto; }
+.rail.mini .rail-link svg { margin: 0; }
+/* The creator list keeps its avatars - they are already marks - but loses the heading and the badge. "New creator" keeps
+   its plus sign, which is why it gets an icon of its own. */
+.rail.mini .creator-nav h2 { display: none; }
+.rail.mini .creator-nav-badge { display: none; }
+.rail.mini .creator-nav-name { display: none; }
+.rail.mini .creator-nav { gap: 2px; }
+/* The account button is already an avatar, so it survives collapsing; it just centres. Only a name beside it would need
+   hiding, and `account-menu.tsx` renders the initial only, so there is nothing else to strip. */
+.rail.mini .account-btn { justify-content: center; }
+.rail.mini .account-pop { right: auto; left: 0; }
+/* No `margin-top: auto` here. Settings carries it (`.local-settings`), and two auto margins would each take half the spare
+   space - which put Settings halfway up the rail instead of both sitting at the bottom. */
+.rail-toggle { display: flex; align-items: center; gap: 8px; align-self: flex-end; width: 100%; }
 
 /* The menu button and scrim only matter on a screen too narrow for the rail. */
 .rail-open { display: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; }

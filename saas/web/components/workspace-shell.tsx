@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsLeft, ChevronsRight, Film, FolderOpen, House, Menu, Settings, Upload } from "lucide-react";
+import { ChartColumn, ChevronsLeft, ChevronsRight, Film, FolderOpen, House, Menu, Settings, Upload, User, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -90,12 +90,17 @@ function Shell({ children, local, hosted, cloud }: {
               </Link>
               <Link className="rail-link" href="/videos/" aria-current={pathname === "/videos/" || pathname === "/videos" ? "page" : undefined}><Film size={16} aria-hidden="true" /> All videos</Link>
               {hosted && pathname === "/" && <a className="rail-link" href="#recent-clip-jobs"><FolderOpen size={16} aria-hidden="true" /> Recent jobs</a>}
-              {cloud && <Link className="rail-link" href="/settings/profile/">Profile</Link>}
-              {cloud && <Link className="rail-link" href="/usage/">Usage</Link>}
+              {/* Every item carries an icon. That is not decoration: the collapsed rail drops the words and keeps the marks,
+                  so an item without one would vanish entirely when collapsed. */}
+              {cloud && <Link className="rail-link" href="/settings/profile/" title="Profile"><User size={16} aria-hidden="true" /> Profile</Link>}
+              {cloud && <Link className="rail-link" href="/usage/" title="Usage"><ChartColumn size={16} aria-hidden="true" /> Usage</Link>}
             </nav>
             {(legacy || (hosted && pathname.startsWith("/creators"))) && <Suspense fallback={null}><CreatorNavigation /></Suspense>}
-            {hosted && !pathname.startsWith("/creators") && <Link className="rail-link" href="/creators/">Creators</Link>}
-            <Link className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined}><Settings size={16} aria-hidden="true" /> Settings</Link>
+            {hosted && !pathname.startsWith("/creators") && <Link className="rail-link" href="/creators/" title="Creators"><Users size={16} aria-hidden="true" /> Creators</Link>}
+            {/* Settings sits at the BOTTOM of the rail, with Collapse under it. `local-settings` carries the `margin-top: auto`
+                that pushes both down; Collapse must not have its own, or the free space is split between them and Settings
+                floats halfway up the rail. */}
+            <Link className="rail-link local-settings" href={local ? "/settings/" : "/settings/profile/"} aria-current={settings ? "page" : undefined} title="Settings"><Settings size={16} aria-hidden="true" /> Settings</Link>
             <button type="button" className="rail-link rail-toggle" aria-label={mini ? "Expand the sidebar" : "Collapse the sidebar"}
               onClick={() => collapse(!mini)}>
               {mini ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
